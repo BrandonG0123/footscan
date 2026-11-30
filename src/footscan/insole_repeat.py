@@ -2,12 +2,11 @@
 
 1. **Same scan, same file** (``same_scan``). Make the insole from one scan
    several times, each in a fresh Python process with a different hash seed,
-   and compare every file it writes byte for byte (SHA-256). This is the
-   check HP publishes for its orthotics: nothing in the result may depend on
-   when or where it was made. It found one thing that did (fixed here): the
-   3MF is a zip, and zip entries carry the time they were written, so two
-   makes a few seconds apart differed although their shape was identical
-   (``atomic.ZIP_DATE_TIME``).
+   and compare every file it writes byte for byte (SHA-256): nothing in the
+   result may depend on when or where it was made. It found one thing that
+   did (fixed): the 3MF is a zip, and zip entries carry the time they were
+   written, so two makes a few seconds apart differed although their shape
+   was identical (``insole.ZIP_DATE_TIME``).
 
 2. **Two scans, the same insole** (``compare``). Two scans of one foot are
    never the same file, so their insoles can't be either: the question is how
@@ -60,6 +59,7 @@ class Scan:
     kind: str = "sole_up"
     up: str = "y"
     label: str = ""
+    person: str = ""   # whose foot (people.person_of): "" the owner's, or a mesh file's (it doesn't say)
 
 
 def scan_from(path, foot: str | None = None, kind: str | None = None, up: str | None = None) -> Scan:
@@ -71,8 +71,10 @@ def scan_from(path, foot: str | None = None, kind: str | None = None, up: str | 
         meta = json.loads((p / "capture.json").read_text(encoding="utf-8"))
         if meta.get("method") != "imported_mesh" or not (p / "mesh.ply").is_file():
             raise ValueError(f"{p.name}: not an imported phone scan with a mesh.ply")
+        from .people import person_of
+
         return Scan(p / "mesh.ply", meta["foot"], kind or meta.get("scan_kind") or "foot",
-                    up or (meta.get("mesh") or {}).get("up", "y"), p.name)
+                    up or (meta.get("mesh") or {}).get("up", "y"), p.name, person_of(meta))
     if foot not in ("left", "right"):
         raise ValueError("a mesh file needs --foot left or right")
     return Scan(p, foot, kind or "sole_up", up or "y", p.name)
@@ -124,6 +126,8 @@ def same_scan(scan: Scan, work: Path, runs: int = 3, length_mm: float | None = D
     """Make the insole from ``scan`` ``runs`` times, each in its own fresh process (hash seed 0, 1, 2, ...), into
     ``work``/run-1, run-2, ...; compare every file's SHA-256. -> {"same": bool, "files": {name: hash or [hashes]},
     "differ": [names], "shape": the 3MF's shape_hash (a list if the runs' differ)}."""
+    if runs < 2:
+        raise ValueError("make it at least twice to compare")
     work = Path(work)
     spec = json.dumps(dict(mesh=str(scan.mesh), foot=scan.foot, kind=scan.kind, up=scan.up, label=scan.label,
                            length_mm=length_mm, surface=surface, build=build))
@@ -215,11 +219,13 @@ def compare(a, b) -> dict:
 
     (ha, sa), (hb, sb) = arch(a), arch(b)
     ra, rb = rims(a), rims(b)
-    rim_diff = {k: (round(rb[k] - ra[k], 1) if ra.get(k) is not None and rb.get(k) is not None else None)
+    rim_diff = {k: (rb[k] - ra[k] if ra.get(k) is not None and rb.get(k) is not None else None)
                 for k in ("back", "inner", "outer")}
-    arch_diff = round(hb - ha, 2) if ha is not None and hb is not None else None
-    checked = [arch_diff] + list(rim_diff.values())
-    within = all(v is not None and abs(v) <= TARGET_MM for v in checked)
+    arch_diff = hb - ha if ha is not None and hb is not None else None
+    # against the target unrounded (rims are reported to 0.1 mm: 1.04 apart would round to 1.0 and pass)
+    within = all(v is not None and abs(v) <= TARGET_MM + 1e-9 for v in [arch_diff, *rim_diff.values()])
+    rim_diff = {k: None if v is None else round(v, 2) for k, v in rim_diff.items()}
+    arch_diff = None if arch_diff is None else round(arch_diff, 2)
     la, lb = a.surface["outline"].length, b.surface["outline"].length
     return dict(
         within_target=within, target_mm=TARGET_MM,

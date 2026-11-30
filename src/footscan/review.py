@@ -181,7 +181,7 @@ def checks(ins_dir: Path, meta: dict, report: dict, mesh, spec: dict, other: dic
         which = f"the saved shoe {shoe_name}" if shoe_name else "the shoe's insole scan"
         add("length", abs(length - target) <= tol,
             f"{length:.1f} mm long; cut to the outline of {which}, {target:.1f} mm long; allowed ±{tol:g} mm")
-        named = f"{spec['shoe']}, {spec['size']}"
+        named = ", ".join(str(spec[k]) for k in ("shoe", "size") if spec.get(k))
         is_spec_shoe = bool(spec.get("shoe"))  # another person with no shoe in the spec: nothing to hold it to
         if shoe_name and is_spec_shoe:
             from .shoes import same_shoe, slug
@@ -195,7 +195,7 @@ def checks(ins_dir: Path, meta: dict, report: dict, mesh, spec: dict, other: dic
             else:  # made before the server kept them apart: the label
                 is_spec_shoe = slug(shoe_name) == slug(named)
             add("shoe", is_spec_shoe, f"cut to the saved shoe {shoe_name}; review-spec.json names {named}")
-        if is_spec_shoe:
+        if is_spec_shoe and spec.get("target_length_mm") is not None:  # (another person's entry may give no length)
             # The insole matches its outline by construction, so that alone can't catch a wrong outline: a stock
             # insole scanned a few percent small (LIDAR_nwb_relaxed_R_20261027-151404-2349 read the foot 8.4%
             # shorter than a ruler) saves a short shoe, and every insole cut to it would pass. So the outline is
@@ -588,7 +588,9 @@ def packet_markdown(p: dict) -> str:
               f"- Outline: {outline_line(i)}",
               spec_line(s)
               + (f". An insole cut to a shoe's outline is checked against that outline's length, and the outline against "
-                 f"this length within ±{s['shoe_length_tolerance_mm']:g} mm" if i.get("shoe_fit") and i.get("outline_from") != "generic"
+                 f"this length within ±{s['shoe_length_tolerance_mm']:g} mm"
+                 if (i.get("shoe_fit") and i.get("outline_from") != "generic" and s.get("shoe")
+                     and s.get("target_length_mm") is not None)
                  else "."),
               f"- Slice in {s['slicer']} at **{s['slicer_scale_percent']}% scale**. Never rescale the model in the "
               "slicer: if the size is wrong, rebuild the insole with the right length instead.", "",

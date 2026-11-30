@@ -18,8 +18,9 @@ function sync() {
 $("condition").addEventListener("change", sync);
 
 // The choices of the last import on this device come back for the next (a pair is two imports in a row); the file,
-// the scale reading and the notes don't. Only a value the form still offers is put back.
-const CHOICES = "footscan.importChoices", KEPT = ["condition", "up", "foot", "session", "person"];
+// the scale reading, the notes and whose foot it is don't (someone else's name left in the box would file the
+// owner's next scan as theirs). Only a value the form still offers is put back.
+const CHOICES = "footscan.importChoices", KEPT = ["condition", "up", "foot", "session"];
 try {
   const saved = JSON.parse(localStorage.getItem(CHOICES) || "{}");
   for (const id of KEPT) {

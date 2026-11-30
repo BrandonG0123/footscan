@@ -208,6 +208,8 @@ def cmd_repeat(args) -> int:
             b = rep.scan_from(args.b, args.foot, args.kind_b or args.kind, args.up)
             if a.foot != b.foot:
                 raise ValueError(f"{a.label} is a {a.foot} foot and {b.label} a {b.foot} one: compare one foot's scans")
+            if a.person != b.person:  # (people.py: scans are compared only with the same person's)
+                raise ValueError(f"{a.label} and {b.label} are two people's feet: compare one person's scans")
             r = rep.compare(rep.make(a, length), rep.make(b, length))
             r["scans"] = [a.label, b.label]
             print(rep.verdict(r))

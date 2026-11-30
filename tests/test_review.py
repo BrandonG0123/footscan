@@ -726,3 +726,18 @@ def test_the_owners_insole_is_paired_with_the_owners_other_foot_not_a_newer_one_
     _persons(data, "Lsam", "left", 275.0, "Sam")   # made after the owner's left foot
     p = next(p for p in review.run_once(data, SPEC) if json.loads((p / "review.json").read_text())["capture"] == "R275")
     assert json.loads((p / "review.json").read_text())["other_foot"]["capture"] == "Lfoot"
+
+
+def test_a_persons_entry_naming_a_shoe_but_no_length_reviews_without_a_chart_length(tmp_path):
+    from footscan import shoes
+    from footscan.recon import shoe as shoe_mod
+
+    data = tmp_path / "data"
+    outline, read = shoe_mod.outline_from_scan(synth.shoe_insole(ball=114.0))
+    s = shoes.save(data / "shoes", outline, "Nike X", "US 9", "synthetic", read)
+    _saved_shoe_capture(data, "Lsam", "left", s["id"])
+    meta = server.read_json(data / "captures" / "Lsam" / "capture.json")
+    server.write_json(data / "captures" / "Lsam" / "capture.json", dict(meta, person="Sam"))
+    [p] = review.run_once(data, dict(SPEC, people={"Sam": dict(shoe="Nike X")}))
+    assert _check(p, "length")["ok"] and _check(p, "shoe")["found"].endswith("review-spec.json names Nike X")
+    assert not any(c["name"] == "shoe_length" for c in json.loads((p / "review.json").read_text())["checks"])

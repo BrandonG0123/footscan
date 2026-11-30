@@ -558,7 +558,7 @@ poses, and the same repeat-scan measure foot-scanner makers publish
 ```
 
 `footscan compare` asks whether two *scans* agree; `footscan repeat`
-(`footscan/insole_repeat.py`) asks the same of the *insoles* made from them,
+(`src/footscan/insole_repeat.py`) asks the same of the *insoles* made from them,
 made as the studio makes them (its top and build), at one length for both
 (`--length`, default 280 mm, so the outline is the same shape; `--from-foot`
 sizes each from its own foot instead).

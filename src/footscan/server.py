@@ -1202,7 +1202,7 @@ def make_handler(web_dir: Path = WEB_DIR, data_dir: Path = DATA_DIR, local_check
                         raise BadRequest(f"build is one of: {', '.join(insole_mod_builds())}")
                     result = make_insole(d, meta, length_mm=length, shoe=shoe, saved=saved,
                                          foot_outline=bool(opts.get("foot_outline")), build=build)
-                    if (result.get("outline") == "generic" and not opts.get("generic")
+                    if (result.get("outline") == "generic" and not opts.get("generic") and not people.person_of(meta)
                             and (length is None or not (shoes_dir / shoes_mod.DEFAULT_FILE).is_file())):
                         # no outline was asked for (at most a length) and there was no default saved shoe: not a
                         # choice of the generic outline, so once a default is saved the menu (and Remake) follow it.

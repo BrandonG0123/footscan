@@ -152,3 +152,29 @@ def test_the_two_prints_sheet_locates_each_point_on_the_insole_and_gives_the_fil
     assert c["points"]["arch"]["from_inner_edge_mm"] < ins.report["width_mm"] / 2
     text = rep.print_check_text(c, "synthetic")
     assert "NOT A MEDICAL DEVICE" in text and "print 1 ______ g" in text and text.count("print 2 ______") == 5
+
+
+def test_a_rim_just_over_the_target_is_outside_it_though_it_rounds_to_it(made):
+    from dataclasses import replace
+
+    _, a = made
+    rims = dict(a.report["heel_cup_rim_mm"])
+    b = replace(a, report=dict(a.report, heel_cup_rim_mm=dict(rims, back=rims["back"] + 1.04)))
+    r = rep.compare(a, b)
+    assert not r["within_target"] and r["heel_cup_rim_mm"]["difference"]["back"] == 1.04
+
+
+def test_same_scan_needs_at_least_two_runs(sole_up_file, tmp_path):
+    with pytest.raises(ValueError, match="at least twice"):
+        rep.same_scan(rep.scan_from(sole_up_file, foot="right"), tmp_path, runs=1)
+
+
+def test_footscan_repeat_refuses_to_compare_two_peoples_feet(tmp_path, capsys):
+    for name, person in (("A", None), ("B", "Sam")):
+        cap = tmp_path / name
+        cap.mkdir()
+        (cap / "mesh.ply").write_bytes(b"")
+        (cap / "capture.json").write_text(json.dumps(dict(method="imported_mesh", foot="left", scan_kind="sole_up",
+                                                          **({"person": person} if person else {}))))
+    assert main(["repeat", str(tmp_path / "A"), str(tmp_path / "B")]) == 1
+    assert "two people's feet" in capsys.readouterr().err
