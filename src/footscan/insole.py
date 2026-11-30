@@ -352,6 +352,8 @@ SMOOTHED_MEDIAN_MM = 4.0    # "smoothed": a median over this square first (drops
 SMOOTHED_SIGMA_MM = 3.0     # ...then a Gaussian of this width (the "scan" surface uses SMOOTH_SIGMA_MM, 1.5 mm)
 CEILING_SIGMA_MM = 3.0      # smoothed and designed: never above the scanned sole smoothed over this, plus
                             # SMOOTH_MAY_RAISE_MM (the scan surface holds to the sole smoothed over 1.5 mm)
+CEILING_OVER_MM = 1.0       # ...and at most this above the sole smoothed over SMOOTH_SIGMA_MM (+ SMOOTH_MAY_RAISE_MM)
+SOFT_MIN_MM = 0.5           # where the top meets a ceiling, the corner is rounded off over about this much
 CEILING_SLOPE = 1.0         # past the foot's edge the ceiling rises this many mm per mm out (45 degrees)...
 CEILING_SLOPE_HEEL = 4.0    # ...and this steeply round the heel, where the cup's wall stands beside the heel (the
                             # "scan" surface's wall rises 12 mm over 2.5 mm: about 5)
@@ -362,8 +364,14 @@ DESIGN_CUP_WALL_MM = 18.0   # the heel cup rises from the heel's middle to its f
 DESIGN_CUP_TO = (0.22, 0.38)  # full depth back to this share of the foot's length, gone by this one
 DESIGN_ARCH_FROM = 0.18     # the arch support starts this share of the foot's length from the heel...
 DESIGN_ARCH_PEAK = (0.33, 0.55)  # ...peaks somewhere in here (where the scan's arch is highest)...
+DESIGN_ARCH_ROOM_PCT = 50   # the ridge is no taller than the ceiling leaves room for at this percentile of its top part
 DESIGN_ARCH_SIDE = -0.2     # ...and rises across the insole from this far toward the outer side (-1 outer edge,
                             # 0 the middle, +1 the inner edge) to its full height at the inner edge
+
+
+def _soft_min(a, b, k):
+    """The smaller of a and b, rounded off where they cross (within k ln 2 below the true minimum, never above it)."""
+    return -k * np.logaddexp(-a / k, -b / k)
 
 
 def _smooth01(t):
@@ -386,8 +394,14 @@ def _ceiling(raw, in_sil, slope=CEILING_SLOPE):
     # the lowest sole within CEILING_SIGMA_MM first, then smoothed: smoothing alone spread the foot's steep sides
     # (where the sole curves up at its edge) several mm inward and let the top rise up to 9 mm above the sole
     # there (right sole-up scan LIDAR_nwb_relaxed_R_20261027-151404-2349, generic outline at 280 mm, 2026-11-30)
-    low = ndimage.minimum_filter(raw[iy, ix], size=int(round(2 * CEILING_SIGMA_MM / GRID_MM)) | 1)
+    out = raw[iy, ix]
+    low = ndimage.minimum_filter(out, size=int(round(2 * CEILING_SIGMA_MM / GRID_MM)) | 1)
     c = ndimage.gaussian_filter(low, CEILING_SIGMA_MM / GRID_MM) + SMOOTH_MAY_RAISE_MM
+    # and no more than CEILING_OVER_MM above the sole smoothed only as the "scan" top is: where the scan dips
+    # narrowly (between the toes, a pit), the wider smoothing above still stood up to 2.9 mm over it (same scan,
+    # outer forefoot). A soft minimum, so where the two cross there's no crease
+    fine = ndimage.gaussian_filter(out, SMOOTH_SIGMA_MM / GRID_MM) + SMOOTH_MAY_RAISE_MM + CEILING_OVER_MM
+    c = _soft_min(c, fine, SOFT_MIN_MM)
     # past the foot's edge nothing is in the way, but a top let loose there would stand up as a cliff beside a
     # top held down under the foot: it may rise from the foot's edge at up to ``slope`` (mm per mm out; an array
     # for a slope that changes along the insole)
@@ -478,11 +492,18 @@ def _designed_surface(raw, fill, in_sil, in_out, d_in, X, Y, x0, length, foot, p
     shape = hump * side
     fit = in_sil & in_out & (shape > 0.2)
     height = float(np.sum(shape[fit] * fill[fit]) / np.sum(shape[fit] ** 2)) if fit.any() else 0.0
-    height = float(np.clip(height, 0.0, p.max_arch_fill_mm))
-    top = np.maximum(cup, height * shape)
+    fitted = height
     slope = CEILING_SLOPE + (CEILING_SLOPE_HEEL - CEILING_SLOPE) * w_heel
-    top = np.minimum(top, _ceiling(raw, in_sil, slope))   # past the outline too: the edge is sampled across it
-    return np.maximum(top, 0.0), dict(arch_height_mm=round(height, 2), arch_peak_share=round(peak, 3))
+    ceiling = _ceiling(raw, in_sil, slope)
+    # no higher than the scan leaves room for over most of the ridge: held under the ceiling as it was, the fitted
+    # ridge was cut into a flat-topped plateau with a visible edge (fitted 11.5 mm, printed 9.5, same scan)
+    top_part = in_sil & in_out & (shape > 0.5)
+    room = float(np.percentile(ceiling[top_part] / shape[top_part], DESIGN_ARCH_ROOM_PCT)) if top_part.any() else 0.0
+    height = float(np.clip(min(height, room), 0.0, p.max_arch_fill_mm))
+    top = np.maximum(cup, height * shape)
+    top = _soft_min(top, ceiling, SOFT_MIN_MM)   # past the outline too: the edge is sampled across it
+    return np.maximum(top, 0.0), dict(arch_height_mm=round(height, 2), arch_fitted_mm=round(fitted, 2),
+                                      arch_room_mm=round(room, 2), arch_peak_share=round(peak, 3))
 
 
 # ---------------------------------------------------------------------------
@@ -615,11 +636,21 @@ def build(foot_mesh, foot: str, params: InsoleParams | None = None) -> Insole:
         d_out = np.where(outside, shapely.distance(cup_sil, shapely.points(X, Y)), 0.0)
     ramp = np.clip(d_out / p.heel_wall_ramp_mm, 0, 1)
     ramp = ramp * ramp * (3 - 2 * ramp)  # smoothstep: a rounded rim, no sharp corner
-    wall = np.where(outside, p.heel_cup_depth_mm * ramp * w_heel, 0.0)
     if p.surface == "scan":
+        wall = np.where(outside, p.heel_cup_depth_mm * ramp * w_heel, 0.0)
         wall = np.where(in_sil, np.minimum(wall, raw), wall)
-    else:   # under the foot, no higher than the same smooth ceiling as the top (raw would make the rim ragged)
-        wall = np.where(in_sil, np.minimum(wall, np.maximum(_ceiling(raw, in_sil), 0.0)), wall)
+    else:
+        # the heel only (DESIGN_CUP_TO): reaching on to 45% of the foot as the "scan" wall does, its fading end stood
+        # as a short steep step along the outer midfoot edge (6.6 mm per mm, 85 mm from the heel, same scan). Under
+        # the foot no higher than the sole smoothed over CEILING_SIGMA_MM (+ SMOOTH_MAY_RAISE_MM), with the foot's
+        # edge carried outward: the raw sole made the rim ragged, the top's lower-envelope ceiling flattened it
+        # (3.9 mm inner, 0.8 outer)
+        c0, c1 = DESIGN_CUP_TO
+        w_cup = _smooth01((x0 + c1 * length - X) / ((c1 - c0) * length))
+        wall = np.where(outside, p.heel_cup_depth_mm * ramp * w_cup, 0.0)
+        _, (iy, ix) = ndimage.distance_transform_edt(~in_sil, return_indices=True)
+        flank = ndimage.gaussian_filter(raw[iy, ix], CEILING_SIGMA_MM / GRID_MM) + SMOOTH_MAY_RAISE_MM
+        wall = np.where(in_sil, _soft_min(wall, flank, SOFT_MIN_MM), wall)
 
     # 5. base, tapering toward the toes, and thinning toward the edge beyond the heel (a bevel):
     # a shoe's footbed curves up into its sides, and a square-edged insole would dig into the curve
