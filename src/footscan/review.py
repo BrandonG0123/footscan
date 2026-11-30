@@ -34,7 +34,8 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[2]
 SPEC_PATH = ROOT / "review-spec.json"
 MM_PER_PX = 0.5
-HEEL_RIM_SHARE = 0.5  # a heel cup whose rim stands under this share of the depth asked for, on a side, is flagged
+HEEL_RIM_MIN_MM = 10.0  # a heel cup whose rim stands under this on a side (or under the depth asked for, if less) is
+                        # flagged: the project goal (30 Nov 2026), from lab catalogues' standard cups of 10-14 mm
 
 DEFAULT_SPEC = dict(shoe="ASICS Gel Resolution X", size="US men's 9.5", target_length_mm=275.0,
                     target_length_source="size-chart insole length, not a ruler measurement",
@@ -231,16 +232,17 @@ def checks(ins_dir: Path, meta: dict, report: dict, mesh, spec: dict, other: dic
 
     # The heel cup as printed (insole.heel_cup_rim): its wall only stands where the outline leaves room outside the
     # heel, so a shoe's or the generic outline as narrow as the heel leaves a cup that is the heel's own rounded
-    # underside alone on that side. Under half the depth asked for on either side (HEEL_RIM_SHARE, a judgment) is
+    # underside alone on that side. Under HEEL_RIM_MIN_MM (or the depth asked for, if less) on either side is
     # flagged for a look: the sheet still says the depth asked for. Insoles made before the rim was recorded skip it
     rim = report.get("heel_cup_rim_mm") or {}
     if rim.get("inner") is not None and rim.get("outer") is not None:
         depth = float(report["params"]["heel_cup_depth_mm"])
         low = min(rim["inner"], rim["outer"])
-        add("heel_cup_rim", low >= HEEL_RIM_SHARE * depth,
+        least = min(HEEL_RIM_MIN_MM, depth)
+        add("heel_cup_rim", low >= least - 0.05,
             f"the heel cup's rim stands {rim['inner']} mm on the inner side, {rim.get('back')} mm at the back, "
             f"{rim['outer']} mm on the outer side above the base (asked for {depth:g} mm; flagged under "
-            f"{HEEL_RIM_SHARE * depth:g} mm on a side)")
+            f"{least:g} mm on a side)")
 
     # The top cover (insole.BUILDS): every commercial custom insole has a soft cover over a firmer shell, so a bare
     # shell is flagged, and a covered one's forefoot must come to its build's range (insole.FOREFOOT_TOTAL_MM).

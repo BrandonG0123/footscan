@@ -683,7 +683,21 @@ than the foot: it is held under the scanned sole less the relief, smoothed,
 and only where the sole has a narrow pit or a sharp step can the smoothing
 stand it up to 1.5 mm above that line (so closer to the foot than the
 relief there). The heel cup wall under the foot is never more than 0.5 mm
-above the sole, as with the scan top. Single missed rays among seen sole
+above the sole, as with the scan top.
+
+**The designed heel cup hugs the heel's side** (Brandon's choice,
+2026-11-30, over widening the heel past the 75.6 mm heel-seat limit): round
+the heel, where the generic outline runs inside the heel, the cup could only
+stand as high as the scanned heel's side, 7-9 mm on scan 2349, under the
+10-14 mm a lab calls a standard cup. So there the designed top may stand
+up to 2.5 mm (`HEEL_HUG_MM`) above the scanned heel at the outline's edge,
+fading to none 6 mm in (`HEEL_HUG_BAND_MM`), only over sole the scan saw,
+and never under the heel's middle. It sits under the 2.5 mm soft cover,
+and the sheet says to check the heel's sides for pressure marks. For the
+designed top the separate heel cup wall (step 4 below) is no longer added:
+the bowl itself reaches the cup's depth at the outline, so the rim comes
+from the outline and the cup's depth, not from the scanned heel's noisy
+sides (two scans of one foot gave walls up to 10 mm apart). Single missed rays among seen sole
 (under 4 mm²) are read as the sole beside them; real gaps stay at 0.
 
 Whether the designed top fits and feels better than the scan top is not
@@ -769,8 +783,8 @@ outline leaves room outside the heel, and a shoe's or the generic outline
 can be as narrow as the heel. On that same scan at 280 mm: 10.5 mm on the
 inner side, 12.0 at the back, and 0.7 mm on the outer side, where the
 generic outline's heel (73.5 mm across at 280) is no wider than the heel
-standing; the review packet flags a side under half the depth asked for
-(`heel_cup_rim`). A saved shoe's own outline, with room round the heel,
+standing; the review packet flags a side under 10 mm, the bottom of the
+lab standard band (or under the depth asked for, if less) (`heel_cup_rim`). A saved shoe's own outline, with room round the heel,
 is the fix; a wider generic heel was tried (80 mm) and judged too wide
 for the shoe.
 

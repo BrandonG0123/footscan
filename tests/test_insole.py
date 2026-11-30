@@ -1281,17 +1281,22 @@ def test_the_smoothed_top_carries_the_foot_out_to_the_edge_instead_of_dropping_t
 def test_the_smoothed_and_designed_tops_never_stand_far_above_the_scanned_sole(surfaces):
     """Held under the scanned sole smoothed over 3 mm (+0.5 mm): a smooth top, never pushing into the foot. Compared
     with the "scan" surface's fill (smoothed over 1.5 mm): within a mm nearly everywhere; at most a couple of mm
-    where the SYNTHETIC foot's 2 mm cells make a sharp step in the sole (the wider smoothing rounds the step off)."""
+    where the SYNTHETIC foot's 2 mm cells make a sharp step in the sole (the wider smoothing rounds the step off).
+    The designed heel cup's hug round the heel's side (_heel_hug, up to HEEL_HUG_MM) is meant to stand above the
+    scanned heel there, so it is allowed for, and nowhere else."""
     for name in ("smoothed", "designed"):
         S = surfaces[name].surface
         under = S["seen_sole"] & np.isfinite(S["rise"])
-        above = S["fill"][under] - S["scanned"][under]
+        above = S["fill"][under] - S["scanned"][under] - S["hug"][under]
         assert float(np.percentile(above, 99)) < 1.0 and float(np.max(above)) < 2.5
-        # the ring of rays that grazed the foot's side (_edge_misses) reads the seen sole beside it, never higher
+        assert float(S["hug"].max()) <= insole.HEEL_HUG_MM + 1e-9
+        assert name == "designed" or not np.any(S["hug"])
+        # the ring of rays that grazed the foot's side (_edge_misses) reads the seen sole beside it (with the hug
+        # there, round the heel), never higher
         from scipy import ndimage
 
         ring = S["under_foot"] & ~S["seen_sole"] & np.isfinite(S["rise"])
-        beside = ndimage.maximum_filter(np.where(S["seen_sole"], S["sole"], 0.0), size=5)
+        beside = ndimage.maximum_filter(np.where(S["seen_sole"], S["sole"] + S["hug"], 0.0), size=5)
         assert np.all(S["fill"][ring] <= beside[ring] + insole.SMOOTH_MAY_RAISE_MM + 1e-9)
 
 
@@ -1470,3 +1475,26 @@ def test_a_covered_insoles_sheet_and_notes_say_how_to_fit_the_cover_and_to_take_
     assert "Take the shoe's own insole out first" in notes and "don't wear the shell alone" in notes
     bare = insole.cover_notes(insole.with_build(insole.InsoleParams(), "bare"))
     assert "No top cover" in bare
+
+
+def test_the_designed_heel_cup_reaches_ten_mm_all_round_by_hugging_the_heels_side(surfaces):
+    """Where the outline runs inside the heel, the cup reached only the scanned heel's side (9.8 mm on the SYNTHETIC
+    curved foot's inner side). Brandon's choice: it may stand up to HEEL_HUG_MM above the scanned heel at the edge,
+    under the soft cover, so it comes to the 10 mm a standard commercial cup has; never under the heel's middle."""
+    rim = surfaces["designed"].report["heel_cup_rim_mm"]
+    assert min(rim["inner"], rim["outer"], rim["back"]) >= 10.0
+    assert "hold" in insole.surface_text(surfaces["designed"].params, surfaces["designed"].report)
+
+
+def test_the_heel_hug_is_only_at_the_heels_edge_over_seen_sole():
+    y = np.arange(-20, 20.01, insole.GRID_MM)
+    X, Y = np.meshgrid(np.arange(0, 100.01, insole.GRID_MM), y)
+    in_sil = np.ones(X.shape, bool)
+    S = np.ones(X.shape)
+    S[(X > 10) & (X < 20) & (Y > 10)] = 0                # a real gap at the heel's edge
+    d_in = np.clip(20 - np.abs(Y), 0, None)               # in from the edges at y = +-20
+    hug = insole._heel_hug(S, in_sil, d_in, X, 0.0, 250.0)
+    assert hug[(np.abs(Y) > 19.8) & (X > 25) & (X < 35)].min() > 0.99 * insole.HEEL_HUG_MM   # the heel's edge
+    assert hug[np.abs(Y) < 20 - insole.HEEL_HUG_BAND_MM].max() == 0.0                       # not its middle
+    assert hug[X > 0.25 * 250].max() == 0.0                                                   # nor past the heel
+    assert hug[(X > 13) & (X < 17) & (Y > 19)].max() < 0.2 * insole.HEEL_HUG_MM               # nor over the gap
