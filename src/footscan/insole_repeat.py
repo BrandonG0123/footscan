@@ -136,7 +136,7 @@ def same_scan(scan: Scan, work: Path, runs: int = 3, length_mm: float | None = D
         out = work / f"run-{i + 1}"
         env = dict(os.environ, PYTHONHASHSEED=str(i))
         done = subprocess.run([sys.executable, "-m", "footscan.insole_repeat", spec, str(out)], env=env,
-                              capture_output=True, text=True)
+                              capture_output=True, text=True, encoding="utf-8")
         if done.returncode != 0:
             raise RuntimeError(f"run {i + 1} failed: {done.stderr.strip()[-500:]}")
         runs_hashes.append(file_hashes(out))
