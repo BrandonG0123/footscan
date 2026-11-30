@@ -1182,8 +1182,11 @@ def make_handler(web_dir: Path = WEB_DIR, data_dir: Path = DATA_DIR, local_check
                         raise BadRequest("an insole needs a foot capture (left or right)")
                     shoe = shoe_capture(captures_dir, shoe_id) if shoe_id is not None else None
                     saved = saved_shoe(shoes_dir, saved_id) if saved_id is not None else None
+                    build = opts.get("build") or STUDIO_BUILD
+                    if build not in insole_mod_builds():
+                        raise BadRequest(f"build is one of: {', '.join(insole_mod_builds())}")
                     result = make_insole(d, meta, length_mm=length, shoe=shoe, saved=saved,
-                                         foot_outline=bool(opts.get("foot_outline")))
+                                         foot_outline=bool(opts.get("foot_outline")), build=build)
                     if (result.get("outline") == "generic" and not opts.get("generic")
                             and (length is None or not (shoes_dir / shoes_mod.DEFAULT_FILE).is_file())):
                         # no outline was asked for (at most a length) and there was no default saved shoe: not a
@@ -2078,6 +2081,13 @@ def _old_default_outline(ins: dict) -> bool:
 
 
 STUDIO_SURFACE = "designed"   # how the studio's insoles shape their top (insole.SURFACES)
+STUDIO_BUILD = "standard"     # and how they're built (insole.BUILDS): a printed shell under a soft top cover
+
+
+def insole_mod_builds() -> tuple:
+    from . import insole
+
+    return tuple(insole.BUILDS)
 
 
 def _prepared_another_way(meta: dict, ins: dict) -> bool:
@@ -2201,7 +2211,8 @@ def shoe_stamp(folder: Path) -> dict:
 
 
 def make_insole(folder: Path, meta: dict, length_mm: float | None = None, shoe: Path | None = None,
-                saved: tuple[str, dict, str | None] | None = None, foot_outline: bool = False) -> dict:
+                saved: tuple[str, dict, str | None] | None = None, foot_outline: bool = False,
+                build: str = STUDIO_BUILD) -> dict:
     """First-fit insole for a foot capture: an imported model (iPhone app) or a footscan reconstruction.
 
     With none of the below, the outline is the generic insole outline (insole.generic_outline), sized from the
@@ -2221,6 +2232,8 @@ def make_insole(folder: Path, meta: dict, length_mm: float | None = None, shoe: 
     from .recon.imported import load_geometry
 
     foot = meta["foot"]
+    if build not in insole_mod.BUILDS:
+        return dict(error=f"unknown build {build!r}: one of {', '.join(insole_mod.BUILDS)}")
     stamp = source_stamp(insole_source(folder, meta))
     # the studio makes the designed top (a smooth standard footbed, the arch measured from the scan): the scan top
     # carried every bump of the phone's model (docs/insole.md, "The top's shape")
@@ -2242,6 +2255,7 @@ def make_insole(folder: Path, meta: dict, length_mm: float | None = None, shoe: 
             # shoe_saved: one saved outline serves both feet, so mirroring it for the other foot is expected
             params = insole_mod.InsoleParams(shoe_outline=shoes_mod.outline_param(s), shoe_name=shoes_mod.label(s),
                                              shoe_saved=True, surface=STUDIO_SURFACE)
+        params = insole_mod.with_build(params, build)
         if meta.get("method") == "imported_mesh" and (folder / "mesh.ply").is_file():
             up = (meta.get("mesh") or {}).get("up", "y")
             kind = meta.get("scan_kind") or "foot"
@@ -2277,7 +2291,7 @@ def make_insole(folder: Path, meta: dict, length_mm: float | None = None, shoe: 
     return dict(made=now_iso(), foot=foot, length_mm=r["length_mm"], width_mm=r["width_mm"], height_mm=r["height_mm"],
                 max_fill_mm=r["max_fill_mm"], foot_max_fill_mm=r["foot_max_fill_mm"], sole=r["sole"], bed=r["bed_fit"], warnings=r["warnings"],
                 files=sorted(INSOLE_FILES), source=stamp, prep=foot_prep.prep_version(meta.get("scan_kind")), shoe_length_mm=length_mm,
-                surface=r["surface"],
+                surface=r["surface"], build=build, stack=r["stack"],
                 # which outline was asked for, so the studio shows the same choice after a reload: a saved shoe,
                 # a shoe's-insole scan, or the foot's own (lengthened or not)
                 outline="saved" if saved is not None else "scan" if shoe is not None else r["outline_from"],

@@ -239,7 +239,7 @@ def looks_like_a_path(value: str) -> bool:
 def cmd_insole(args) -> int:
     from dataclasses import replace
 
-    from .insole import InsoleError, InsoleParams, from_scan, write_outputs
+    from .insole import InsoleError, InsoleParams, from_scan, with_build, write_outputs
     from .recon.imported import load_geometry, to_millimetres
 
     try:  # the outline first: a problem with the shoe is the shoe's, not the foot scan's
@@ -249,7 +249,7 @@ def cmd_insole(args) -> int:
         return 1
     if params is None:
         params = InsoleParams()
-    params = replace(params, surface=args.surface)
+    params = with_build(replace(params, surface=args.surface), args.build)
     try:
         mesh, units, _ = to_millimetres(load_geometry(args.mesh))
         print(which)
@@ -557,6 +557,10 @@ def main(argv=None) -> int:
                      help="how the top is shaped: designed (a smooth standard footbed with the arch's height and "
                           "position measured from the scan, the default), scan (follows the scanned sole closely) or "
                           "smoothed (the scan smoothed and carried out to the outline's edge)")
+    ins.add_argument("--build", default="standard", choices=["standard", "thin", "bare"],
+                     help="how it is built: standard (a printed shell under a 2.5 mm soft top cover, 4.5-5 mm at the "
+                          "forefoot, the default), thin (a 1 mm cover, 3-3.5 mm, for tight shoes) or bare (the printed "
+                          "shell alone). The cover is not printed: cut it from the paper template (print notes)")
     ins.add_argument("--paper", default="letter", choices=["letter", "a4"],
                      help="paper for the full-size paper template (<foot>-insole-template.pdf; default letter)")
     shoes_folder(ins)

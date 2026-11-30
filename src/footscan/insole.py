@@ -169,6 +169,10 @@ class InsoleParams:
     # standard footbed whose arch height and position are measured from the scan. See build() step 3. The studio
     # (server.STUDIO_SURFACE) and `footscan insole` make "designed"; "scan" here keeps the generator's own tests on it
     surface: str = "scan"
+    # the soft top cover that goes on the printed shell (not printed: cut from the paper template), and which build
+    # (BUILDS) set it with the shell's base; 0 and None: a bare shell, as before the cover
+    cover_mm: float = 0.0
+    build: str | None = None
     bed_mm: float = 256.0           # printer bed (Bambu X1/P1/A1): where the plain 3MF is placed, and the fit check
     # the printer's no-print area (its profile's bed_exclude_area, (x, y) points, mm): the X1/P1's wipe corner by
     # default (the owner's X1 Carbon); () for a printer with none, such as an A1
@@ -177,6 +181,25 @@ class InsoleParams:
 
 class InsoleError(ValueError):
     pass
+
+
+def with_build(params: "InsoleParams", build: str) -> "InsoleParams":
+    """``params`` built as ``build`` (BUILDS): the cover's thickness and the shell's base under it."""
+    from dataclasses import replace
+
+    if build not in BUILDS:
+        raise InsoleError(f"unknown build {build!r}: one of {', '.join(BUILDS)}")
+    return replace(params, build=build, **BUILDS[build])
+
+
+def stack(p: "InsoleParams") -> dict:
+    """How thick the insole is at the forefoot where nothing is filled, shell and cover: at the ball (forefoot_full_at)
+    and at the toes, from the base's taper (base_mm from taper_from to toe_base_mm at the toes)."""
+    t_ball = np.clip((p.forefoot_full_at - p.taper_from) / (1 - p.taper_from), 0, 1)
+    shell_ball = p.base_mm + (p.toe_base_mm - p.base_mm) * t_ball
+    return dict(build=p.build, cover_mm=p.cover_mm, shell_ball_mm=round(float(shell_ball), 2),
+                shell_toes_mm=p.toe_base_mm, total_ball_mm=round(float(shell_ball + p.cover_mm), 2),
+                total_toes_mm=round(p.toe_base_mm + p.cover_mm, 2), heel_total_mm=round(p.base_mm + p.cover_mm, 2))
 
 
 @dataclass
@@ -349,6 +372,18 @@ def generic_outline(length_mm: float):
 # the top's shape: as scanned, smoothed, or designed (InsoleParams.surface)
 # ---------------------------------------------------------------------------
 SURFACES = ("scan", "smoothed", "designed")
+# How the insole is built (InsoleParams.build, with_build): a printed shell under a soft top cover, as every commercial
+# custom insole is (2-3 mm of EVA, foam or fabric over a firmer shell; their forefoot is 4.5-5 mm in all, a thin
+# version 3-3.5 mm: comparison of 16 makers, 30 Nov 2026). The cover is NOT printed: it is cut from a sheet with the
+# paper template and glued on. Totals at the forefoot, where nothing is filled: standard 2.5 + 2.35 (ball, 72%) =
+# 4.85 mm, 2.5 + 2.0 (toes) = 4.5; thin 1.0 + 2.35 = 3.35, 1.0 + 2.0 = 3.0. JUDGMENTS from those ranges, not measured
+# on a worn insole; "bare" is the shell alone, as before the cover
+BUILDS = {
+    "standard": dict(cover_mm=2.5, base_mm=2.5, toe_base_mm=2.0),
+    "thin": dict(cover_mm=1.0, base_mm=2.5, toe_base_mm=2.0),
+    "bare": dict(cover_mm=0.0, base_mm=3.0, toe_base_mm=2.0),
+}
+FOREFOOT_TOTAL_MM = {"standard": (4.5, 5.0), "thin": (3.0, 3.5)}   # the ranges the builds are drawn to
 SMOOTHED_MEDIAN_MM = 4.0    # "smoothed": a median over this square first (drops single bumps and pits of the scan)...
 SMOOTHED_SIGMA_MM = 3.0     # ...then a Gaussian of this width (the "scan" surface uses SMOOTH_SIGMA_MM, 1.5 mm)
 CEILING_SIGMA_MM = 3.0      # smoothed and designed: never above the scanned sole smoothed over this, plus
@@ -887,6 +922,7 @@ def build(foot_mesh, foot: str, params: InsoleParams | None = None) -> Insole:
     ext = mesh.extents
     report = dict(
         foot=foot,
+        stack=stack(p),
         length_mm=round(float(ext[0]), 1), width_mm=round(float(ext[1]), 1), height_mm=round(float(ext[2]), 1),
         volume_cm3=round(float(mesh.volume) / 1000, 1),
         triangles=int(len(mesh.faces)),
@@ -1351,7 +1387,22 @@ Starting points only. None of these settings has been tested on this design yet 
 - Infill: one density for the whole insole (first fit has no zones). Gyroid is a common choice for TPU.
 - Print slowly, as TPU needs; dry the filament first.
 After printing: compare it with your shoe's own insole, trim the toe end if needed, and start the break-in.
+Take the shoe's own insole out first: this insole replaces it. Never wear it on top of the shoe's insole.
 """
+
+
+def cover_notes(p: "InsoleParams") -> str:
+    """The print notes' lines on the top cover: what to buy, how to cut and fit it (none for a bare shell)."""
+    if not p.cover_mm:
+        return ("\nNo top cover: the printed shell is the whole insole (build \"bare\"). Commercial insoles all have a soft "
+                "cover; make it again with a cover to compare.\n")
+    return (f"\nTop cover ({p.cover_mm:g} mm, build \"{p.build}\"). The printed shell is only part of this insole: it is "
+            f"drawn {p.cover_mm:g} mm lower than the finished top, for a soft cover on top, as commercial insoles have.\n"
+            f"- Material: a {p.cover_mm:g} mm sheet of EVA foam, poron or a foam-backed insole top fabric.\n"
+            f"- Cut it to the paper template's outline (the same outline as the shell), then glue it over the whole top,\n"
+            f"  heel cup and arch included, with contact cement or a spray adhesive; press it into the heel cup and\n"
+            f"  along the arch while it sets.\n"
+            f"- Without the cover the foot sits {p.cover_mm:g} mm lower and on bare TPU: don't wear the shell alone.\n")
 
 
 # ---------------------------------------------------------------------------
@@ -1576,6 +1627,18 @@ def surface_text(p: InsoleParams, r: dict) -> str:
     return f"the top follows the scanned underside of the foot, set {p.relief_mm} mm below it"
 
 
+def cover_row(r: dict, p: InsoleParams) -> str:
+    """The sheet's top cover line: the cover and the insole's thickness with it at the forefoot."""
+    st = r.get("stack") or stack(p)
+    if not p.cover_mm:
+        return (f"none: the printed shell alone, {st['total_ball_mm']} mm at the ball and {st['total_toes_mm']} mm at "
+                f"the toes")
+    return (f"{p.cover_mm:g} mm soft cover (EVA foam, poron or foam-backed fabric) glued over the printed shell, cut "
+            f"from the paper template; not printed. With it: {st['total_ball_mm']} mm at the ball, "
+            f"{st['total_toes_mm']} mm at the toes, {st['heel_total_mm']} mm under the heel (build "
+            f"&ldquo;{p.build}&rdquo;)")
+
+
 def arch_fill_text(p: InsoleParams, r: dict) -> str:
     if p.surface == "designed":
         d = r.get("design") or {}
@@ -1616,11 +1679,14 @@ anything and is not equivalent to, or a substitute for, a prescribed orthotic. N
 <p>A <b>first fit</b>: {surface_text(p, r)}.
 <b>No posting, no correction, one uniform stiffness.</b> Its purpose is to check fit and comfort while walking.</p>
 
+<p><b>Fitting:</b> take the shoe's own insole out first; this insole replaces it, never goes on top of it.</p>
+
 <h2>Device parameters</h2>
 <table>
 <tr><th>Rearfoot posting</th><td>{p.posting_rearfoot_deg}&deg; (none)</td><th>Forefoot posting</th><td>{p.posting_forefoot_deg}&deg; (none)</td></tr>
 <tr><th>Arch fill</th><td>{arch_fill_text(p, r)}</td><th>Highest fill</th><td>{fill_row(r)}</td></tr>
-<tr><th>Heel cup depth</th><td>{heel_row(r, p)}</td><th>Base thickness</th><td>{p.base_mm} mm, {p.toe_base_mm} mm at toes</td></tr>
+<tr><th>Heel cup depth</th><td>{heel_row(r, p)}</td><th>Base thickness</th><td>{p.base_mm} mm, {p.toe_base_mm} mm at toes{" (the printed shell)" if p.cover_mm else ""}</td></tr>
+<tr><th>Top cover</th><td colspan="3">{cover_row(r, p)}</td></tr>
 {f'<tr><th>Arch support as printed</th><td colspan="3">{arch_row(r, p)}</td></tr>' if arch_row(r, p) else ''}
 <tr><th>Edge</th><td colspan="3">{edge_row(r, p)}</td></tr>
 <tr><th>Stiffness</th><td colspan="3">Uniform (no lattice zones). Material and infill as printed: record below.</td></tr>
@@ -1742,7 +1808,7 @@ def write_outputs(insole: Insole, out_dir: Path, name: str, scan_label: str, syn
         insole.report["template"] = dict(paper=paper, error=f"{type(e).__name__}: {e}" if not isinstance(e, ValueError)
                                          else str(e))
     files["summary"].write_text(summary_html(insole, scan_label, synthetic), encoding="utf-8")
-    files["notes"].write_text(PRINT_NOTES, encoding="utf-8")
+    files["notes"].write_text(PRINT_NOTES + cover_notes(insole.params), encoding="utf-8")
     files["json"].write_text(json.dumps(dict(synthetic=synthetic, params=asdict(insole.params), **insole.report), indent=2), encoding="utf-8")
     out_files = {k: str(v) for k, v in files.items()}
     out_files.update({f"preview_{k}": v for k, v in write_preview(insole, out, name).items()})

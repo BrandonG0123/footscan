@@ -659,3 +659,25 @@ def test_the_heel_cup_rim_is_flagged_when_the_outline_leaves_no_room_for_the_wal
     rim = json.loads((p / "review.json").read_text())["insole"]["heel_cup_rim_mm"]
     assert rim["back"] >= 11.5 and min(rim["inner"], rim["outer"]) < 6.0
     assert "Heel cup rim as printed:" in (p / "packet.md").read_text()
+
+
+def test_the_top_cover_is_checked_and_a_bare_shell_is_flagged(data):
+    """Every commercial custom insole has a soft top cover; the studio's build has one (2.5 mm, 4.5-5 mm at the
+    forefoot in all), and the packet says so. A bare shell is flagged for a look."""
+    _only(data, "R275")
+    [p] = review.run_once(data, SPEC)
+    c = _check(p, "top_cover")
+    assert c["ok"] and "2.5 mm top cover" in c["found"] and "4.5-5 mm" in c["found"] and "own insole is 5.3 mm" in c["found"]
+    thin_shoe = dict(SPEC, stock_insole_mm=4.0)   # a shoe whose own insole is thinner than the standard build
+    shutil.rmtree(p)
+    [p] = review.run_once(data, thin_shoe)
+    assert not _check(p, "top_cover")["ok"] and "thicker than it" in _check(p, "top_cover")["found"]
+    d = data / "captures" / "R275"
+    meta = json.loads((d / "capture.json").read_text())
+    meta["insole"] = server.make_insole(d, meta, length_mm=275.0, build="bare")
+    assert meta["insole"]["build"] == "bare"
+    server.write_json(d / "capture.json", meta)
+    shutil.rmtree(p)
+    [p] = review.run_once(data, SPEC)
+    c = _check(p, "top_cover")
+    assert not c["ok"] and "bare shell" in c["found"]

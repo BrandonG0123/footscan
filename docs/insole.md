@@ -537,7 +537,38 @@ never guessed upward**, and the report says how much of the sole, and of the
 arch, the scan actually saw. If it saw almost none of the arch, it warns:
 scan again with a low lap aimed under the inner arch.
 
-### The top's shape: designed, scan or smoothed
+### How it's built: a printed shell under a soft top cover
+
+Every commercial custom insole (16 makers compared, 30 Nov 2026) is a
+firmer shell under a soft top cover, usually 2-3 mm of EVA foam or a
+foam-backed fabric, and comes to 4.5-5 mm at the forefoot in all (thin
+versions 3-3.5 mm). So the insole is now built the same way
+(`InsoleParams.build`, `footscan insole --build`, the studio's
+`STUDIO_BUILD`):
+
+| Build | Cover | Shell (heel, ball, toes) | With the cover (heel, ball, toes) |
+|---|---|---|---|
+| standard (the studio's and the command's default) | 2.5 mm | 2.5, 2.35, 2.0 mm | 5.0, 4.85, 4.5 mm |
+| thin (tight shoes) | 1.0 mm | 2.5, 2.35, 2.0 mm | 3.5, 3.35, 3.0 mm |
+| bare (the shell alone, as before) | none | 3.0, 2.7, 2.0 mm | |
+
+The ball is at 72% of the foot's length, where nothing is filled. These
+are **judgments** drawn to the commercial ranges, not measured on a worn
+insole. The ASICS Gel-Resolution X's own insole is 5.3 mm thick
+(RunRepeat's lab), so the standard build is no thicker than the insole it
+replaces (`review-spec.json` `stock_insole_mm`; the review packet's
+`top_cover` check flags a bare shell, a total outside its build's range,
+or one thicker than the stock insole).
+
+The cover is **not printed**: cut it from a sheet with the paper template
+(the same outline; the template says so) and glue it over the whole top,
+heel cup and arch included. The print notes say what to buy and how. The
+shell's top is the finished top less the cover: worn without it, the foot
+sits lower on bare TPU, so the notes say not to. The summary sheet gives
+the cover and the thickness with it, and tells the wearer to take the
+shoe's own insole out first (this insole replaces it, never goes on top).
+
+
 
 Read straight off the scan, the top carries every bump in the phone's
 model: on the scan below, slopes up to 11.6 mm per mm and 367 grid cells

@@ -42,7 +42,10 @@ DEFAULT_SPEC = dict(shoe="ASICS Gel Resolution X", size="US men's 9.5", target_l
                     tolerances_source="a judgment, not measured", slicer="Bambu Studio",
                     slicer_scale_percent=100, bed_mm=256.0,
                     # the same printer's no-print area ((x, y) points, mm): the X1/P1's wipe corner; [] for none (an A1)
-                    bed_exclude=[[0.0, 0.0], [18.0, 0.0], [18.0, 28.0], [0.0, 28.0]])
+                    bed_exclude=[[0.0, 0.0], [18.0, 0.0], [18.0, 28.0], [0.0, 28.0]],
+                    # the shoe's own insole's thickness (RunRepeat's lab, ASICS Gel-Resolution X): the insole that
+                    # replaces it is no thicker, cover included
+                    stock_insole_mm=5.3)
 
 # Questions only a look at the pictures can answer. The packet asks them; the reader answers in
 # claude-review.md. Each says what a wrong answer would look like, so it can be checked, not felt.
@@ -206,6 +209,27 @@ def checks(ins_dir: Path, meta: dict, report: dict, mesh, spec: dict, other: dic
             f"the heel cup's rim stands {rim['inner']} mm on the inner side, {rim.get('back')} mm at the back, "
             f"{rim['outer']} mm on the outer side above the base (asked for {depth:g} mm; flagged under "
             f"{HEEL_RIM_SHARE * depth:g} mm on a side)")
+
+    # The top cover (insole.BUILDS): every commercial custom insole has a soft cover over a firmer shell, so a bare
+    # shell is flagged, and a covered one's forefoot must come to its build's range (insole.FOREFOOT_TOTAL_MM).
+    # Insoles made before builds were recorded skip it
+    st = report.get("stack")
+    if st:
+        from .insole import FOREFOOT_TOTAL_MM
+
+        rng = FOREFOOT_TOTAL_MM.get(st.get("build"))
+        lo, hi = rng if rng else (None, None)
+        ok = bool(st.get("cover_mm")) and rng is not None and all(
+            lo - 0.01 <= st[k] <= hi + 0.01 for k in ("total_ball_mm", "total_toes_mm"))
+        # and no thicker than the shoe's own insole it replaces (spec stock_insole_mm), at the forefoot or the heel
+        stock = spec.get("stock_insole_mm")
+        thick = [k for k in ("total_ball_mm", "heel_total_mm") if stock is not None and st.get(k, 0) > stock + 0.01]
+        add("top_cover", ok and not thick,
+            f"a {st.get('cover_mm')} mm top cover (build {st.get('build')}): {st.get('total_ball_mm')} mm at the ball, "
+            f"{st.get('total_toes_mm')} mm at the toes, {st.get('heel_total_mm')} mm under the heel with it"
+            + (f" (drawn to {lo:g}-{hi:g} mm)" if rng else ": no cover, a bare shell")
+            + (f"; the shoe's own insole is {stock:g} mm" if stock is not None else "")
+            + (" (thicker than it)" if thick else ""))
 
     # The bed and its no-print area both from the spec (the printer actually used), not the generator's
     # defaults: one printer's bed with another's corner would answer for neither

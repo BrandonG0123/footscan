@@ -1436,3 +1436,37 @@ def test_every_top_leaves_the_toes_flat_when_asked(surface):
     toes = np.asarray(S["xs"])[None, :] > x0 + (0.75 + 0.08) * (x1 - x0)
     toes = np.broadcast_to(toes, S["rise"].shape) & np.isfinite(S["rise"])
     assert toes.any() and float(np.max(S["rise"][toes])) < 0.05
+
+
+# ---- the build: a printed shell under a soft top cover (insole.BUILDS) -------------------------------------------
+
+@pytest.mark.parametrize("build", ["standard", "thin"])
+def test_each_covered_build_comes_to_its_forefoot_range_with_the_cover(build):
+    """Commercial custom insoles are a firmer shell under a 2-3 mm soft cover, 4.5-5 mm at the forefoot in all
+    (thin: 3-3.5): the shell is drawn lower by the cover so the total lands there."""
+    p = insole.with_build(insole.InsoleParams(), build)
+    st = insole.stack(p)
+    lo, hi = insole.FOREFOOT_TOTAL_MM[build]
+    assert p.cover_mm > 0 and p.build == build
+    assert lo <= st["total_ball_mm"] <= hi and lo <= st["total_toes_mm"] <= hi
+    assert st["total_ball_mm"] == pytest.approx(st["shell_ball_mm"] + p.cover_mm)
+
+
+def test_an_unknown_build_is_refused():
+    with pytest.raises(insole.InsoleError, match="unknown build"):
+        insole.with_build(insole.InsoleParams(), "extra-thick")
+
+
+def test_a_covered_insoles_sheet_and_notes_say_how_to_fit_the_cover_and_to_take_the_stock_insole_out(tmp_path):
+    """The cover isn't printed: the sheet and the print notes say what it is, that it is cut from the paper template,
+    that the shell is not to be worn alone, and that the shoe's own insole comes out first."""
+    foot = synth.curved_foot("right", leg=False)
+    ins = insole.from_scan(foot, "right", insole.with_build(insole.InsoleParams(target_length_mm=275.0), "standard"))
+    assert ins.report["stack"]["cover_mm"] == 2.5 and ins.report["stack"]["total_ball_mm"] == 4.85
+    sheet = insole.summary_html(ins, "test", synthetic=True)
+    assert "2.5 mm soft cover" in sheet and "paper template" in sheet and "4.85 mm at the ball" in sheet
+    assert "take the shoe's own insole out first" in sheet
+    notes = insole.PRINT_NOTES + insole.cover_notes(ins.params)
+    assert "Take the shoe's own insole out first" in notes and "don't wear the shell alone" in notes
+    bare = insole.cover_notes(insole.with_build(insole.InsoleParams(), "bare"))
+    assert "No top cover" in bare
