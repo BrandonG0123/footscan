@@ -579,29 +579,31 @@ sizes each from its own foot instead).
   (typical, 95%, largest). The goal's target is 1 mm on the arch support and
   each heel cup rim. Exit code 0 within it, 2 outside it.
 
-Measured 30 Nov 2026 on PR #12's designed top with the standard build, 280 mm
-(cloud container, Linux):
+Measured 30 Nov 2026 on PR #12's designed top (heel cup hugging the heel's
+side, 514aa35) with the standard build, 280 mm:
 
 - Right sole-up scan `LIDAR_nwb_relaxed_R_20261027-151404-2349`, made 3
-  times: every file the same, byte for byte.
+  times: every file the same, byte for byte, in the cloud container (Linux)
+  and on the owner's Mac (Apple chip, Python 3.14; checked on the commit
+  before the heel cup change: the same 8 hashes on both computers).
 - The same scan re-placed on the mat (`insole_repeat.moved`: turned 5 to 180
   degrees, slid up to 64 mm, tipped up to 3 degrees): the insole's vertices
   came out the same to the last bit. Where the foot sat on the mat changes
   nothing.
 - The same scan with SYNTHETIC noise added to every vertex (3 seeds each):
-  0.25 mm, all within 1 mm (arch support 0.18-0.5 mm apart, heel cup rims at
-  most 0.6 mm); 0.5 mm, the outer heel cup rim 1.3 mm apart in one seed;
-  1 mm, the outer rim 7.9 -> 1.4 mm in two seeds. The outer rim is the
-  fragile part: on this scan the generic heel is no wider than the heel, so
-  the wall there follows the scanned heel's side.
+  0.25 and 0.5 mm, all within 1 mm (arch support at most 0.59 mm apart, heel
+  cup rims at most 0.9 mm); 1 mm, two seeds out: the outer rim 5.2 and
+  5.7 mm apart, the arch support 1.68 mm in the third. (Before the cup hugged
+  the heel, 0.5 mm already put the outer rim 1.3 mm out.)
 - The only real pair of scans of one foot, left `..._L_20261027-151404-89df`
   (sole up) and `..._L_20261027-151815-2190` (sole hanging, both feet in it,
   torn near the floor): arch support 0.27 mm apart, heel cup rims 0.0 back,
-  0.1 inner, 1.3 outer; the top within 0.02 mm at a typical point, 2.4 mm
-  over 95%, up to 10.3 mm inside the back 20% of the insole (the cup wall
-  sits where each scan's heel side is). Sized from the foot instead, the
-  inner rim was 0.6 against 11.5 mm. Two scans of different kinds, both
-  flawed: not yet a measure of repeat scans.
+  3.8 inner (8.2 against 12.0), 0.1 outer; the top within 0.01 mm at a
+  typical point, 2.3 mm over 95%, up to 8.7 mm inside the back 20%. Sized
+  from the foot instead, the inner rim was 10.0 mm apart. Two scans of
+  different kinds, both flawed (89df is refused on arrival): not yet a
+  measure of repeat scans, which need three sole-up scans of one foot in a
+  row.
 
 ## How the shape is made
 
