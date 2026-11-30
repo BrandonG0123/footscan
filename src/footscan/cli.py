@@ -553,10 +553,10 @@ def main(argv=None) -> int:
     ins.add_argument("--trial", action="store_true",
                      help="also write <foot>-insole-arch-trial.3mf: the insole's midfoot on its own, to print first "
                           "(arch height, firmness, the rounded edge) before the whole insole")
-    ins.add_argument("--surface", default="scan", choices=["scan", "smoothed", "designed"],
-                     help="how the top is shaped: scan (follows the scanned sole, the default), smoothed (the scan "
-                          "smoothed and carried out to the outline's edge) or designed (a smooth standard footbed "
-                          "with the arch's height and position measured from the scan)")
+    ins.add_argument("--surface", default="designed", choices=["scan", "smoothed", "designed"],
+                     help="how the top is shaped: designed (a smooth standard footbed with the arch's height and "
+                          "position measured from the scan, the default), scan (follows the scanned sole closely) or "
+                          "smoothed (the scan smoothed and carried out to the outline's edge)")
     ins.add_argument("--paper", default="letter", choices=["letter", "a4"],
                      help="paper for the full-size paper template (<foot>-insole-template.pdf; default letter)")
     shoes_folder(ins)

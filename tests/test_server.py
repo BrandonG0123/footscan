@@ -1089,7 +1089,8 @@ def test_studio_makes_an_insole_from_a_foam_print_without_a_scale_reading(server
     st, raw, _ = call(f"{op}/api/captures/{cid}/insole", "POST", {})
     assert st == 200, raw
     r = json.loads(raw)
-    assert r["max_fill_mm"] == pytest.approx(11.0, abs=0.1) and r["outline_shape"] == "generic"
+    # the studio's designed top: its arch fitted to the print's level 11 mm fill, never above it
+    assert r["surface"] == "designed" and 9.0 < r["max_fill_mm"] <= 11.0 + 0.5 and r["outline_shape"] == "generic"
     assert [w for w in r["warnings"] if "wider than the generic insole outline" not in w] == []
     assert b"foam print" in call(f"{op}/api/captures/{cid}/insole/summary.html")[1]
     for name in ("insole-preview.bin", "insole-preview-sole.bin"):  # the studio's 3-D preview

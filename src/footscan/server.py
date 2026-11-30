@@ -2077,6 +2077,9 @@ def _old_default_outline(ins: dict) -> bool:
     return not (ins.get("outline") == "foot" and ins.get("shoe_length_mm") is None)
 
 
+STUDIO_SURFACE = "designed"   # how the studio's insoles shape their top (insole.SURFACES)
+
+
 def _prepared_another_way(meta: dict, ins: dict) -> bool:
     """Was this sole scan's insole made by a preparation that has changed since (foot_prep.prep_version(kind))?
     Made before 29 Oct 2026, its toes, if they hung up, weren't laid flat, and its outline can be short."""
@@ -2214,7 +2217,9 @@ def make_insole(folder: Path, meta: dict, length_mm: float | None = None, shoe: 
 
     foot = meta["foot"]
     stamp = source_stamp(insole_source(folder, meta))
-    params = insole_mod.InsoleParams(target_length_mm=length_mm, foot_outline=foot_outline)
+    # the studio makes the designed top (a smooth standard footbed, the arch measured from the scan): the scan top
+    # carried every bump of the phone's model (docs/insole.md, "The top's shape")
+    params = insole_mod.InsoleParams(target_length_mm=length_mm, foot_outline=foot_outline, surface=STUDIO_SURFACE)
     shoe_info = None
     try:
         if shoe is not None:
@@ -2223,7 +2228,7 @@ def make_insole(folder: Path, meta: dict, length_mm: float | None = None, shoe: 
             shoe_info = shoe_stamp(shoe)
             outline, read = shoe_outline(shoe)
             shoe_info.update(length_mm=read["length_mm"], width_mm=read["width_mm"])
-            params = insole_mod.InsoleParams(shoe_outline=shoe_mod.as_param(outline))
+            params = insole_mod.InsoleParams(shoe_outline=shoe_mod.as_param(outline), surface=STUDIO_SURFACE)
         elif saved is not None:
             sid, s, sstamp = saved
             shoe_info = dict(saved=sid, source=sstamp,
@@ -2231,7 +2236,7 @@ def make_insole(folder: Path, meta: dict, length_mm: float | None = None, shoe: 
                              width_mm=s["width_mm"])
             # shoe_saved: one saved outline serves both feet, so mirroring it for the other foot is expected
             params = insole_mod.InsoleParams(shoe_outline=shoes_mod.outline_param(s), shoe_name=shoes_mod.label(s),
-                                             shoe_saved=True)
+                                             shoe_saved=True, surface=STUDIO_SURFACE)
         if meta.get("method") == "imported_mesh" and (folder / "mesh.ply").is_file():
             up = (meta.get("mesh") or {}).get("up", "y")
             kind = meta.get("scan_kind") or "foot"
@@ -2267,6 +2272,7 @@ def make_insole(folder: Path, meta: dict, length_mm: float | None = None, shoe: 
     return dict(made=now_iso(), foot=foot, length_mm=r["length_mm"], width_mm=r["width_mm"], height_mm=r["height_mm"],
                 max_fill_mm=r["max_fill_mm"], foot_max_fill_mm=r["foot_max_fill_mm"], sole=r["sole"], bed=r["bed_fit"], warnings=r["warnings"],
                 files=sorted(INSOLE_FILES), source=stamp, prep=foot_prep.prep_version(meta.get("scan_kind")), shoe_length_mm=length_mm,
+                surface=r["surface"],
                 # which outline was asked for, so the studio shows the same choice after a reload: a saved shoe,
                 # a shoe's-insole scan, or the foot's own (lengthened or not)
                 outline="saved" if saved is not None else "scan" if shoe is not None else r["outline_from"],
@@ -2363,13 +2369,14 @@ def make_clog(folder: Path, meta: dict, choices: dict | None = None, trials: boo
     stamp = source_stamp(insole_source(folder, meta))
     try:
         params = footwear_choices.params_from(choices)
+        footbed = insole_mod.InsoleParams(surface=STUDIO_SURFACE)   # the footbed is the insole Make insole makes
         if meta.get("method") == "imported_mesh" and (folder / "mesh.ply").is_file():
             kind = meta.get("scan_kind") or "foot"
             shoe = fw.from_scan(load_geometry(folder / "mesh.ply"), foot, params, kind=kind,
-                                up=(meta.get("mesh") or {}).get("up", "y"))
+                                up=(meta.get("mesh") or {}).get("up", "y"), insole_params=footbed)
             source = f"{KIND_LABELS[kind]}, imported model ({(meta.get('notes') or 'scanning app')[:80]})"
         elif (folder / "recon" / "mesh.ply").is_file():
-            shoe = fw.from_scan(load_geometry(folder / "recon" / "mesh.ply"), foot, params)
+            shoe = fw.from_scan(load_geometry(folder / "recon" / "mesh.ply"), foot, params, insole_params=footbed)
             source = "footscan photo reconstruction"
         else:
             return dict(error="this capture has no 3D model yet: build it (3D model) or import one first")

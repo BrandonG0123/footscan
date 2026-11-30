@@ -163,7 +163,9 @@ def test_the_shoes_footbed_is_the_insole_the_studio_makes_from_the_same_capture(
     insole = body(call(f"{op}/api/captures/{cid}/insole", "POST", {}))
     clog = body(call(f"{op}/api/captures/{cid}/clog", "POST", {}))
     assert "error" not in insole and "error" not in clog, (insole, clog)
-    assert clog["footbed"]["max_fill_mm"] == insole["max_fill_mm"] > 5.0
+    # read off the shoe's own 0.5 mm grid, the designed top's smooth peak lands between the insole's grid points
+    assert clog["footbed"]["max_fill_mm"] == pytest.approx(insole["max_fill_mm"], abs=0.05) and insole["max_fill_mm"] > 5.0
+    assert insole["surface"] == "designed"
     assert (clog["source"], clog["prep"]) == (insole["source"], insole["prep"])
     assert b"sole-up" in call(f"{op}/api/captures/{cid}/clog/summary.html")[1].lower().replace(b" ", b"-")
 

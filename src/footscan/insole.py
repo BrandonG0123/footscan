@@ -166,7 +166,8 @@ class InsoleParams:
                                         # the other foot is expected, not a sign the scan was upside down
     # How the top is shaped from the scan (SURFACES): "scan" follows the scanned sole closely (smoothed over 1.5 mm);
     # "smoothed" is the scan smoothed over a few mm and carried out to the outline's edge; "designed" is a smooth
-    # standard footbed whose arch height and position are measured from the scan. See build() step 3
+    # standard footbed whose arch height and position are measured from the scan. See build() step 3. The studio
+    # (server.STUDIO_SURFACE) and `footscan insole` make "designed"; "scan" here keeps the generator's own tests on it
     surface: str = "scan"
     bed_mm: float = 256.0           # printer bed (Bambu X1/P1/A1): where the plain 3MF is placed, and the fit check
     # the printer's no-print area (its profile's bed_exclude_area, (x, y) points, mm): the X1/P1's wipe corner by
@@ -683,7 +684,10 @@ def build(foot_mesh, foot: str, params: InsoleParams | None = None) -> Insole:
     # the smoothed and designed tops read the foot as the scan saw it, without the ring of rays that grazed its side
     seen_sil = in_sil & ~_edge_misses(S, in_sil)
     if p.surface == "smoothed":
-        fill = _smoothed_surface(raw, in_sil, in_out, d_in, cap, seen_sil)
+        # not over the ring here: carried over it, the smoothed top rose along the foot's whole edge (a 13.3 mm lump
+        # on the outer midfoot, 329 cells steeper than 2 mm per mm, right sole-up scan
+        # LIDAR_nwb_relaxed_R_20261027-151404-2349), where the designed top is held flat by its own shape
+        fill = _smoothed_surface(raw, in_sil, in_out, d_in, cap)
     elif p.surface == "designed":
         fill, design = _designed_surface(raw, fill, in_sil, in_out, d_in, X, Y, x0, length, foot, p, seen_sil)
 

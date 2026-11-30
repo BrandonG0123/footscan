@@ -537,6 +537,58 @@ never guessed upward**, and the report says how much of the sole, and of the
 arch, the scan actually saw. If it saw almost none of the arch, it warns:
 scan again with a low lap aimed under the inner arch.
 
+### The top's shape: designed, scan or smoothed
+
+Read straight off the scan, the top carried every bump the phone's model
+has, and a flat slab stood beyond the scanned foot out to the outline (the
+"rim" round the bottom). Beside a commercial custom insole it looked rough
+and nothing like a footbed. So the top now has three shapes
+(`InsoleParams.surface`, `footscan insole --surface`):
+
+- **designed** (what the studio and `footscan insole` make; `InsoleParams`
+  itself still defaults to scan): a smooth standard footbed. A heel cup bowl,
+  flat in the middle and rising to the cup's depth at the outline's edge
+  over 18 mm, full back to 16% of the foot's length and gone by 24% on the
+  outer half (22% to 34% along the inner edge, where it hands over to the
+  arch); an arch ridge along the inner side, from 12% of the length to the
+  ball, peaking where the scan's arch is highest (33-55%); the forefoot and
+  toes flat. Only the arch's height and where it peaks are **measured**
+  (least squares against the scanned fill, never taller than the scan
+  leaves room for over half its top, capped at `max_arch_fill_mm`); the
+  rest is a **judgment**, drawn to look like a footbed, not measured from
+  any device. The sheet says so.
+- **scan**: the scanned sole set 1 mm below, lightly smoothed (below).
+- **smoothed**: the scan smoothed over a few mm and carried out to the
+  outline's edge.
+
+The smoothed and designed tops are held under a **ceiling** made from the
+scan: the scanned sole's lowest point within 3 mm, smoothed, plus 0.5 mm,
+and no more than 1 mm above the sole smoothed as the scan top is; in the
+heel it may also rise to the scan top itself (so the cup can climb the
+heel's curved-up sides where the outline runs inside the heel); past the
+foot's edge it rises at 45 degrees (steeper round the heel). A ring of
+missed rays along the foot's own outline (they graze its steep side) is
+read as the seen sole beside it, not as height 0. So the top can be lower
+than the foot, never pushing into it.
+
+On the right-foot sole-up scan `LIDAR_nwb_relaxed_R_20261027-151404-2349`,
+generic outline at 280 mm (2026-11-30, the Mac): roughness past the heel
+zone (RMS of the top's Laplacian) 1.448 per mm for scan, 0.181 for
+smoothed (before the ring change; with it the smoothed top rose along the
+whole edge, so smoothed does not read over the ring) and 0.051 for
+designed; steepest slope 11.6, 1.9 and 0.94 mm per mm (367, 0 and 0 cells
+steeper than 2). Designed: arch support 9.10 mm as printed at 39% of the
+foot's length on the inner side (fitted 11.09, room 9.52); heel cup rim
+12.0 mm at the back, 9.6 inner, 7.9 outer (the scan top on the same
+outline: 12.0, 10.5, 0.7); the top at most 0.5 mm above the seen sole less
+the relief. The review packet's checks all pass on it except length, which
+fails only because the spec is for a 275 mm shoe. Nothing designed has
+been printed or worn yet; the 50 mm arch trial piece (below) is the first
+thing to print.
+
+The rest of this section describes the scan top and what all three share
+(caps, outline, heel cup wall, base, edges).
+
 Then: light smoothing that may only lower the surface; safety caps (20 mm
 arch fill, 12 mm heel); the outline (the foot's silhouette + 2 mm; round
 the heel, the heel as it is at the cup's 12 mm height + 3 mm, kept small
