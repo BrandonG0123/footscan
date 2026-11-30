@@ -97,6 +97,7 @@ import numpy as np
 from .recon import plantar
 
 GRID_MM = 0.5
+REFINE_MM = 1.5           # the solid's top is lifted from vertices this far apart (at most)
 SILHOUETTE_HEIGHT_MM = 30.0
 DOWNWARD_FACING = -0.1   # cos: a hit counts as "sole" if its normal points at least this much down
 SMOOTH_SIGMA_MM = 1.5
@@ -357,7 +358,8 @@ CEILING_SLOPE_HEEL = 4.0    # ...and this steeply round the heel, where the cup'
 CUP_SMOOTH_MM = 4.0         # "smoothed": the heel's outline at the cup's height is rounded off over this radius
 # "designed": the standard footbed's shape. JUDGMENTS, drawn to look like a footbed, not measured from any device;
 # only the arch's height and where along the foot it peaks are measured from the scan
-DESIGN_CUP_WALL_MM = 18.0   # the heel cup rises from the heel's middle to its full depth at the edge over this width
+DESIGN_CUP_WALL_MM = 18.0   # the heel cup rises from the heel's middle to its full depth at the edge over this width,
+DESIGN_CUP_TO = (0.22, 0.38)  # full depth back to this share of the foot's length, gone by this one
 DESIGN_ARCH_FROM = 0.18     # the arch support starts this share of the foot's length from the heel...
 DESIGN_ARCH_PEAK = (0.33, 0.55)  # ...peaks somewhere in here (where the scan's arch is highest)...
 DESIGN_ARCH_SIDE = -0.2     # ...and rises across the insole from this far toward the outer side (-1 outer edge,
@@ -371,8 +373,8 @@ def _smooth01(t):
 
 
 def _ceiling(raw, in_sil, slope=CEILING_SLOPE):
-    """The highest the smoothed or designed top may stand: under the foot, the scanned sole smoothed over
-    CEILING_SIGMA_MM, plus SMOOTH_MAY_RAISE_MM. Smoother than the raw sole, so a top held under it stays smooth,
+    """The highest the smoothed or designed top may stand: under the foot, the scanned sole's lower envelope (its
+    lowest point within CEILING_SIGMA_MM) smoothed over CEILING_SIGMA_MM, plus SMOOTH_MAY_RAISE_MM. Smoother than the raw sole, so a top held under it stays smooth,
     yet never far above what the scan saw (a few tenths of a mm at a narrow crease)."""
     from scipy import ndimage
 
@@ -381,7 +383,11 @@ def _ceiling(raw, in_sil, slope=CEILING_SLOPE):
     if not in_sil.any():
         return np.full(raw.shape, np.inf)
     d, (iy, ix) = ndimage.distance_transform_edt(~in_sil, return_indices=True)
-    c = ndimage.gaussian_filter(raw[iy, ix], CEILING_SIGMA_MM / GRID_MM) + SMOOTH_MAY_RAISE_MM
+    # the lowest sole within CEILING_SIGMA_MM first, then smoothed: smoothing alone spread the foot's steep sides
+    # (where the sole curves up at its edge) several mm inward and let the top rise up to 9 mm above the sole
+    # there (right sole-up scan LIDAR_nwb_relaxed_R_20261027-151404-2349, generic outline at 280 mm, 2026-11-30)
+    low = ndimage.minimum_filter(raw[iy, ix], size=int(round(2 * CEILING_SIGMA_MM / GRID_MM)) | 1)
+    c = ndimage.gaussian_filter(low, CEILING_SIGMA_MM / GRID_MM) + SMOOTH_MAY_RAISE_MM
     # past the foot's edge nothing is in the way, but a top let loose there would stand up as a cliff beside a
     # top held down under the foot: it may rise from the foot's edge at up to ``slope`` (mm per mm out; an array
     # for a slope that changes along the insole)
@@ -421,7 +427,7 @@ def _smoothed_surface(raw, in_sil, in_out, d_in, cap):
 
 def _across(in_out, Y, foot):
     """Where each point lies across the insole at its x: -1 at the outer edge, 0 the middle, +1 the inner edge
-    (from the printed outline, column by column of the grid). nan off the insole."""
+    (from the printed outline, column by column of the grid; held at +-1 past the edges). nan beyond its ends."""
     import warnings
 
     rows = np.where(in_out, Y, np.nan)
@@ -431,14 +437,15 @@ def _across(in_out, Y, foot):
     half = np.maximum((hi - lo) / 2, 1e-6)
     v = (Y - (lo + hi) / 2) / half
     v = v if foot == "right" else -v    # the inner side is the foot's left (+y) for a right foot
-    return np.where(in_out, np.clip(v, -1.0, 1.0), np.nan)
+    return np.clip(v, -1.0, 1.0)   # past the edge too (as at the edge), so the edge is sampled smoothly
 
 
 def _designed_surface(raw, fill, in_sil, in_out, d_in, X, Y, x0, length, foot, p):
     """The "designed" top: a standard footbed shape, not the scan's surface. Two smooth parts:
 
     - the heel cup: a bowl over the whole heel, flat in the middle and rising to the cup's full depth
-      (heel_cup_depth_mm) at the outline's edge over DESIGN_CUP_WALL_MM, faded out past the heel zone;
+      (heel_cup_depth_mm) at the outline's edge over DESIGN_CUP_WALL_MM, faded out along the foot over
+      DESIGN_CUP_TO (the heel cup wall beside the heel, from build() step 4, still stands as with the others);
     - the arch support: a ridge along the inner side, rising across the insole from DESIGN_ARCH_SIDE to the inner
       edge, and along it from DESIGN_ARCH_FROM to the ball (forefoot_from) as a smooth hump. Its peak is put
       where the scan's arch is highest (within DESIGN_ARCH_PEAK) and its height is the best fit of that shape to
@@ -449,7 +456,8 @@ def _designed_surface(raw, fill, in_sil, in_out, d_in, X, Y, x0, length, foot, p
     measured)."""
     s = (X - x0) / length                          # share of the foot's length from its heel
     v = _across(in_out, Y, foot)
-    w_heel = _smooth01((x0 + (p.heel_zone + 0.15) * length - X) / (0.15 * length))
+    c0, c1 = DESIGN_CUP_TO
+    w_heel = _smooth01((x0 + c1 * length - X) / ((c1 - c0) * length))
     cup = p.heel_cup_depth_mm * (1 - _smooth01(d_in / DESIGN_CUP_WALL_MM)) * w_heel
 
     side = _smooth01((np.nan_to_num(v, nan=-1.0) - DESIGN_ARCH_SIDE) / (1.0 - DESIGN_ARCH_SIDE))
@@ -473,7 +481,7 @@ def _designed_surface(raw, fill, in_sil, in_out, d_in, X, Y, x0, length, foot, p
     height = float(np.clip(height, 0.0, p.max_arch_fill_mm))
     top = np.maximum(cup, height * shape)
     slope = CEILING_SLOPE + (CEILING_SLOPE_HEEL - CEILING_SLOPE) * w_heel
-    top = np.where(in_out, np.minimum(top, _ceiling(raw, in_sil, slope)), 0.0)
+    top = np.minimum(top, _ceiling(raw, in_sil, slope))   # past the outline too: the edge is sampled across it
     return np.maximum(top, 0.0), dict(arch_height_mm=round(height, 2), arch_peak_share=round(peak, 3))
 
 
@@ -581,7 +589,9 @@ def build(foot_mesh, foot: str, params: InsoleParams | None = None) -> Insole:
 
     # 3. the surface's shape (p.surface): as scanned, smoothed and carried out to the edge, or designed
     scanned = fill   # the fill as the "scan" surface has it: what the others are measured against
-    d_in = ndimage.distance_transform_edt(in_out) * GRID_MM   # distance in from the outline's edge
+    # distance in from the outline's edge, exact (0 off the insole). Counted in whole grid steps it went up in 0.5 mm
+    # jumps, and the rounded edge (5b), steep right at the edge, came out as a row of jagged facets along the side
+    d_in = np.where(in_out, shapely.distance(outline.exterior, shapely.points(X, Y)), 0.0)
     design = None
     if p.surface == "smoothed":
         fill = _smoothed_surface(raw, in_sil, in_out, d_in, cap)
@@ -591,32 +601,45 @@ def build(foot_mesh, foot: str, params: InsoleParams | None = None) -> Insole:
     # 4. heel cup wall, outside the heel at the cup's height only, and nowhere under the foot higher than
     # the fill itself: never closer than the relief to any sole the scan saw (higher up, the heel's flank
     # can bulge out over the wall), and flat where it saw none (unseen sole is never guessed upward).
-    # "smoothed": the heel's outline at the cup's height is smoothed first (the scan's noisy flank made the
-    # rim ragged); "designed": no separate wall, the designed surface's cup is the wall
-    if p.surface == "smoothed":
+    # "smoothed" and "designed": the heel's outline at the cup's height is smoothed first (the scan's noisy flank
+    # made the rim ragged), and the wall is held under the same smooth ceiling as their top
+    if p.surface != "scan":
         cup_sil = cup_sil.buffer(CUP_SMOOTH_MM).buffer(-2 * CUP_SMOOTH_MM).buffer(CUP_SMOOTH_MM).simplify(0.5)
         if cup_sil.geom_type != "Polygon":
             cup_sil = max(cup_sil.geoms, key=lambda g: g.area)
         in_cup = shapely.contains_xy(cup_sil, X, Y)
     outside = ~in_cup
-    d_out = ndimage.distance_transform_edt(outside) * GRID_MM
+    if p.surface == "scan":
+        d_out = ndimage.distance_transform_edt(outside) * GRID_MM
+    else:   # exact, as d_in: in whole grid steps the steep wall came out as a sawtooth along its top
+        d_out = np.where(outside, shapely.distance(cup_sil, shapely.points(X, Y)), 0.0)
     ramp = np.clip(d_out / p.heel_wall_ramp_mm, 0, 1)
     ramp = ramp * ramp * (3 - 2 * ramp)  # smoothstep: a rounded rim, no sharp corner
     wall = np.where(outside, p.heel_cup_depth_mm * ramp * w_heel, 0.0)
-    if p.surface == "smoothed":   # under the foot, no higher than the smoothed surface itself
-        wall = np.where(in_sil, np.minimum(wall, fill), wall)
-    else:
+    if p.surface == "scan":
         wall = np.where(in_sil, np.minimum(wall, raw), wall)
-    if p.surface == "designed":
-        wall = np.zeros_like(wall)
+    else:   # under the foot, no higher than the same smooth ceiling as the top (raw would make the rim ragged)
+        wall = np.where(in_sil, np.minimum(wall, np.maximum(_ceiling(raw, in_sil), 0.0)), wall)
 
     # 5. base, tapering toward the toes, and thinning toward the edge beyond the heel (a bevel):
     # a shoe's footbed curves up into its sides, and a square-edged insole would dig into the curve
-    t = np.clip((X - (x0 + p.taper_from * length)) / ((1 - p.taper_from) * length), 0, 1)
-    base = p.base_mm + (p.toe_base_mm - p.base_mm) * t
-    b = np.clip(d_in / p.edge_bevel_mm, 0, 1)
-    bevel = p.edge_mm + (base - p.edge_mm) * b * b * (3 - 2 * b)
-    base = np.where(w_heel > 0, base, np.minimum(base, bevel))  # the heel keeps its full base under the cup wall
+    # Steps 5-5c are worked out from x, the distance in from the edge and the top's rise before them (``rise``), so
+    # they can be worked out at the solid's own vertices too (step 6): the rounded edge is steepest right at the
+    # edge, and read off the 0.5 mm grid it came out as a sawtooth along the insole's side, up to 2 mm high
+    def heel_weight(Xa):
+        return np.clip((x0 + (p.heel_zone + 0.15) * length - Xa) / (0.15 * length), 0, 1)
+
+    def base_at(Xa, d):
+        t = np.clip((Xa - (x0 + p.taper_from * length)) / ((1 - p.taper_from) * length), 0, 1)
+        base = p.base_mm + (p.toe_base_mm - p.base_mm) * t
+        b = np.clip(d / p.edge_bevel_mm, 0, 1)
+        bevel = p.edge_mm + (base - p.edge_mm) * b * b * (3 - 2 * b)
+        # the heel keeps its full base under the cup wall, blended into the bevel along the heel's weight (switched
+        # over where the weight reached 0, the side stepped 1.8 mm down there, just past the heel)
+        w = heel_weight(Xa)
+        return np.minimum(base, bevel) + (base - np.minimum(base, bevel)) * w
+
+    base = base_at(X, d_in)
 
     # 5b. the top's corner at the outline, rounded (beyond the heel). Where the outline cuts through the arch fill
     # (a shoe's or the generic outline is narrower than the foot's arch, as on a flat foot), the edge stood as a
@@ -627,10 +650,14 @@ def build(foot_mesh, foot: str, params: InsoleParams | None = None) -> Insole:
     # radius, 1 mm in by about a third of it, nothing from the radius in. Only ever lowered, never raised, so the insole still never
     # comes closer than the relief to the sole. The heel zone keeps its cup wall as it is (the radius fades in
     # with the heel's weight), so the cup holds the heel to its full depth
-    r_roll = p.edge_roll_mm * (1.0 - w_heel)
-    k = np.clip(r_roll - d_in, 0.0, None)  # how far inside the rounded band a point is, from its inner end
-    roll = r_roll - np.sqrt(np.clip(r_roll * r_roll - k * k, 0.0, None))
-    above = np.maximum(np.maximum(fill, wall) - roll, 0.0)
+    def roll_at(Xa, d):
+        r_roll = p.edge_roll_mm * (1.0 - heel_weight(Xa))
+        k = np.clip(r_roll - d, 0.0, None)  # how far inside the rounded band a point is, from its inner end
+        return r_roll - np.sqrt(np.clip(r_roll * r_roll - k * k, 0.0, None))
+
+    roll = roll_at(X, d_in)
+    rise = np.maximum(fill, wall)
+    above = np.maximum(rise - roll, 0.0)
 
     # 5c. under the ball of the foot, no lip. A scan of an unloaded foot (sole up, legs flat) sees the ball's edges
     # rounding up off the floor, and where the outline is narrower than the foot those edges become a lip along the
@@ -643,11 +670,11 @@ def build(foot_mesh, foot: str, params: InsoleParams | None = None) -> Insole:
     # the rise capped, over about a tenth of the foot's length, so it slopes down gently instead of stepping. Only
     # ever lowered; the arch itself, behind forefoot_from, is untouched. footwear.py's clog reads ``fill``, which
     # this leaves as it was
-    def forefoot(rise):
+    def forefoot(rise, Xa=X):
         if p.forefoot_cap_mm is None:
             return rise
         f0, f1 = x0 + p.forefoot_from * length, x0 + p.forefoot_full_at * length
-        t = np.clip((X - f0) / max(f1 - f0, 1e-6), 0, 1)
+        t = np.clip((Xa - f0) / max(f1 - f0, 1e-6), 0, 1)
         t = t * t * (3 - 2 * t)
         return rise * (1 - t) + np.minimum(rise, p.forefoot_cap_mm) * t
 
@@ -658,16 +685,17 @@ def build(foot_mesh, foot: str, params: InsoleParams | None = None) -> Insole:
     from scipy.interpolate import RegularGridInterpolator
     import manifold3d as m3
 
-    interp = RegularGridInterpolator((ys, xs), top, bounds_error=False, fill_value=None)
+    interp = RegularGridInterpolator((ys, xs), rise, bounds_error=False, fill_value=None)
     rings = [np.asarray(outline.exterior.coords)[:-1]]
     if outline.exterior.is_ccw is False:
         rings = [r[::-1] for r in rings]
     cs = m3.CrossSection(rings, m3.FillRule.Positive)
-    solid = m3.Manifold.extrude(cs, 1.0).refine_to_length(1.5)
+    solid = m3.Manifold.extrude(cs, 1.0).refine_to_length(REFINE_MM)
 
-    def lift(v):
+    def lift(v):   # the top at each vertex: the rise read off the grid, steps 5-5c worked out right there
         v = np.array(v, dtype=float, copy=True)
-        h = interp(np.c_[v[:, 1], v[:, 0]])
+        d = shapely.distance(outline.exterior, shapely.points(v[:, 0], v[:, 1]))
+        h = base_at(v[:, 0], d) + forefoot(np.maximum(interp(np.c_[v[:, 1], v[:, 0]]) - roll_at(v[:, 0], d), 0.0), v[:, 0])
         v[:, 2] = v[:, 2] * h
         return v
 
@@ -690,7 +718,8 @@ def build(foot_mesh, foot: str, params: InsoleParams | None = None) -> Insole:
     # and the clipped-fill note counts only there. The foot's own peak, printed or not, is kept for which side the
     # arch is on (the plausibility checks): where the outline ends doesn't move the arch
     on = in_sil & in_out
-    peak = np.unravel_index(np.argmax(np.where(in_sil, fill, -1)), fill.shape)
+    # the foot's own peak, from the scan's own fill (a designed top's highest point is its heel cup, not the foot's)
+    peak = np.unravel_index(np.argmax(np.where(in_sil, scanned, -1)), fill.shape)
     if not on.any():  # fit_to_foot places an outline round the foot: one that misses it is a broken fit
         raise InsoleError("the insole's outline doesn't cover the foot; please report the scan")
     printed = forefoot(np.maximum(fill - roll, 0.0))  # the fill as printed: the rounded edge and the forefoot's cap
@@ -732,7 +761,7 @@ def build(foot_mesh, foot: str, params: InsoleParams | None = None) -> Insole:
         # height there (higher than max_fill_mm: not printed); where it is on the insole, the printed highest fill
         # (the rounded edge and the forefoot's cap may lower the printed top a little, which is no overhang). Where
         # it is says which side the arch is on (foot_prep.plausibility)
-        foot_max_fill_mm=round(float(fill[peak] if past_edge else printed[top_at]), 2),
+        foot_max_fill_mm=round(float(scanned[peak] if past_edge else printed[top_at]), 2),
         foot_max_fill_past_edge=past_edge,
         foot_max_fill_at_mm=dict(x=round(float(X[peak]), 1), y=round(float(Y[peak]), 1)),
         # the arch support as printed: the highest printed fill between the heel zone and the ball (max_fill_mm is
