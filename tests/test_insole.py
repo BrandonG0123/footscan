@@ -1284,9 +1284,15 @@ def test_the_smoothed_and_designed_tops_never_stand_far_above_the_scanned_sole(s
     where the SYNTHETIC foot's 2 mm cells make a sharp step in the sole (the wider smoothing rounds the step off)."""
     for name in ("smoothed", "designed"):
         S = surfaces[name].surface
-        under = S["under_foot"] & np.isfinite(S["rise"])
+        under = S["seen_sole"] & np.isfinite(S["rise"])
         above = S["fill"][under] - S["scanned"][under]
         assert float(np.percentile(above, 99)) < 1.0 and float(np.max(above)) < 2.5
+        # the ring of rays that grazed the foot's side (_edge_misses) reads the seen sole beside it, never higher
+        from scipy import ndimage
+
+        ring = S["under_foot"] & ~S["seen_sole"] & np.isfinite(S["rise"])
+        beside = ndimage.maximum_filter(np.where(S["seen_sole"], S["sole"], 0.0), size=5)
+        assert np.all(S["fill"][ring] <= beside[ring] + insole.SMOOTH_MAY_RAISE_MM + 1e-9)
 
 
 def test_the_designed_arch_is_measured_from_the_scan(surfaces):
@@ -1355,3 +1361,29 @@ def test_in_the_heel_the_ceiling_follows_the_heels_curved_up_side_not_its_low_mi
     assert np.all(plain[side] < raw[side] - 3.0)              # held well under the side
     assert np.all(heel[side] > raw[side] - 1.0)               # follows it...
     assert np.all(heel <= np.maximum(raw, plain) + insole.SMOOTH_MAY_RAISE_MM + 1e-9)   # ...never above it
+
+
+def test_rays_that_graze_the_foots_side_are_not_read_as_a_low_sole_beside_the_seen_one():
+    """A one-cell ring of missed rays round the foot's outline (they graze its steep side) is left out of what the
+    smoothed and designed tops read: smoothed in as height 0 it held the ceiling half-way down the seen sole beside
+    it. A gap reaching further in than EDGE_MISS_MM is still a gap."""
+    y = np.arange(-20, 20.01, insole.GRID_MM)
+    X, Y = np.meshgrid(y, y)
+    in_sil = (np.abs(X) < 15) & (np.abs(Y) < 15)
+    S = np.where(in_sil, 1.0, np.nan)
+    ring = in_sil & ~((np.abs(X) < 14.4) & (np.abs(Y) < 14.4))   # the outermost cells, 14.5 mm out
+    S[ring] = 0
+    gap = in_sil & (X > 5) & (np.abs(Y) < 3)          # unseen from the edge 10 mm in
+    S[gap] = 0
+    raw = np.where(in_sil & (S == 1), 12.0, 0.0)       # a seen sole 12 mm up beside the ring
+    misses = insole._edge_misses(S, in_sil)
+    assert np.all(misses[ring & ~gap]) and not np.any(misses[gap & (X < 14)])
+    beside = in_sil & ~ring & ~gap & ((np.abs(X) > 13.4) | (np.abs(Y) > 13.4)) & (np.abs(Y) > 6)   # 13.5-14 mm out
+    with_ring = insole._ceiling(raw, in_sil, heel=np.ones(raw.shape))
+    without = insole._ceiling(raw, in_sil, heel=np.ones(raw.shape), seen_sil=in_sil & ~misses)
+    assert np.all(with_ring[beside] < 10.0) and np.all(without[beside] > 11.5)
+    assert not np.any(misses[gap & (np.abs(Y) < 1.5)])  # the gap's own edge cells, away from seen sole, stay a gap
+    # nothing guessed over the gap: as before, but for the seen sole now read beside the ring, smoothed a little in
+    inside_gap = gap & (X > 6) & (np.abs(Y) < 1.5)
+    assert np.all(without[inside_gap] <= with_ring[inside_gap] + insole.SMOOTH_MAY_RAISE_MM)
+    assert np.all(without[ring & ~gap] <= 12.0 + insole.SMOOTH_MAY_RAISE_MM + 1e-9)   # the ring: no higher than beside it
