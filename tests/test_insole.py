@@ -1339,3 +1339,19 @@ def test_specks_of_unseen_sole_count_as_seen_but_a_real_gap_does_not():
     assert seen[20, 20] > 0.99
     assert seen[52, 52] < 0.05
     assert seen[10, 30] > 0.99      # the foot's edge
+
+
+def test_in_the_heel_the_ceiling_follows_the_heels_curved_up_side_not_its_low_middle():
+    """Where the outline runs inside the heel's own outline, the cup's rim stands under the heel's steep side. The
+    lower envelope took the heel's low middle beside it as the ceiling there and held the rim down; with ``heel``
+    the ceiling may rise to the "scan" top (never more than SMOOTH_MAY_RAISE_MM above the sole), nowhere higher."""
+    y = np.arange(-20, 20.01, insole.GRID_MM)
+    X, Y = np.meshgrid(y, y)
+    raw = np.clip(np.abs(Y) - 10.0, 0, None) * 2.0          # flat middle, sides rising 2 mm per mm to 20 mm
+    in_sil = np.ones(raw.shape, bool)
+    side = (np.abs(Y) > 16) & (np.abs(Y) < 19)
+    plain = insole._ceiling(raw, in_sil)
+    heel = insole._ceiling(raw, in_sil, heel=np.ones(raw.shape))
+    assert np.all(plain[side] < raw[side] - 3.0)              # held well under the side
+    assert np.all(heel[side] > raw[side] - 1.0)               # follows it...
+    assert np.all(heel <= np.maximum(raw, plain) + insole.SMOOTH_MAY_RAISE_MM + 1e-9)   # ...never above it

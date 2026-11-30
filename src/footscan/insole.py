@@ -387,10 +387,14 @@ def _smooth01(t):
     return t * t * (3 - 2 * t)
 
 
-def _ceiling(raw, in_sil, slope=CEILING_SLOPE):
+def _ceiling(raw, in_sil, slope=CEILING_SLOPE, heel=None):
     """The highest the smoothed or designed top may stand: under the foot, the scanned sole's lower envelope (its
     lowest point within CEILING_SIGMA_MM) smoothed over CEILING_SIGMA_MM, plus SMOOTH_MAY_RAISE_MM. Smoother than the raw sole, so a top held under it stays smooth,
-    yet never far above what the scan saw (a few tenths of a mm at a narrow crease)."""
+    yet never far above what the scan saw (a few tenths of a mm at a narrow crease).
+
+    ``heel`` (0 to 1, the heel cup's weight): there the ceiling may also rise to the "scan" top itself (the sole
+    smoothed over SMOOTH_SIGMA_MM, never more than SMOOTH_MAY_RAISE_MM above the raw sole): the heel's sides
+    curve up steeply, and the lower envelope took the low middle of the heel as the ceiling right beside them."""
     from scipy import ndimage
 
     # smoothed with the foot's edge carried outward, not with zeros past it: zeros would pull the sole down along
@@ -409,6 +413,12 @@ def _ceiling(raw, in_sil, slope=CEILING_SLOPE):
     # outer forefoot). A soft minimum, so where the two cross there's no crease
     fine = ndimage.gaussian_filter(out, SMOOTH_SIGMA_MM / GRID_MM) + SMOOTH_MAY_RAISE_MM + CEILING_OVER_MM
     c = _soft_min(c, fine, SOFT_MIN_MM)
+    if heel is not None:
+        # where the generic outline runs inside the heel's own outline, the cup's rim is under the heel's curved-up
+        # side: held to the lower envelope it stood 4.2-5.0 mm at the back-outer corner and as a thin lip at the
+        # very back, under seen sole 15.6-18.3 mm high (right sole-up scan LIDAR_nwb_relaxed_R_20261027-151404-2349)
+        as_scan = np.minimum(ndimage.gaussian_filter(out, SMOOTH_SIGMA_MM / GRID_MM), out + SMOOTH_MAY_RAISE_MM)
+        c = c + heel * np.maximum(as_scan - c, 0.0)
     # past the foot's edge nothing is in the way, but a top let loose there would stand up as a cliff beside a
     # top held down under the foot: it may rise from the foot's edge at up to ``slope`` (mm per mm out; an array
     # for a slope that changes along the insole)
@@ -527,7 +537,8 @@ def _designed_surface(raw, fill, in_sil, in_out, d_in, X, Y, x0, length, foot, p
     height = float(np.sum(shape[fit] * fill[fit]) / np.sum(shape[fit] ** 2)) if fit.any() else 0.0
     fitted = height
     slope = CEILING_SLOPE + (CEILING_SLOPE_HEEL - CEILING_SLOPE) * w_heel
-    ceiling = _ceiling(raw, in_sil, slope)
+    # the heel proper only (DESIGN_CUP_TO on both sides): the arch's room is measured under the lower envelope
+    ceiling = _ceiling(raw, in_sil, slope, heel=_cup_weight(X, np.full(X.shape, -1.0), x0, length))
     # no higher than the scan leaves room for over most of the ridge: held under the ceiling as it was, the fitted
     # ridge was cut into a flat-topped plateau with a visible edge (fitted 11.5 mm, printed 9.5, same scan)
     top_part = in_sil & in_out & (shape > 0.5)
