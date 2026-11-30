@@ -1312,3 +1312,30 @@ def test_a_designed_tops_summary_sheet_says_it_is_designed_not_the_scan(surfaces
     designed = insole.summary_html(surfaces["designed"], "test", synthetic=True)
     assert "standard footbed shape" in designed and "the top follows the scanned underside" not in designed
     assert "the top follows the scanned underside" in insole.summary_html(surfaces["scan"], "test", synthetic=True)
+
+
+def test_the_heel_cup_reaches_further_along_the_inner_edge_so_it_meets_the_arch_support():
+    """Ending at the same place on both sides, the cup left a notch in the inner rim before the arch ridge rose:
+    along the inner edge it fades over DESIGN_CUP_TO_INNER, on the outer half over DESIGN_CUP_TO."""
+    x0, length = 0.0, 100.0
+    X = np.array([[27.0, 27.0, 27.0], [15.0, 15.0, 15.0], [36.0, 36.0, 36.0]])
+    v = np.array([[1.0, 0.0, -1.0]] * 3)
+    w = insole._cup_weight(X, v, x0, length)
+    assert w[0, 0] > 0.5 and w[0, 1] == 0.0 and w[0, 2] == 0.0   # 27%: still standing at the inner edge only
+    assert np.all(w[1] == 1.0)                                    # 15%: the heel, full depth all round
+    assert np.all(w[2] == 0.0)                                    # 36%: gone on both sides
+
+
+def test_specks_of_unseen_sole_count_as_seen_but_a_real_gap_does_not():
+    """A single missed ray among seen sole is the scan's speckle: it mustn't pull the heel cup's rim down there.
+    A patch bigger than SEEN_SPECK_MM2 is a real gap, and nothing is guessed upward over it. Off the foot is not
+    a gap either, so the foot's own edge is fully seen."""
+    in_sil = np.zeros((80, 80), bool)
+    in_sil[10:70, 10:70] = True
+    S = np.where(in_sil, 1.0, np.nan)
+    S[20, 20] = 0                    # one missed ray
+    S[45:60, 45:60] = 0              # a 7.5 x 7.5 mm gap
+    seen = insole._seen_sole(S, in_sil)
+    assert seen[20, 20] > 0.99
+    assert seen[52, 52] < 0.05
+    assert seen[10, 30] > 0.99      # the foot's edge

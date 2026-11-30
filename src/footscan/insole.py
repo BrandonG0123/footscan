@@ -357,6 +357,7 @@ SOFT_MIN_MM = 0.5           # where the top meets a ceiling, the corner is round
 CEILING_SLOPE = 1.0         # past the foot's edge the ceiling rises this many mm per mm out (45 degrees)...
 CEILING_SLOPE_HEEL = 4.0    # ...and this steeply round the heel, where the cup's wall stands beside the heel (the
                             # "scan" surface's wall rises 12 mm over 2.5 mm: about 5)
+SEEN_SPECK_MM2 = 4.0        # unseen patches of sole smaller than this (16 grid cells) are the scan's speckle: seen
 CUP_SMOOTH_MM = 4.0         # "smoothed": the heel's outline at the cup's height is rounded off over this radius
 # "designed": the standard footbed's shape. JUDGMENTS, drawn to look like a footbed, not measured from any device;
 # only the arch's height and where along the foot it peaks are measured from the scan
@@ -365,7 +366,10 @@ DESIGN_CUP_TO = (0.16, 0.24)  # full depth back to this share of the foot's leng
                               # Reaching on to 38%, the wall stood 11 mm tall along the outer midfoot, over the
                               # unloaded foot's outer border curling up (52-70 mm from the heel, right sole-up scan
                               # LIDAR_nwb_relaxed_R_20261027-151404-2349); standing, that border spreads onto the floor
-DESIGN_ARCH_FROM = 0.18     # the arch support starts this share of the foot's length from the heel...
+DESIGN_CUP_TO_INNER = (0.22, 0.34)  # ...on the outer side; along the inner edge it reaches on into the arch support:
+                              # ending at 24% there too, the inner edge dipped to 1.1 mm between the cup and the arch
+                              # ridge (52 mm from the heel, same scan), a notch in the rim where the arch begins
+DESIGN_ARCH_FROM = 0.12     # the arch support starts this share of the foot's length from the heel...
 DESIGN_ARCH_PEAK = (0.33, 0.55)  # ...peaks somewhere in here (where the scan's arch is highest)...
 DESIGN_ARCH_ROOM_PCT = 50   # the ridge is no taller than the ceiling leaves room for at this percentile of its top part
 DESIGN_ARCH_SIDE = -0.2     # ...and rises across the insole from this far toward the outer side (-1 outer edge,
@@ -442,6 +446,32 @@ def _smoothed_surface(raw, in_sil, in_out, d_in, cap):
     return _out_to_edge(fill, in_sil, in_out, d_in)
 
 
+def _cup_weight(X, v, x0, length):
+    """How much of the heel cup's depth stands at each point along the foot: 1 over the heel, fading to 0 between
+    DESIGN_CUP_TO on the outer half and DESIGN_CUP_TO_INNER toward the inner edge (v from _across), so along the
+    inner edge the cup hands over to the arch support instead of dipping between them."""
+    k = _smooth01(np.nan_to_num(v, nan=-1.0))   # 0 on the outer half and the middle, 1 at the inner edge
+    c0 = DESIGN_CUP_TO[0] + (DESIGN_CUP_TO_INNER[0] - DESIGN_CUP_TO[0]) * k
+    c1 = DESIGN_CUP_TO[1] + (DESIGN_CUP_TO_INNER[1] - DESIGN_CUP_TO[1]) * k
+    return _smooth01((x0 + c1 * length - X) / ((c1 - c0) * length))
+
+
+def _seen_sole(S, in_sil):
+    """1 where the scan saw the sole, 0 where it didn't, smoothed over SMOOTH_SIGMA_MM so the two meet gently.
+    Unseen patches under SEEN_SPECK_MM2 are counted as seen: single missed rays among seen sole are the scan's
+    speckle, not a gap in it (counted, they pulled the heel cup's rim down to 2.8 mm at the back of the heel, where
+    the scan saw the sole, right sole-up scan LIDAR_nwb_relaxed_R_20261027-151404-2349). Off the foot counts as
+    seen, so the foot's own edge doesn't read as half unseen."""
+    from scipy import ndimage
+
+    unseen = in_sil & (S != 1)
+    lab, n = ndimage.label(unseen)
+    if n:
+        area = ndimage.sum(unseen, lab, index=np.arange(1, n + 1)) * GRID_MM * GRID_MM
+        unseen = np.isin(lab, 1 + np.flatnonzero(area >= SEEN_SPECK_MM2))
+    return 1.0 - ndimage.gaussian_filter(unseen.astype(float), SMOOTH_SIGMA_MM / GRID_MM)
+
+
 def _across(in_out, Y, foot):
     """Where each point lies across the insole at its x: -1 at the outer edge, 0 the middle, +1 the inner edge
     (from the printed outline, column by column of the grid; held at +-1 past the edges). nan beyond its ends."""
@@ -462,7 +492,8 @@ def _designed_surface(raw, fill, in_sil, in_out, d_in, X, Y, x0, length, foot, p
 
     - the heel cup: a bowl over the whole heel, flat in the middle and rising to the cup's full depth
       (heel_cup_depth_mm) at the outline's edge over DESIGN_CUP_WALL_MM, faded out along the foot over
-      DESIGN_CUP_TO (the heel cup wall beside the heel, from build() step 4, still stands as with the others);
+      DESIGN_CUP_TO, later along the inner edge (_cup_weight; the heel cup wall beside the heel, from build()
+      step 4, still stands as with the others);
     - the arch support: a ridge along the inner side, rising across the insole from DESIGN_ARCH_SIDE to the inner
       edge, and along it from DESIGN_ARCH_FROM to the ball (forefoot_from) as a smooth hump. Its peak is put
       where the scan's arch is highest (within DESIGN_ARCH_PEAK) and its height is the best fit of that shape to
@@ -473,8 +504,7 @@ def _designed_surface(raw, fill, in_sil, in_out, d_in, X, Y, x0, length, foot, p
     measured)."""
     s = (X - x0) / length                          # share of the foot's length from its heel
     v = _across(in_out, Y, foot)
-    c0, c1 = DESIGN_CUP_TO
-    w_heel = _smooth01((x0 + c1 * length - X) / ((c1 - c0) * length))
+    w_heel = _cup_weight(X, v, x0, length)
     cup = p.heel_cup_depth_mm * (1 - _smooth01(d_in / DESIGN_CUP_WALL_MM)) * w_heel
 
     side = _smooth01((np.nan_to_num(v, nan=-1.0) - DESIGN_ARCH_SIDE) / (1.0 - DESIGN_ARCH_SIDE))
@@ -643,21 +673,19 @@ def build(foot_mesh, foot: str, params: InsoleParams | None = None) -> Insole:
         wall = np.where(outside, p.heel_cup_depth_mm * ramp * w_heel, 0.0)
         wall = np.where(in_sil, np.minimum(wall, raw), wall)
     else:
-        # the heel only (DESIGN_CUP_TO): reaching on to 45% of the foot as the "scan" wall does, its fading end stood
+        # the heel only (DESIGN_CUP_TO, later on the inner side: _cup_weight): reaching on to 45% of the foot as the "scan" wall does, its fading end stood
         # as a short steep step along the outer midfoot edge (6.6 mm per mm, 85 mm from the heel, same scan). Under
         # the foot no higher than the sole smoothed over CEILING_SIGMA_MM (+ SMOOTH_MAY_RAISE_MM), with the foot's
         # edge carried outward: the raw sole made the rim ragged, the top's lower-envelope ceiling flattened it
         # (3.9 mm inner, 0.8 outer)
-        c0, c1 = DESIGN_CUP_TO
-        w_cup = _smooth01((x0 + c1 * length - X) / ((c1 - c0) * length))
+        w_cup = _cup_weight(X, _across(in_out, Y, foot), x0, length)
         wall = np.where(outside, p.heel_cup_depth_mm * ramp * w_cup, 0.0)
         _, (iy, ix) = ndimage.distance_transform_edt(~in_sil, return_indices=True)
         flank = ndimage.gaussian_filter(raw[iy, ix], CEILING_SIGMA_MM / GRID_MM) + SMOOTH_MAY_RAISE_MM
         # and only where the scan saw the sole: unseen sole is never guessed upward (smoothed, so the rim doesn't
         # go ragged where seen and unseen meet). Without it the wall stood 3-7 mm over unseen sole along the heel's
         # outer side (same scan)
-        seen = ndimage.gaussian_filter((S == 1).astype(float), SMOOTH_SIGMA_MM / GRID_MM)
-        wall = np.where(in_sil, _soft_min(wall, flank * seen, SOFT_MIN_MM), wall)
+        wall = np.where(in_sil, _soft_min(wall, flank * _seen_sole(S, in_sil), SOFT_MIN_MM), wall)
 
     # 5. base, tapering toward the toes, and thinning toward the edge beyond the heel (a bevel):
     # a shoe's footbed curves up into its sides, and a square-edged insole would dig into the curve
