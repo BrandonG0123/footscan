@@ -1350,10 +1350,28 @@ def write_3mf(mesh, path: Path, title: str, notes: str, bed_mm: float = 256.0, e
     path = Path(path)
     tmp = path.with_suffix(path.suffix + ".part")
     with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
-        z.writestr("[Content_Types].xml", content_types)
-        z.writestr("_rels/.rels", rels)
-        z.writestr("3D/3dmodel.model", model)
+        z.writestr(zip_entry("[Content_Types].xml"), content_types)
+        z.writestr(zip_entry("_rels/.rels"), rels)
+        z.writestr(zip_entry("3D/3dmodel.model"), model)
     tmp.replace(path)
+
+
+# Every entry of a zip footscan writes (a 3MF is a zip) carries this date, not the time it was written: zip stamps
+# each entry with the clock by default, so the same insole made twice a few seconds apart came out as two different
+# files although every triangle was the same (insole_repeat.same_scan, right scan 2349, 2026-11-30). 1980-01-01 is
+# the earliest date a zip can hold. The file's own modification time on disk still says when it was made.
+ZIP_DATE_TIME = (1980, 1, 1, 0, 0, 0)
+
+
+def zip_entry(name: str):
+    """A zip entry for ``name`` that is the same whenever it is written: ZIP_DATE_TIME, deflated, plain
+    read-write permissions."""
+    import zipfile
+
+    info = zipfile.ZipInfo(name, date_time=ZIP_DATE_TIME)
+    info.compress_type = zipfile.ZIP_DEFLATED
+    info.external_attr = 0o644 << 16
+    return info
 
 
 def read_3mf(path: Path):

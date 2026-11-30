@@ -526,6 +526,59 @@ foot held still; it's how to choose between the knee-bent and legs-flat
 poses, and the same repeat-scan measure foot-scanner makers publish
 ([benchmark.md](benchmark.md)).
 
+## Is the insole repeatable?
+
+```bash
+.venv/bin/footscan repeat data/captures/<id>                    # the same scan, made 3 times
+.venv/bin/footscan repeat data/captures/<id> data/captures/<id2>  # two scans of one foot
+```
+
+`footscan compare` asks whether two *scans* agree; `footscan repeat`
+(`footscan/insole_repeat.py`) asks the same of the *insoles* made from them,
+made as the studio makes them (its top and build), at one length for both
+(`--length`, default 280 mm, so the outline is the same shape; `--from-foot`
+sizes each from its own foot instead).
+
+- **One scan**: the insole is made three times, each in a fresh Python
+  process with a different hash seed, and every file it writes (3MF, STL,
+  JSON, summary sheet, paper template, print notes, 3-D preview) is
+  compared byte for byte. The 3MF's model is hashed on its own too
+  (*shape*), so two computers can be compared even if their zip compression
+  differs. The first run of this check found one difference: a 3MF is a
+  zip, and zip stamps each entry with the time it was written, so the same
+  insole made seconds apart was two different files. Entries now carry a
+  fixed date (`insole.ZIP_DATE_TIME`; the Bambu project too).
+- **Two scans**: both insoles are lined up flat by their outlines (turn and
+  slide only) and compared on the arch support as printed (height above the
+  base, and where along the foot it peaks), the heel cup's rim (back, inner,
+  outer) and the printed top at every point 3 mm or more in from the edge
+  (typical, 95%, largest). The goal's target is 1 mm on the arch support and
+  each heel cup rim. Exit code 0 within it, 2 outside it.
+
+Measured 30 Nov 2026 on PR #12's designed top with the standard build, 280 mm
+(cloud container, Linux):
+
+- Right sole-up scan `LIDAR_nwb_relaxed_R_20261027-151404-2349`, made 3
+  times: every file the same, byte for byte.
+- The same scan re-placed on the mat (`insole_repeat.moved`: turned 5 to 180
+  degrees, slid up to 64 mm, tipped up to 3 degrees): the insole's vertices
+  came out the same to the last bit. Where the foot sat on the mat changes
+  nothing.
+- The same scan with SYNTHETIC noise added to every vertex (3 seeds each):
+  0.25 mm, all within 1 mm (arch support 0.18-0.5 mm apart, heel cup rims at
+  most 0.6 mm); 0.5 mm, the outer heel cup rim 1.3 mm apart in one seed;
+  1 mm, the outer rim 7.9 -> 1.4 mm in two seeds. The outer rim is the
+  fragile part: on this scan the generic heel is no wider than the heel, so
+  the wall there follows the scanned heel's side.
+- The only real pair of scans of one foot, left `..._L_20261027-151404-89df`
+  (sole up) and `..._L_20261027-151815-2190` (sole hanging, both feet in it,
+  torn near the floor): arch support 0.27 mm apart, heel cup rims 0.0 back,
+  0.1 inner, 1.3 outer; the top within 0.02 mm at a typical point, 2.4 mm
+  over 95%, up to 10.3 mm inside the back 20% of the insole (the cup wall
+  sits where each scan's heel side is). Sized from the foot instead, the
+  inner rim was 0.6 against 11.5 mm. Two scans of different kinds, both
+  flawed: not yet a measure of repeat scans.
+
 ## How the shape is made
 
 The bottom of the foot is the input that matters: the insole's top surface

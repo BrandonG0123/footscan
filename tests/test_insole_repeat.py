@@ -1,0 +1,139 @@
+"""Repeatable insoles (footscan/insole_repeat.py): the same scan makes the same files; two scans of one foot are
+compared insole against insole. All shapes here are SYNTHETIC (tests/synth.py)."""
+
+import json
+import time
+import zipfile
+
+import numpy as np
+import pytest
+
+import synth
+from footscan import insole, insole_repeat as rep
+from footscan.cli import main
+
+
+@pytest.fixture(scope="module")
+def sole_up_file(tmp_path_factory):
+    """A SYNTHETIC right sole-up scan as the iPhone app hands it over (OBJ, metres, Y up)."""
+    path = tmp_path_factory.mktemp("scan") / "right-sole.obj"
+    synth.sole_up_capture(synth.shaped_foot("right")).export(path)
+    return path
+
+
+@pytest.fixture(scope="module")
+def made(sole_up_file):
+    scan = rep.scan_from(sole_up_file, foot="right")
+    return scan, rep.make(scan, 270.0)
+
+
+def test_the_3mf_is_the_same_file_whatever_the_clock_says(tmp_path, monkeypatch):
+    """A zip stamps each entry with the time it was written: the same insole made a day apart was two files."""
+    box = __import__("trimesh").creation.box((120, 60, 5))
+    box.apply_translation((60, 0, 2.5))
+    now = time.time()
+    monkeypatch.setattr(time, "time", lambda: now)
+    insole.write_3mf(box, tmp_path / "a.3mf", "t", "NOT A MEDICAL DEVICE. test")
+    monkeypatch.setattr(time, "time", lambda: now + 86_400 + 3)
+    insole.write_3mf(box, tmp_path / "b.3mf", "t", "NOT A MEDICAL DEVICE. test")
+    assert (tmp_path / "a.3mf").read_bytes() == (tmp_path / "b.3mf").read_bytes()
+    with zipfile.ZipFile(tmp_path / "a.3mf") as z:
+        assert {i.date_time for i in z.infolist()} == {insole.ZIP_DATE_TIME}
+
+
+def test_the_same_scan_makes_the_same_files_in_fresh_processes(sole_up_file, tmp_path):
+    scan = rep.scan_from(sole_up_file, foot="right")
+    r = rep.same_scan(scan, tmp_path, runs=2, length_mm=270.0)
+    assert r["same"] and r["differ"] == [] and r["runs"] == 2
+    # every file the studio writes for an insole, not just the shape
+    assert {"insole.3mf", "insole.stl", "insole.json", "insole-summary.html", "insole-template.pdf",
+            "print-notes.txt", "insole-preview.bin"} <= set(r["files"])
+    assert r["shape"] == rep.shape_hash(tmp_path / "run-2" / "insole.3mf")
+
+
+def test_same_scan_names_a_file_that_differs(sole_up_file, tmp_path, monkeypatch):
+    """The check itself: a file that changes from run to run is named, not hidden in a yes/no."""
+    calls = iter(range(10))
+    real = rep.file_hashes
+
+    def one_differs(folder):
+        h = real(folder)
+        h["insole.json"] = f"run {next(calls)}"
+        return h
+
+    monkeypatch.setattr(rep, "file_hashes", one_differs)
+    r = rep.same_scan(rep.scan_from(sole_up_file, foot="right"), tmp_path, runs=2, length_mm=270.0)
+    assert not r["same"] and r["differ"] == ["insole.json"] and r["files"]["insole.json"] == ["run 0", "run 1"]
+
+
+def test_a_scan_moved_on_the_mat_makes_the_same_insole(sole_up_file, made):
+    """Where the foot sat on the mat, which way it pointed and a phone's slightly-off level change nothing."""
+    import trimesh
+
+    scan, a = made
+    moved = rep.moved(trimesh.load(sole_up_file, process=False), turn_deg=70.0, slide=(0.05, -0.03), tilt_deg=2.0)
+    b = rep.make(scan, 270.0, mesh=moved)
+    r = rep.compare(a, b)
+    assert r["within_target"]
+    assert r["top_mm"]["largest"] <= 0.05 and abs(r["arch_support_mm"]["difference"]) <= 0.05
+    assert all(abs(v) <= 0.1 for v in r["heel_cup_rim_mm"]["difference"].values())
+    assert r["outline"]["same_shape"]
+
+
+def test_two_different_feet_are_not_called_the_same(made, tmp_path):
+    """A foot with a different arch: the arch support and the top are told apart, beyond the 1 mm target."""
+    scan, a = made
+    other = tmp_path / "curved.obj"
+    synth.sole_up_capture(synth.curved_foot("right")).export(other)
+    b = rep.make(rep.scan_from(other, foot="right"), 270.0)
+    r = rep.compare(a, b)
+    assert not r["within_target"]
+    assert abs(r["arch_support_mm"]["difference"]) > rep.TARGET_MM
+    assert r["top_mm"]["p95"] > rep.TARGET_MM
+    assert "Not within the 1 mm target" in rep.verdict(r)
+
+
+def test_a_capture_folder_says_its_foot_kind_and_up_axis(tmp_path, sole_up_file):
+    cap = tmp_path / "LIDAR_x"
+    cap.mkdir()
+    (cap / "mesh.ply").write_bytes(b"")
+    (cap / "capture.json").write_text(json.dumps(dict(method="imported_mesh", foot="left", scan_kind="sole_hanging",
+                                                      mesh=dict(up="z"))))
+    s = rep.scan_from(cap)
+    assert (s.foot, s.kind, s.up, s.label, s.mesh.name) == ("left", "sole_hanging", "z", "LIDAR_x", "mesh.ply")
+    assert rep.scan_from(cap, kind="sole_up").kind == "sole_up"
+    with pytest.raises(ValueError, match="--foot"):
+        rep.scan_from(sole_up_file)
+    (cap / "capture.json").write_text(json.dumps(dict(method="photos", foot="left")))
+    with pytest.raises(ValueError, match="not an imported phone scan"):
+        rep.scan_from(cap)
+
+
+def test_footscan_repeat_compares_two_scans_and_exits_zero_within_the_target(sole_up_file, tmp_path, capsys):
+    import trimesh
+
+    moved = tmp_path / "moved.obj"
+    rep.moved(trimesh.load(sole_up_file, process=False), turn_deg=-25.0).export(moved)
+    out = tmp_path / "r.json"
+    assert main(["repeat", str(sole_up_file), str(moved), "--foot", "right", "--length", "270", "-o", str(out)]) == 0
+    assert capsys.readouterr().out.startswith("Within the 1 mm target.")
+    r = json.loads(out.read_text())
+    assert r["scans"] == ["right-sole.obj", "moved.obj"] and r["within_target"]
+
+
+def test_footscan_repeat_refuses_to_compare_a_left_foot_with_a_right(sole_up_file, tmp_path, capsys):
+    cap = tmp_path / "L"
+    cap.mkdir()
+    (cap / "mesh.ply").write_bytes(b"")
+    (cap / "capture.json").write_text(json.dumps(dict(method="imported_mesh", foot="left", scan_kind="sole_up")))
+    assert main(["repeat", str(cap), str(sole_up_file), "--foot", "right"]) == 1
+    assert "compare one foot's scans" in capsys.readouterr().err
+
+
+def test_moved_keeps_the_shape():
+    import trimesh
+
+    m = trimesh.creation.box((3, 1, 2))
+    n = rep.moved(m, turn_deg=33.0, slide=(5.0, -2.0), tilt_deg=4.0)
+    assert np.isclose(n.volume, m.volume) and np.allclose(sorted(n.edges_unique_length), sorted(m.edges_unique_length))
+    assert not np.allclose(n.vertices, m.vertices)
