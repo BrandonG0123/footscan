@@ -741,3 +741,33 @@ def test_a_persons_entry_naming_a_shoe_but_no_length_reviews_without_a_chart_len
     [p] = review.run_once(data, dict(SPEC, people={"Sam": dict(shoe="Nike X")}))
     assert _check(p, "length")["ok"] and _check(p, "shoe")["found"].endswith("review-spec.json names Nike X")
     assert not any(c["name"] == "shoe_length" for c in json.loads((p / "review.json").read_text())["checks"])
+
+
+def test_putting_whose_foot_right_afterwards_asks_for_a_new_packet_and_keeps_the_old(data):
+    _only(data, "R275")
+    [first] = review.run_once(data, SPEC)
+    d = data / "captures" / "R275"
+    meta = server.read_json(d / "capture.json")
+    server.write_json(d / "capture.json", dict(meta, person="Sam"))
+    assert [f.name for f, _ in review.pending(data)] == ["R275"]   # the insole wasn't made again
+    [second] = review.run_once(data, SPEC)
+    assert second != first and first.is_dir()
+    assert "Sam's foot (not the owner's)" in (second / "packet.md").read_text()
+    assert review.unreviewed(data) == [second]
+
+
+def test_a_persons_shoe_named_without_a_size_matches_a_saved_shoe_of_that_model(tmp_path):
+    from footscan import shoes
+    from footscan.recon import shoe as shoe_mod
+
+    data = tmp_path / "data"
+    outline, read = shoe_mod.outline_from_scan(synth.shoe_insole(ball=114.0))
+    s = shoes.save(data / "shoes", outline, "Nike X", "US 9", "synthetic", read)
+    _saved_shoe_capture(data, "Lsam", "left", s["id"])
+    meta = server.read_json(data / "captures" / "Lsam" / "capture.json")
+    server.write_json(data / "captures" / "Lsam" / "capture.json", dict(meta, person="Sam"))
+    [p] = review.run_once(data, dict(SPEC, people={"Sam": dict(shoe="Nike X")}))
+    assert _check(p, "shoe")["ok"]
+    shutil.rmtree(data / "reviews")
+    [q] = review.run_once(data, dict(SPEC, people={"Sam": dict(shoe="Nike Y")}))
+    assert not _check(q, "shoe")["ok"]

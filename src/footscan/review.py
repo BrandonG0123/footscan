@@ -79,6 +79,17 @@ def packet_dir(data_dir: Path, capture_id: str, made: str) -> Path:
     return Path(data_dir) / "reviews" / capture_id / re.sub(r"[^0-9A-Za-z._-]", "-", made)
 
 
+def review_key(meta: dict) -> str:
+    """Which review a capture's current insole needs: its build (insole "made") and, for another person's foot, whose
+    (people.person_of). Whose foot decides what it's checked against (spec_for) and which foot it's paired with, so
+    putting the name right afterwards needs a new packet, though the insole itself wasn't made again; the old packet
+    is kept, no longer current."""
+    from .people import person_of
+
+    made, who = meta["insole"]["made"], person_of(meta)
+    return f"{made}~{who}" if who else made
+
+
 def _insole_captures(data_dir: Path):
     """(folder, capture.json) for each capture whose insole can be downloaded (built, and still current)."""
     from .server import insole_downloadable, read_json
@@ -96,14 +107,14 @@ def _insole_captures(data_dir: Path):
 def pending(data_dir: Path) -> list[tuple[Path, dict]]:
     """Captures whose current insole has no review packet yet."""
     return [(f, m) for f, m in _insole_captures(data_dir)
-            if not (packet_dir(data_dir, f.name, m["insole"]["made"]) / "review.json").is_file()]
+            if not (packet_dir(data_dir, f.name, review_key(m)) / "review.json").is_file()]
 
 
 def unreviewed(data_dir: Path) -> list[Path]:
     """Packets nobody has answered yet (no claude-review.md beside review.json), for insoles that are
     still current. A packet for a build that has since been rebuilt or gone stale is left out: its
     answer would be about a file the studio no longer offers."""
-    current = {packet_dir(data_dir, f.name, m["insole"]["made"]) for f, m in _insole_captures(data_dir)}
+    current = {packet_dir(data_dir, f.name, review_key(m)) for f, m in _insole_captures(data_dir)}
     return sorted(p.parent for p in (Path(data_dir) / "reviews").glob("*/*/review.json")
                   if p.parent in current and not (p.parent / "claude-review.md").is_file())
 
@@ -188,7 +199,10 @@ def checks(ins_dir: Path, meta: dict, report: dict, mesh, spec: dict, other: dic
             from .shoes import same_shoe, slug
 
             saved = (meta.get("insole") or {}).get("shoe") or {}
-            if saved.get("model") is not None and saved.get("size") is not None:
+            if saved.get("model") is not None and saved.get("size") is not None and not spec.get("size"):
+                # another person's entry naming a shoe but no size (spec_for): the model is all there is to match
+                is_spec_shoe = same_shoe(dict(name=saved["model"]), dict(name=spec["shoe"]))
+            elif saved.get("model") is not None and saved.get("size") is not None:
                 # name and size apart, compared as the shoe library tells shoes apart (two that share an id,
                 # "Nike Pegasus 40", "US 9" and "Nike Pegasus", "40 US 9", are different shoes)
                 is_spec_shoe = same_shoe(dict(name=saved["model"], size=saved["size"]),
@@ -470,7 +484,7 @@ def build_packet(data_dir: Path, folder: Path, meta: dict, spec: dict | None = N
 
     spec = spec or load_spec()
     made = meta["insole"]["made"]
-    out = packet_dir(data_dir, folder.name, made)
+    out = packet_dir(data_dir, folder.name, review_key(meta))
     out.parent.mkdir(parents=True, exist_ok=True)
     work = out.parent / f".{out.name}.part-{secrets.token_hex(4)}"
     try:
@@ -501,10 +515,15 @@ def _write_packet(data_dir, folder, meta, made, spec, work, out, read_json) -> N
         if (ins / name).is_file():
             shutil.copy2(ins / name, snap_w / name)
     report = read_json(snap_w / "insole.json")
-    now = (read_json(folder / "capture.json").get("insole") or {})
+    from .people import person_of
+
+    cap = read_json(folder / "capture.json")
+    now = cap.get("insole") or {}
     if (_identity(ins) != before or now.get("made") != made
             or any(now.get(k) != report.get(k) for k in SAME_BUILD)):
         raise Superseded(f"{folder.name}: the insole was rebuilt while its packet was being written")
+    if person_of(cap) != person_of(meta):  # whose foot was put right meanwhile: that's another packet (review_key)
+        raise Superseded(f"{folder.name}: whose foot it is changed while its packet was being written")
     snap = out / "files"  # where the copies will be once the packet is in place
     spec = spec_for(spec, meta)  # another person's foot isn't held to the owner's shoe
 
