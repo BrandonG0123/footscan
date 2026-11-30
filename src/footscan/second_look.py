@@ -182,6 +182,9 @@ def content(views: list[tuple[str, np.ndarray]], measures: dict, info: dict) -> 
     for i, (name, rgb) in enumerate(views, 1):
         out += [{"type": "text", "text": f"Picture {i}: {name}."}, _image(rgb)]
     notes = {k: v for k, v in info.items() if k != "to_mat"}
+    # toe_tips (completeness.notes) is noted, not refused: every real sole scan so far reads low on it, so sent
+    # here, unexplained beside "a part the scanner never saw", it would turn that note into a refusal
+    measures = {k: v for k, v in measures.items() if k != "toe_tips"}
     out.append({"type": "text", "text": "The program's measures of this scan:\n" + json.dumps(
         dict(measures=measures, preparation=notes), indent=1, default=str)})
     return out

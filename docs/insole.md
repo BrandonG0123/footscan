@@ -416,11 +416,15 @@ guessed top that meets the sole in a thin edge, short of where the toes end
 (docs/scanning-guide.md, "Where the right foot's length goes"). The outline
 can't see it: the underside is all there. `completeness.measure` reads
 `toe_tips`, the scan's thickness 5 mm from its front against 30 mm back:
-whole SYNTHETIC toes about 1 (0.93 raised 20 degrees and laid flat); the real
-sole-up scans 2349 0.27 and 89df 0.34, the legs-flat 2190 0.56. Below 0.5 Make
+whole SYNTHETIC toes 1.0 (0.92 and 0.68 raised 20 and 35 degrees and laid
+flat); the real sole-up scans 2349 0.25 and 89df 0.30. The legs-flat 2190
+(refused anyway: both feet in it) reads 0.56, not caught though its toe tops
+look guessed too. The thickness is read from a cut through the mesh, so long
+guessed triangles count where they are. Below 0.5 Make
 insole says the scan reads short and to check its length with a ruler, and the
-arrival check keeps the line under `completeness.notes` with the scan. It
-refuses nothing yet: every real sole scan so far has it, and the toe lap meant
+arrival check keeps the line under `completeness.notes` with the scan (it isn't
+sent back to the phone, nor shown to Claude's look on arrival). It refuses
+nothing yet: both real sole-up scans so far have it, and the toe lap meant
 to fix it (the second lap's last part) hasn't been tried on a real foot. Once a
 real scan with that lap reads its tips whole, it can refuse. 0.5 is a judgment:
 a toe that rounds off over half its thickness is still about 0.8 thick 5 mm in.

@@ -654,8 +654,8 @@ def unseen_toe_tips(mesh, edge: float = 3.0, over: float = 60.0):
     """SYNTHETIC sole scan whose toe tips the phone never saw: ``mesh`` (foot coordinates, x from heel to toes,
     z up, sole at z = 0) with its top cut away down a slope that meets the front ``edge`` mm above the floor and
     rises to the forefoot's top ``over`` mm further back, closed flat, as Object Capture closes over the top and tips of the
-    toes from the last of the sole it saw. The real sole-up scans 2349 and 89df are shaped like this: 5.4 and 8.3 mm
-    thick 5 mm from their fronts, about 20 and 28 mm thick 30 mm back (30 Nov 2026). The sole and the length are
+    toes from the last of the sole it saw. The real sole-up scans 2349 and 89df are shaped like this: 5.2 and 8.8 mm
+    thick 5 mm from their fronts, 20.7 and 29.3 mm 30 mm back (30 Nov 2026). The sole and the length are
     left as they were."""
     import manifold3d as m3
     import trimesh

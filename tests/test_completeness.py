@@ -196,8 +196,8 @@ def test_toes_whose_tips_were_seen_are_nearly_as_thick_near_the_front_as_further
 
 @pytest.mark.parametrize("shape", ["shaped", "curved"])
 def test_toe_tips_the_phone_never_saw_are_noted_but_not_refused(shape):
-    """The front a thin edge where the guessed top meets the sole, as in the real sole-up scans 2349 (0.27) and
-    89df (0.34): noted, so Make insole says the scan reads short, but the scan isn't refused for it."""
+    """The front a thin edge where the guessed top meets the sole, as in the real sole-up scans 2349 (0.25) and
+    89df (0.30): noted, so Make insole says the scan reads short, but the scan isn't refused for it."""
     mesh = synth.shaped_foot("right") if shape == "shaped" else synth.curved_foot("right")
     m, info = _measured(synth.unseen_toe_tips(mesh))
     assert m["toe_tips"] < completeness.TOE_TIPS_THIN
@@ -225,3 +225,14 @@ def test_make_insole_says_when_the_tips_of_the_toes_werent_scanned():
 
 def test_measures_saved_before_the_toe_tips_reading_say_nothing_about_it():
     assert completeness.notes({"toe_end": 0.3, "heel_end": 0.4, "length_mm": 250.0, "width_mm": 100.0}) == []
+
+
+def test_toe_tips_reads_long_triangles_where_they_are_not_where_their_corners_are():
+    """A block 250 mm long and 20 mm thick made of a dozen triangles: no corner near either cut, but the surface
+    is there. Read from corners alone it was "no thickness" (Codex, 30 Nov); cut through, it is as thick at the
+    front as further back."""
+    import trimesh
+
+    block = trimesh.creation.box(extents=(90.0, 250.0, 20.0))
+    block.apply_translation((0.0, 125.0, 10.0))
+    assert completeness._toe_tips(block) == pytest.approx(1.0, abs=0.01)

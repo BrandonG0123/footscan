@@ -410,7 +410,7 @@ extension ScanCheck {
                     // completeness.RETAKE_STEPS "toes_missing"
                     steps: ["Let the toes relax and lie straight: wiggle them, then let go. Don't pull them back.",
                             "Before you tap Start, make sure the box reaches past the tips of the toes.",
-                            "On the second lap, go slowly round the toes, close in."],
+                            "At the end of the second lap, hold the phone level with the toes and go slowly round their tips."],
                     scanAgain: true))
             }
             if let h = m.heelEnd, h > heelEndSquare {

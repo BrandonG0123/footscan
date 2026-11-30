@@ -2468,7 +2468,7 @@ def other_scans(captures_dir: Path, meta: dict) -> list[dict]:
                          checked=now_iso())
             else:
                 c = dict(measures=measures, problems=completeness.refusals(measures, info),
-                         checked=now_iso())
+                         notes=completeness.notes(measures), checked=now_iso())
             # saved under that capture's own lock, re-read inside it, so an insole build or a model upload
             # there doesn't lose its write or this one; if it's busy, it's measured again next time
             # (and only if its model is still the one just measured: a new one may have come in meanwhile)
