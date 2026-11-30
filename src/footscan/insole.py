@@ -394,6 +394,8 @@ CEILING_SLOPE = 1.0         # past the foot's edge the ceiling rises this many m
 CEILING_SLOPE_HEEL = 4.0    # ...and this steeply round the heel, where the cup's wall stands beside the heel (the
                             # "scan" surface's wall rises 12 mm over 2.5 mm: about 5)
 EDGE_MISS_MM = 1.0          # missed rays this close to the foot's outline graze its side (_edge_misses), not a gap
+HEEL_HUG_MM = 2.5           # the designed cup may stand this far above the scanned heel's side, at the outline (_heel_hug)
+HEEL_HUG_BAND_MM = 6.0      # ...fading to none this far in from the outline's edge
 SEEN_SPECK_MM2 = 4.0        # unseen patches of sole smaller than this (16 grid cells) are the scan's speckle: seen
 CUP_SMOOTH_MM = 4.0         # "smoothed": the heel's outline at the cup's height is rounded off over this radius
 # "designed": the standard footbed's shape. JUDGMENTS, drawn to look like a footbed, not measured from any device;
@@ -554,6 +556,19 @@ def _read_from(S, in_sil):
     return in_sil & ~_edge_misses(S, in_sil) & ~specks
 
 
+def _heel_hug(S, seen_sil, d_in, X, x0, length):
+    """How far the designed heel cup may stand above the scanned heel round its side (mm): HEEL_HUG_MM at the
+    outline's edge over the heel (DESIGN_CUP_TO), fading to none HEEL_HUG_BAND_MM in, and only over sole the scan saw.
+
+    Brandon's choice (30 Nov 2026), over widening the heel past the 75.6 mm heel-seat limit: where the generic outline
+    runs inside the heel, the cup can only reach 10 mm by hugging the heel's side, as a deep commercial cup does. On the
+    right sole-up scan LIDAR_nwb_relaxed_R_20261027-151404-2349 at 280 mm the heel's scanned side stands only 7-9 mm
+    at the outline from 30 to 42 mm from the heel, and the cup's rim stood 7.9 mm there. Under the 2.5 mm soft cover
+    (BUILDS), which takes most of it. Never under the heel's middle, where the foot stands."""
+    w = _cup_weight(X, np.full(X.shape, -1.0), x0, length) * (1 - _smooth01(d_in / HEEL_HUG_BAND_MM))
+    return HEEL_HUG_MM * w * _seen_sole(S, seen_sil)
+
+
 def _wall_limit(raw, S, seen_sil):
     """The highest the smoothed and designed heel cup wall may stand under the foot: the sole smoothed over
     CEILING_SIGMA_MM, + SMOOTH_MAY_RAISE_MM (the raw sole made the rim ragged; the top's lower-envelope ceiling
@@ -586,7 +601,7 @@ def _across(in_out, Y, foot):
     return np.clip(v, -1.0, 1.0)   # past the edge too (as at the edge), so the edge is sampled smoothly
 
 
-def _designed_surface(raw, fill, in_sil, in_out, d_in, X, Y, x0, length, foot, p, seen_sil=None):
+def _designed_surface(raw, fill, in_sil, in_out, d_in, X, Y, x0, length, foot, p, seen_sil=None, hug=None):
     """The "designed" top: a standard footbed shape, not the scan's surface. Two smooth parts:
 
     - the heel cup: a bowl over the whole heel, flat in the middle and rising to the cup's full depth
@@ -629,10 +644,13 @@ def _designed_surface(raw, fill, in_sil, in_out, d_in, X, Y, x0, length, foot, p
     # the heel proper only (DESIGN_CUP_TO on both sides): the arch's room is measured under the lower envelope
     ceiling = _ceiling(raw, in_sil, slope, heel=_cup_weight(X, np.full(X.shape, -1.0), x0, length),
                        seen_sil=seen_sil)
+    room_ceiling = ceiling
+    if hug is not None:   # round the heel's side the cup may stand above the scanned heel (_heel_hug)
+        ceiling = ceiling + hug
     # no higher than the scan leaves room for over most of the ridge: held under the ceiling as it was, the fitted
     # ridge was cut into a flat-topped plateau with a visible edge (fitted 11.5 mm, printed 9.5, same scan)
     top_part = in_sil & in_out & (shape > 0.5)
-    room = float(np.percentile(ceiling[top_part] / shape[top_part], DESIGN_ARCH_ROOM_PCT)) if top_part.any() else 0.0
+    room = float(np.percentile(room_ceiling[top_part] / shape[top_part], DESIGN_ARCH_ROOM_PCT)) if top_part.any() else 0.0
     height = float(np.clip(min(height, room), 0.0, p.max_arch_fill_mm))
     top = np.maximum(cup, height * shape)
     top = _soft_min(top, ceiling, SOFT_MIN_MM)   # past the outline too: the edge is sampled across it
@@ -752,13 +770,15 @@ def build(foot_mesh, foot: str, params: InsoleParams | None = None) -> Insole:
     # took the lower envelope down over a 6.5 mm square, a pit 5 mm deep in a flat 10 mm sole (code review, 30 Nov)
     specks = in_sil & (S != 1) & ~_unseen_gaps(S, in_sil)
     seen_sil = _read_from(S, in_sil)
+    hug = np.zeros_like(raw)   # how far the designed heel cup stands above the scanned heel's side (_heel_hug)
     if p.surface == "smoothed":
         # not over the ring here: carried over it, the smoothed top rose along the foot's whole edge (a 13.3 mm lump
         # on the outer midfoot, 329 cells steeper than 2 mm per mm, right sole-up scan
         # LIDAR_nwb_relaxed_R_20261027-151404-2349), where the designed top is held flat by its own shape
         fill = _smoothed_surface(raw, in_sil, in_out, d_in, cap, in_sil & ~specks)
     elif p.surface == "designed":
-        fill, design = _designed_surface(raw, fill, in_sil, in_out, d_in, X, Y, x0, length, foot, p, seen_sil)
+        hug = _heel_hug(S, seen_sil, d_in, X, x0, length)
+        fill, design = _designed_surface(raw, fill, in_sil, in_out, d_in, X, Y, x0, length, foot, p, seen_sil, hug=hug)
     if p.surface != "scan":   # the caps' warning is about what is printed: only where this top reaches a cap too
         clipped = clipped & (fill >= cap - 0.05)
         if p.toes_flat_from is not None:
@@ -793,6 +813,13 @@ def build(foot_mesh, foot: str, params: InsoleParams | None = None) -> Insole:
         w_cup = _cup_weight(X, _across(in_out, Y, foot), x0, length)
         wall = np.where(outside, p.heel_cup_depth_mm * ramp * w_cup, 0.0)
         wall = np.where(in_sil, _soft_min(wall, _wall_limit(raw, S, seen_sil), SOFT_MIN_MM), wall)
+        if p.surface == "designed":
+            # the designed top's own heel cup (its bowl, rising to the cup's depth at the outline, with _heel_hug)
+            # is the wall: drawn from the outline, not from the scanned heel's flank, which moved the wall with each
+            # scan (two scans of one left foot, 89df and 2190, differed by up to 10 mm within 20% of the heel: the
+            # "Prove insoles come out repeatable" thread, 30 Nov). The SYNTHETIC curved and wide-heeled feet's rims
+            # come out the same without it
+            wall = np.zeros_like(wall)
 
     # 5. base, tapering toward the toes, and thinning toward the edge beyond the heel (a bevel):
     # a shoe's footbed curves up into its sides, and a square-edged insole would dig into the curve
@@ -966,6 +993,7 @@ def build(foot_mesh, foot: str, params: InsoleParams | None = None) -> Insole:
                                outline=outline, standing=standing, scanned=scanned,
                                seen_sole=seen_sil,   # under the foot less the ring of rays that grazed its side
                                sole=raw,             # the scanned sole less the relief (0 where unseen)
+                               hug=hug,              # the designed heel cup's allowance above the heel's side
                                rise=np.where(in_out, above, np.nan)))  # the top above the base, as printed
 
 
@@ -1154,7 +1182,7 @@ def mirrored(insole: Insole) -> Insole:
     if insole.surface is not None:
         surface = dict(insole.surface)
         surface["ys"] = -np.asarray(insole.surface["ys"])[::-1]
-        for k in ("fill", "under_foot", "rise", "scanned", "seen_sole", "sole"):
+        for k in ("fill", "under_foot", "rise", "scanned", "seen_sole", "sole", "hug"):
             if k in surface:
                 surface[k] = np.asarray(surface[k])[::-1, :]
         for k in ("foot_outline", "outline", "standing"):
@@ -1620,7 +1648,9 @@ def surface_text(p: InsoleParams, r: dict) -> str:
                 f"({d.get('arch_peak_share', 0):.0%} of the foot's length from the heel) were measured from the scan, "
                 f"and it is held under the scanned underside of the foot less {p.relief_mm} mm, smoothed: only where the "
                 f"sole has a narrow pit or a sharp step can it stand up to {SMOOTH_MAY_RAISE_MM + CEILING_OVER_MM:g} mm "
-                f"above that, closer to the foot than {p.relief_mm} mm there")
+                f"above that, closer to the foot than {p.relief_mm} mm there. Round the heel's side the cup is a deep "
+                f"one: it may stand up to {HEEL_HUG_MM:g} mm above the scanned heel at the insole's edge (fading to "
+                f"none {HEEL_HUG_BAND_MM:g} mm in), so it holds the heel; check the heel's sides for pressure marks")
     if p.surface == "smoothed":
         return (f"the top follows the scanned underside of the foot, set {p.relief_mm} mm below it, smoothed over a "
                 f"few mm and carried out to the insole's edge")
