@@ -249,6 +249,73 @@ def verdict(r: dict) -> str:
             f"typical point and {t['p95']} mm over 95% of it (largest {t['largest']} mm).")
 
 
+# ---------------------------------------------------------------------------
+# 3. two prints of one file
+# ---------------------------------------------------------------------------
+# Where two prints of one file are measured, as shares of the outline's length from its back end, on the outline's
+# middle line except the arch (on the arch support's own peak, ``arch_fill``): the heel's middle, the ball, the toes.
+PRINT_POINTS = (("heel", 0.12), ("ball", 0.70), ("toes", 0.88))
+PRINT_THICKNESS_MM = 0.3   # two prints agree if each point's thickness is within this (a JUDGMENT: 1.5 layers at 0.2)
+PRINT_MASS_SHARE = 0.03    # and their weights within this share of each other (a JUDGMENT, nothing printed yet)
+
+
+def print_check(ins) -> dict:
+    """What to measure on two prints of one insole file to see they came out the same: the printed shell's height
+    above the table at four points (the heel's middle, the arch support's peak, the ball, the toes), each located by
+    how far it is from the back of the insole and from its inner edge, with the file's own height there; and its
+    solid volume (the slicer's weight depends on its infill, so the two prints are weighed against each other)."""
+    import shapely
+
+    from .insole import _middle_at
+
+    outline = ins.surface["outline"]
+    x0, _, x1, _ = outline.bounds
+    length = x1 - x0
+    inner_left = ins.foot == "right"  # the output frame's y is toward the foot's left: a right foot's inner side
+
+    def at(x, y):
+        z = float(_top(ins.mesh, np.array([[x, y]]))[0])
+        cut = outline.intersection(shapely.LineString([(x, -1e3), (x, 1e3)]))
+        _, cy0, _, cy1 = cut.bounds
+        return dict(from_back_mm=round(x - x0, 0), from_inner_edge_mm=round((cy1 - y) if inner_left else (y - cy0), 0),
+                    height_mm=round(z, 2))
+
+    points = {}
+    for name, share in PRINT_POINTS:
+        x = x0 + share * length
+        points[name] = at(x, _middle_at(outline, x, 0.0))
+    arch = ins.report.get("arch_fill")
+    if arch:
+        points["arch"] = at(arch["x"], arch["y"])
+    order = ("heel", "arch", "ball", "toes")
+    return dict(foot=ins.foot, length_mm=ins.report["length_mm"], volume_cm3=ins.report["volume_cm3"],
+                points={k: points[k] for k in order if k in points},
+                thickness_tolerance_mm=PRINT_THICKNESS_MM, mass_tolerance=PRINT_MASS_SHARE)
+
+
+def print_check_text(c: dict, label: str) -> str:
+    """The sheet to fill in for two prints of one file (print_check)."""
+    rows = "\n".join(f"  {k:<6} {p['from_back_mm']:>5.0f} mm from the back, {p['from_inner_edge_mm']:>3.0f} mm from the inner "
+                     f"edge: file {p['height_mm']:5.2f} mm   print 1 ______   print 2 ______" for k, p in c["points"].items())
+    return (f"""Two prints of one insole file: do they come out the same?  ({label}, {c['foot']} foot)
+NOT A MEDICAL DEVICE. A check of the printer, not of the fit; neither print is worn for sport until a clinician has
+signed the summary sheet.
+
+Print the same file twice (same printer, filament, settings), the printed shell only, before the top cover goes on.
+The file is {c['length_mm']} mm long and {c['volume_cm3']} cm3 if printed solid (less with infill).
+
+1. Weigh each print (kitchen scale, 0.1 g if you have one).    print 1 ______ g   print 2 ______ g
+   They agree if they are within {100 * c['mass_tolerance']:.0f}% of each other.
+2. Height above the table at each point (the shell lying flat; calipers, or a ruler held upright), mark each point
+   from the back of the insole along its length, then in from its inner (arch) edge:
+{rows}
+   They agree if each point is within {c['thickness_tolerance_mm']} mm on the two prints. Against the file, a print
+   is usually a little off everywhere at once (the slicer's first layer, the filament): note it, it's not a failure.
+
+Tolerances are judgments, not measured yet: the first two prints set what this printer really does.
+""")
+
+
 if __name__ == "__main__":  # one run of same_scan, in its own process: python -m footscan.insole_repeat SPEC OUT
     spec = json.loads(sys.argv[1])
     scan = Scan(Path(spec["mesh"]), spec["foot"], spec["kind"], spec["up"], spec["label"])

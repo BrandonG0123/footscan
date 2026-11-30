@@ -137,3 +137,18 @@ def test_moved_keeps_the_shape():
     n = rep.moved(m, turn_deg=33.0, slide=(5.0, -2.0), tilt_deg=4.0)
     assert np.isclose(n.volume, m.volume) and np.allclose(sorted(n.edges_unique_length), sorted(m.edges_unique_length))
     assert not np.allclose(n.vertices, m.vertices)
+
+
+def test_the_two_prints_sheet_locates_each_point_on_the_insole_and_gives_the_files_height(made):
+    scan, ins = made
+    c = rep.print_check(ins)
+    assert list(c["points"]) == ["heel", "arch", "ball", "toes"]
+    L = ins.report["length_mm"]
+    for p in c["points"].values():
+        assert 0 < p["from_back_mm"] < L and 0 <= p["from_inner_edge_mm"] < ins.report["width_mm"]
+        assert 0.5 < p["height_mm"] < ins.report["height_mm"] + 0.01
+    # the arch point is the arch support's peak: higher than the flat ball and toes, on the inner half
+    assert c["points"]["arch"]["height_mm"] > c["points"]["ball"]["height_mm"]
+    assert c["points"]["arch"]["from_inner_edge_mm"] < ins.report["width_mm"] / 2
+    text = rep.print_check_text(c, "synthetic")
+    assert "NOT A MEDICAL DEVICE" in text and "print 1 ______ g" in text and text.count("print 2 ______") == 5

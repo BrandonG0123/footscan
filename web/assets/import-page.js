@@ -11,6 +11,7 @@ const choice = () => { const [cond, kind] = $("condition").value.split(":"); ret
 function sync() {
   const { cond: c, kind } = choice();
   $("foot-field").hidden = NOT_A_FOOT.has(c);
+  $("person-field").hidden = NOT_A_FOOT.has(c);
   $("up-field").hidden = c !== "calibration" && c !== "shoe_insole";
   $("load-field").hidden = (c !== "swb" && c !== "fwb") || kind === "impression";
 }
@@ -18,7 +19,7 @@ $("condition").addEventListener("change", sync);
 
 // The choices of the last import on this device come back for the next (a pair is two imports in a row); the file,
 // the scale reading and the notes don't. Only a value the form still offers is put back.
-const CHOICES = "footscan.importChoices", KEPT = ["condition", "up", "foot", "session"];
+const CHOICES = "footscan.importChoices", KEPT = ["condition", "up", "foot", "session", "person"];
 try {
   const saved = JSON.parse(localStorage.getItem(CHOICES) || "{}");
   for (const id of KEPT) {
@@ -136,6 +137,8 @@ $("form").addEventListener("submit", async (e) => {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         condition: cond, foot: NOT_A_FOOT.has(cond) ? null : $("foot").value, session: $("session").value.trim(),
+        // whose foot (blank: yours): a scan is only compared with the same person's (people.py)
+        ...(NOT_A_FOOT.has(cond) ? {} : { person: $("person").value.trim() }),
         load_kg: kind === "impression" ? null : $("load").value || null, method: "imported_mesh", notes: $("notes").value,
         ...(NOT_A_FOOT.has(cond) ? {} : { scan_kind: kind }),
       }),

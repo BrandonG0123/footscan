@@ -199,6 +199,11 @@ def cmd_repeat(args) -> int:
             print(f"  shape (the 3MF's model): {r['shape'] if isinstance(r['shape'], str) else 'DIFFERS between runs'}")
             for name, h in r["files"].items():
                 print(f"  {name}: {h if isinstance(h, str) else 'DIFFERS'}")
+            if args.print_check:  # the sheet for two prints of this file
+                c = rep.print_check(rep.make(a, length))
+                Path(args.print_check).write_text(rep.print_check_text(c, a.label), encoding="utf-8")
+                r["print_check"] = c
+                print(f"  two-prints sheet: {args.print_check}")
         else:
             b = rep.scan_from(args.b, args.foot, args.kind_b or args.kind, args.up)
             if a.foot != b.foot:
@@ -669,6 +674,8 @@ def main(argv=None) -> int:
     rp.add_argument("--up", choices=["y", "z"], help="the scan file's up axis (default y)")
     rp.add_argument("--runs", type=int, default=3, help="one scan: how many times to make it (default 3)")
     rp.add_argument("--keep", help="one scan: keep each run's files in this folder (run-1, run-2, ...)")
+    rp.add_argument("--print-check", help="one scan: also write the sheet for checking two prints of its file agree "
+                                          "(weight, and height at the heel, arch, ball and toes) to this file")
     rp.add_argument("-o", "--output", help="write the result as JSON")
     rp.set_defaults(func=cmd_repeat)
 

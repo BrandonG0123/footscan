@@ -459,6 +459,30 @@ scan kept before this check still lists the same problems as warnings. To see
 what the check makes of the scans already in the studio, without changing
 them: `.venv/bin/python scripts/check_completeness.py`.
 
+### Whose foot: another person's scans
+
+Every scan belongs to someone: its *person* (capture.json `person`), blank
+for the studio's owner. The checks that compare one scan with another stay
+within one person's scans (`src/footscan/people.py`): the arrival check
+above ("shorter than your other foot's scan"), *Compare scans*, and the
+review's left/right pairing. Before this, a second person's smaller foot
+was refused on arrival as "25 mm shorter than your right foot's scan"
+(SYNTHETIC foot at 90% beside one at 100%, 30 Nov 2026).
+
+- Import 3D has a *Whose foot?* box (blank: yours). The iPhone app doesn't
+  send a name yet, so its scans are the owner's; to scan someone else's foot
+  with it, import their model on Import 3D for now.
+- `PUT /api/captures/<id>/person {person}` puts the name right afterwards.
+- The owner's default saved shoe isn't put on another person's foot: with no
+  shoe or length given, theirs gets the generic outline sized from their
+  foot.
+- The review (`review.spec_for`) holds another person's insole to their own
+  entry under `people` in review-spec.json, if there is one
+  (`{"Sam": {"shoe", "size", "target_length_mm", ...}}`), else to the
+  shoe's insole length given at Make insole; sized from the foot, it is
+  flagged until a length is given. The owner's shoe, and its stock insole's
+  thickness, apply to the owner's foot only.
+
 ### Claude's look on arrival (off unless asked for)
 
 The checks above only catch what someone thought to measure. Object Capture

@@ -2738,3 +2738,82 @@ def test_an_unexpected_error_is_answered_500_in_words_and_logged_not_a_dropped_c
     assert len(listed) == 1 and listed[0]["request"] == "GET /api/captures"
     # where in the studio's own code it went wrong, not the innermost frame (here this test file; often numpy)
     assert listed[0]["error"] == "RuntimeError: something inside broke" and listed[0]["code"].startswith("server.py:")
+
+
+# ---- whose foot (people.py) -------------------------------------------------------------------------------
+
+def _scaled_sole_up_obj(foot, scale):
+    """A SYNTHETIC sole-up scan of a foot ``scale`` times the usual size (another person's)."""
+    import synth
+
+    mesh = synth.shaped_foot(foot)
+    mesh.apply_scale(scale)
+    return synth.sole_up_capture(mesh).export(file_type="obj").encode()
+
+
+def test_a_second_persons_smaller_foot_is_kept_and_only_compared_with_their_own(servers):
+    """The owner's right foot (250 mm) is in the studio. A 10% smaller left foot was refused on arrival as "25 mm
+    shorter than your right foot's scan"; named as another person's, it's kept."""
+    op, _, data = servers
+    put = lambda cid, obj: call(f"{op}/api/captures/{cid}/mesh?ext=obj&up=y", "PUT", obj,
+                                {"Content-Type": "application/octet-stream"})
+    assert put(_new_sole_capture(op, "right"), _sole_up_obj("right"))[0] == 200
+    owners = _new_sole_capture(op, "left")
+    st, raw, _ = put(owners, _scaled_sole_up_obj("left", 0.9))
+    assert st == 422 and "SHORTER than your right foot's scan" in json.loads(raw)["error"]
+
+    sams = body(call(f"{op}/api/captures", "POST", {"condition": "nwb_relaxed", "foot": "left", "session": "LIDAR",
+                                                    "method": "imported_mesh", "scan_kind": "sole_up",
+                                                    "person": "  Sam   Lee "}))["id"]
+    st, raw, _ = put(sams, _scaled_sole_up_obj("left", 0.9))
+    assert st == 200, raw
+    meta = json.loads((data / "captures" / sams / "capture.json").read_text())
+    assert meta["person"] == "Sam Lee" and meta["completeness"]["problems"] == []
+    # and a later scan of Sam's that IS short is still caught, against Sam's own
+    short = body(call(f"{op}/api/captures", "POST", {"condition": "nwb_relaxed", "foot": "left", "session": "LIDAR",
+                                                     "method": "imported_mesh", "scan_kind": "sole_up",
+                                                     "person": "sam lee"}))["id"]
+    st, raw, _ = put(short, _scaled_sole_up_obj("left", 0.8))
+    assert st == 422 and f"an earlier scan of the same foot ({sams})" in json.loads(raw)["error"]
+
+
+def test_whose_foot_can_be_put_right_afterwards_and_is_checked(servers):
+    op, phone, data = servers
+    cid = body(call(f"{op}/api/captures", "POST", {"condition": "nwb", "foot": "left", "session": "S1"}))["id"]
+    assert body(call(f"{op}/api/captures/{cid}/person", "PUT", {"person": "Sam"})) == {"ok": True, "person": "Sam"}
+    assert json.loads((data / "captures" / cid / "capture.json").read_text())["person"] == "Sam"
+    assert body(call(f"{op}/api/captures/{cid}/person", "PUT", {"person": " "}))["person"] == ""
+    assert "person" not in json.loads((data / "captures" / cid / "capture.json").read_text())
+    assert call(f"{op}/api/captures/{cid}/person", "PUT", {"person": "<b>"})[0] == 400
+    assert call(f"{op}/api/captures/{cid}/person", "PUT", {"person": "x" * 41})[0] == 400
+    assert call(f"{op}/api/captures", "POST", {"condition": "nwb", "foot": "left", "session": "S1",
+                                               "person": "Sam/../x"})[0] == 400
+
+
+def test_two_peoples_scans_are_not_compared(tmp_path):
+    from footscan import server
+
+    for cid, person in (("A", None), ("B", "Sam")):
+        d = tmp_path / cid
+        d.mkdir()
+        server.write_json(d / "capture.json", dict(capture_id=cid, foot="left", **({"person": person} if person else {})))
+    with pytest.raises(server.BadRequest, match="two people's feet"):
+        server.compare_captures(tmp_path, "A", "B")
+
+
+def test_the_owners_default_saved_shoe_isnt_put_on_another_persons_foot(servers):
+    import synth
+
+    op, _, data = servers
+    shoe = body(call(f"{op}/api/captures", "POST", {"condition": "shoe_insole", "session": "LIDAR",
+                                                    "method": "imported_mesh"}))["id"]
+    assert call(f"{op}/api/captures/{shoe}/mesh?ext=obj&up=y", "PUT", synth.shoe_insole().export(file_type="obj").encode(),
+                {"Content-Type": "application/octet-stream"})[0] == 200
+    assert call(f"{op}/api/shoes", "POST", {"capture": shoe, "name": "Owner Trainer", "size": "US 9.5",
+                                            "default": True})[0] == 201
+    cid = body(call(f"{op}/api/captures", "POST", {"condition": "swb", "foot": "right", "session": "LIDAR",
+                                                   "load_kg": 30, "method": "imported_mesh", "person": "Sam"}))["id"]
+    assert call(f"{op}/api/captures/{cid}/mesh?ext=obj&up=y", "PUT", _object_capture_foot("right"),
+                {"Content-Type": "application/octet-stream"})[0] == 200
+    r = body(call(f"{op}/api/captures/{cid}/insole", "POST", {}))
+    assert r["shoe"] is None and r["outline_shape"] == "generic", r

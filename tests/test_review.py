@@ -681,3 +681,48 @@ def test_the_top_cover_is_checked_and_a_bare_shell_is_flagged(data):
     [p] = review.run_once(data, SPEC)
     c = _check(p, "top_cover")
     assert not c["ok"] and "bare shell" in c["found"]
+
+
+# ---- another person's foot (people.py) ------------------------------------------------------------------
+
+def _persons(data, cid, foot, length, person):
+    d = _capture(data, cid, foot, length)
+    meta = server.read_json(d / "capture.json")
+    meta["person"] = person
+    server.write_json(d / "capture.json", meta)
+    return d
+
+
+def test_another_persons_insole_is_held_to_the_length_asked_for_not_the_owners_shoe(data):
+    _only(data, "Lfoot")
+    _persons(data, "Lsam", "left", 265.0, "Sam")
+    p = next(p for p in review.run_once(data, SPEC) if json.loads((p / "review.json").read_text())["capture"] == "Lsam")
+    c = _check(p, "length")
+    assert c["ok"] and "Sam's shoe: 265.0 mm" in c["found"], c
+    assert "Sam's foot (not the owner's)" in (p / "packet.md").read_text()
+    # and not paired with the owner's left... nor any foot of the owner's: Sam has no right foot yet
+    assert json.loads((p / "review.json").read_text())["other_foot"] is None
+
+
+def test_another_persons_insole_sized_from_their_foot_is_flagged_for_a_shoe_length(data):
+    _only(data, "Lfoot")
+    _persons(data, "Lsam", "left", None, "Sam")
+    p = next(p for p in review.run_once(data, SPEC) if json.loads((p / "review.json").read_text())["capture"] == "Lsam")
+    c = _check(p, "length")
+    assert not c["ok"] and "no shoe's insole length was given" in c["found"]
+
+
+def test_a_person_named_in_the_spec_is_held_to_their_own_shoe(data):
+    _only(data, "Lfoot")
+    _persons(data, "Lsam", "left", 265.0, "Sam")
+    spec = dict(SPEC, people={"SAM": dict(shoe="Nike Pegasus 40", size="US men's 9", target_length_mm=270.0,
+                                          target_length_source="size chart")})
+    p = next(p for p in review.run_once(data, spec) if json.loads((p / "review.json").read_text())["capture"] == "Lsam")
+    c = _check(p, "length")
+    assert not c["ok"] and "Nike Pegasus 40, US men's 9: 270.0 mm" in c["found"]
+
+
+def test_the_owners_insole_is_paired_with_the_owners_other_foot_not_a_newer_one_of_someone_else(data):
+    _persons(data, "Lsam", "left", 275.0, "Sam")   # made after the owner's left foot
+    p = next(p for p in review.run_once(data, SPEC) if json.loads((p / "review.json").read_text())["capture"] == "R275")
+    assert json.loads((p / "review.json").read_text())["other_foot"]["capture"] == "Lfoot"

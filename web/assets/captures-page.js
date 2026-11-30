@@ -59,7 +59,7 @@ function renderAttention() {
 
 // The search box: every word typed is found somewhere in the capture's name, session or notes (any case)
 function matchesWords(c, typed) {
-  const hay = [c.capture_id, c.session, c.notes, c.foot && `${c.foot} foot`].filter(Boolean).join(" ").toLowerCase();
+  const hay = [c.capture_id, c.session, c.notes, c.foot && `${c.foot} foot`, c.person].filter(Boolean).join(" ").toLowerCase();
   return typed.toLowerCase().split(/\s+/).filter(Boolean).every((w) => hay.includes(w));
 }
 
@@ -108,6 +108,7 @@ function render() {
       <h3 class="mono">${esc(c.capture_id)} <button class="linkish" type="button" data-copy-id="${esc(c.capture_id)}" style="font:inherit;font-size:.8rem">Copy</button></h3>
       <dl>
         <div><dt>Session</dt><dd>${esc(c.session)}</dd></div>
+        ${c.foot ? `<div><dt>Whose foot</dt><dd>${c.person ? esc(c.person) : "yours"}</dd></div>` : ""}
         ${c.load_kg == null && imported ? "" : `<div><dt>Load</dt><dd>${c.load_kg == null ? "—" : esc(c.load_kg) + " kg"}</dd></div>`}
         ${c.mesh
           ? `<div><dt>3D model</dt><dd>${c.mesh.extents_mm[0]} × ${c.mesh.extents_mm[1]} × ${c.mesh.extents_mm[2]} mm</dd></div>`

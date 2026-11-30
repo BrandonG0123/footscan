@@ -108,13 +108,36 @@ def unreviewed(data_dir: Path) -> list[Path]:
 
 
 def _other_foot(data_dir: Path, folder: Path, meta: dict) -> tuple[Path, dict] | None:
-    """The most recently made insole of the other foot, if any."""
+    """The most recently made insole of the same person's other foot (people.person_of), if any."""
+    from .people import person_of
+
     other = {"left": "right", "right": "left"}.get(meta.get("foot"))
+    who = person_of(meta)
     best = None
     for f, m in _insole_captures(data_dir):
-        if f != folder and m.get("foot") == other and (best is None or m["insole"]["made"] > best[1]["insole"]["made"]):
+        if (f != folder and m.get("foot") == other and person_of(m) == who
+                and (best is None or m["insole"]["made"] > best[1]["insole"]["made"])):
             best = (f, m)
     return best
+
+
+def spec_for(spec: dict, meta: dict) -> dict:
+    """review-spec.json is the owner's: their shoe, its size-chart length, its own insole's thickness. Another
+    person's capture (people.person_of) is held to their entry under the spec's "people" (by name, any case:
+    {"shoe", "size", "target_length_mm", "target_length_source", "stock_insole_mm"}, whichever are known), or, with
+    none, to the shoe's insole length asked for at Make insole, with no shoe named and no stock insole thickness. The
+    printer, the tolerances and the bed stay the spec's."""
+    from .people import person_of
+
+    who = person_of(meta)
+    if not who:
+        return spec
+    entry = {person_of(dict(person=k)): v for k, v in (spec.get("people") or {}).items()}.get(who)
+    base = dict(spec, person=meta.get("person"), shoe=None, size=None, stock_insole_mm=None,
+                target_length_mm=(meta.get("insole") or {}).get("shoe_length_mm"),
+                target_length_source="the shoe's insole length given at Make insole")
+    base.pop("people", None)
+    return dict(base, **entry) if entry else base
 
 
 # ---------------------------------------------------------------------------
@@ -139,12 +162,17 @@ def checks(ins_dir: Path, meta: dict, report: dict, mesh, spec: dict, other: dic
         # it with the shoe's length
         # The file against the outline it was cut to, as placed along the foot, too: a file scaled or built another
         # way misses that, whatever the outline's own length says
-        target = float(spec["target_length_mm"])
         own, placed = outline_length(fit), float(fit["shoe_length_mm"])
-        add("length", abs(own - target) <= tol and abs(length - placed) <= tol,
-            f"the generic insole outline is {own:.1f} mm long; {spec['shoe']}, {spec['size']}: {target:.1f} mm "
-            f"({spec['target_length_source']}); the file is {length:.1f} mm along the foot, the outline as placed "
-            f"{placed:.1f} mm; allowed ±{tol:g} mm")
+        if spec.get("target_length_mm") is None:  # another person's foot, sized from the foot (spec_for)
+            add("length", False, f"the generic insole outline is {own:.1f} mm long, sized from {spec.get('person')}'s "
+                                 "foot: no shoe's insole length was given. Make insole again with their shoe's length")
+        else:
+            target = float(spec["target_length_mm"])
+            shoe = f"{spec['shoe']}, {spec['size']}" if spec.get("shoe") else f"{spec.get('person')}'s shoe"
+            add("length", abs(own - target) <= tol and abs(length - placed) <= tol,
+                f"the generic insole outline is {own:.1f} mm long; {shoe}: {target:.1f} mm "
+                f"({spec['target_length_source']}); the file is {length:.1f} mm along the foot, the outline as placed "
+                f"{placed:.1f} mm; allowed ±{tol:g} mm")
     elif fit:
         # Cut to a shoe's outline (a saved shoe, or a shoe's-insole scan): the insole is checked against that
         # outline, the one it was made to match, not the spec's size-chart length. A miss means the file was
@@ -154,8 +182,8 @@ def checks(ins_dir: Path, meta: dict, report: dict, mesh, spec: dict, other: dic
         add("length", abs(length - target) <= tol,
             f"{length:.1f} mm long; cut to the outline of {which}, {target:.1f} mm long; allowed ±{tol:g} mm")
         named = f"{spec['shoe']}, {spec['size']}"
-        is_spec_shoe = True
-        if shoe_name:
+        is_spec_shoe = bool(spec.get("shoe"))  # another person with no shoe in the spec: nothing to hold it to
+        if shoe_name and is_spec_shoe:
             from .shoes import same_shoe, slug
 
             saved = (meta.get("insole") or {}).get("shoe") or {}
@@ -181,11 +209,15 @@ def checks(ins_dir: Path, meta: dict, report: dict, mesh, spec: dict, other: dic
             add("shoe_length", abs(own - chart) <= stol,
                 f"the outline of {which} is {own:.1f} mm long; review-spec.json's chart length for {named} is "
                 f"{chart:.1f} mm ({spec['target_length_source']}); allowed ±{stol:g} mm")
+    elif spec.get("target_length_mm") is None:  # another person's foot, no shoe length given (spec_for)
+        add("length", False, f"{length:.1f} mm long; the outline is the foot's own and no shoe's insole length was "
+                             f"given for {spec.get('person')}. Make insole again with their shoe's length")
     else:
         target = float(spec["target_length_mm"])
+        shoe = f"{spec['shoe']}, {spec['size']}" if spec.get("shoe") else f"{spec.get('person')}'s shoe"
         add("length", abs(length - target) <= tol,
             f"{length:.1f} mm long; the outline is the foot's own (no shoe's outline), checked against "
-            f"{spec['shoe']}, {spec['size']}: {target:.1f} mm ({spec['target_length_source']}); allowed ±{tol:g} mm")
+            f"{shoe}: {target:.1f} mm ({spec['target_length_source']}); allowed ±{tol:g} mm")
 
     add("foot", report.get("foot") == meta.get("foot"),
         f"insole made for the {report.get('foot')} foot; the capture is a {meta.get('foot')} foot")
@@ -472,6 +504,7 @@ def _write_packet(data_dir, folder, meta, made, spec, work, out, read_json) -> N
             or any(now.get(k) != report.get(k) for k in SAME_BUILD)):
         raise Superseded(f"{folder.name}: the insole was rebuilt while its packet was being written")
     snap = out / "files"  # where the copies will be once the packet is in place
+    spec = spec_for(spec, meta)  # another person's foot isn't held to the owner's shoe
 
     other = _other_foot(data_dir, folder, meta)
     other_info = other_pts = other_note = None
@@ -530,6 +563,15 @@ def outline_line(i: dict) -> str:
     return f"{which}, {outline_length(fit):g} mm long{' (mirrored for this foot)' if fit.get('mirrored') else ''}."
 
 
+def spec_line(s: dict) -> str:
+    """The packet's line on what the insole's length is held to (spec_for: the owner's shoe, or another person's)."""
+    who = f"{s['person']}'s foot (not the owner's): " if s.get("person") else ""
+    shoe = f"{s['shoe']}, {s['size']}" if s.get("shoe") else "no shoe named"
+    if s.get("target_length_mm") is None:
+        return f"- review-spec.json: {who}{shoe}, and no shoe's insole length given"
+    return f"- review-spec.json: {who}{shoe}, insole length {s['target_length_mm']:g} mm ({s['target_length_source']})"
+
+
 def packet_markdown(p: dict) -> str:
     """The packet as a page a person or Claude reads top to bottom."""
     from . import insole as insole_mod
@@ -544,8 +586,7 @@ def packet_markdown(p: dict) -> str:
               f"Made {p['made']}. Packet written {p['written']}.", "",
               "## The shoe", "",
               f"- Outline: {outline_line(i)}",
-              f"- review-spec.json: {s['shoe']}, {s['size']}, insole length {s['target_length_mm']:g} mm "
-              f"({s['target_length_source']})"
+              spec_line(s)
               + (f". An insole cut to a shoe's outline is checked against that outline's length, and the outline against "
                  f"this length within ±{s['shoe_length_tolerance_mm']:g} mm" if i.get("shoe_fit") and i.get("outline_from") != "generic"
                  else "."),
