@@ -1626,7 +1626,7 @@ def plausibility(info: dict, report: dict, foot: str | None = None) -> list[str]
                        "raised side: a wedge (posting), which a first fit must not have. Don't print this insole. "
                        "Scan again with the ankle held at a right angle and the sole facing straight up.")
     if "completeness" in info:
-        out += completeness.problems(info["completeness"])
+        out += completeness.problems(info["completeness"]) + completeness.notes(info["completeness"])
     if "completeness_error" in info:
         out.append(f"the check for missing toes or heel couldn't run ({info['completeness_error']}): look at both "
                    "ends of the outline before printing.")

@@ -2496,8 +2496,8 @@ def other_scans(captures_dir: Path, meta: dict) -> list[dict]:
 def check_completeness(captures_dir: Path, folder: Path, meta: dict, second_look=None) -> dict | None:
     """Is the whole foot in a sole scan that has just arrived? None for the kinds that aren't checked.
 
-    Returns {"measures", "problems", "checked"}. Any problem (plain words, each ending with what to do)
-    means the scan is refused. A scan whose preparation fails can't make an insole either: refused too.
+    Returns {"measures", "problems", "notes", "checked"}. Any problem (plain words, each ending with what to do)
+    means the scan is refused; a note (completeness.notes) is kept with it and refuses nothing. A scan whose preparation fails can't make an insole either: refused too.
     If the check itself breaks, it says so under "error" and refuses nothing (Make insole then reports
     the scan's trouble in full).
 
@@ -2521,7 +2521,7 @@ def check_completeness(captures_dir: Path, folder: Path, meta: dict, second_look
         return dict(error=f"the completeness check couldn't run ({type(e).__name__}: {e})",
                     measured_as=foot_prep.prep_version(meta.get("scan_kind")), checked=now_iso())
     problems = completeness.refusals(measures, info) + completeness.against_others(measures, other_scans(captures_dir, meta))
-    out = dict(measures=measures, problems=problems, checked=now_iso())
+    out = dict(measures=measures, problems=problems, notes=completeness.notes(measures), checked=now_iso())
     if second_look is not None and not problems:
         import numpy as np
 

@@ -183,3 +183,45 @@ def test_the_preparation_version_is_one_not_used_before(kind):
             "2026-10-30: toes as scanned; one leg read alone"}
     assert foot_prep.prep_version(kind) not in used
     assert foot_prep.prep_version("sole_up") != foot_prep.prep_version("sole_hanging")
+
+
+@pytest.mark.parametrize("foot", ["right", "left"])
+@pytest.mark.parametrize("shape", ["shaped", "curved"])
+def test_toes_whose_tips_were_seen_are_nearly_as_thick_near_the_front_as_further_back(foot, shape):
+    mesh = synth.shaped_foot(foot) if shape == "shaped" else synth.curved_foot(foot)
+    m, _ = _measured(mesh)
+    assert m["toe_tips"] > 0.9
+    assert completeness.notes(m) == []
+
+
+@pytest.mark.parametrize("shape", ["shaped", "curved"])
+def test_toe_tips_the_phone_never_saw_are_noted_but_not_refused(shape):
+    """The front a thin edge where the guessed top meets the sole, as in the real sole-up scans 2349 (0.27) and
+    89df (0.34): noted, so Make insole says the scan reads short, but the scan isn't refused for it."""
+    mesh = synth.shaped_foot("right") if shape == "shaped" else synth.curved_foot("right")
+    m, info = _measured(synth.unseen_toe_tips(mesh))
+    assert m["toe_tips"] < completeness.TOE_TIPS_THIN
+    assert m["length_mm"] == pytest.approx(250.0, abs=3.0)  # the outline alone can't see it: the sole is all there
+    found = completeness.notes(m)
+    assert len(found) == 1 and found[0].startswith("the tips of the toes weren't scanned") and "ruler" in found[0]
+    assert completeness.refusals(m, info) == []
+
+
+def test_toes_laid_flat_keep_their_thickness_reading():
+    """Toes raised 20 degrees, as a relaxed foot holds them sole up, are laid flat; the thickness near the front
+    is read across the whole slice, so it doesn't change with how high the toes are."""
+    m, info = _measured(synth.bend_toes(synth.refined(synth.unseen_toe_tips(synth.curved_foot("right"))), 20))
+    assert "toes_laid_flat" in info
+    assert m["toe_tips"] < completeness.TOE_TIPS_THIN
+    whole, info = _measured(synth.bend_toes(synth.refined(synth.curved_foot("right")), 20))
+    assert "toes_laid_flat" in info and whole["toe_tips"] > completeness.TOE_TIPS_THIN
+
+
+def test_make_insole_says_when_the_tips_of_the_toes_werent_scanned():
+    ins, _ = foot_prep.insole_from_object_capture(synth.sole_up_capture(synth.unseen_toe_tips(synth.shaped_foot("right"))),
+                                                  "right", kind="sole_up")
+    assert any(w.startswith("the tips of the toes weren't scanned") for w in ins.report["warnings"])
+
+
+def test_measures_saved_before_the_toe_tips_reading_say_nothing_about_it():
+    assert completeness.notes({"toe_end": 0.3, "heel_end": 0.4, "length_mm": 250.0, "width_mm": 100.0}) == []
