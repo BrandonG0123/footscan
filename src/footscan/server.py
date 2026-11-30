@@ -2428,7 +2428,7 @@ def make_clog(folder: Path, meta: dict, choices: dict | None = None, trials: boo
                 sole=r["sole"], pattern=r["pattern"], bed=r["bed_fit"],
                 footbed=None if r["footbed"] is None else {k: r["footbed"][k] for k in (
                     "max_fill_mm", "scan_length_mm", "scan_width_mm", "scaled_percent", "let_out", "overhang",
-                    "room_past_scanned_toes_mm")},
+                    "room_past_scanned_toes_mm", "surface")},
                 warnings=r["warnings"] + ((r["footbed"] or {}).get("insole_warnings") or []),
                 untested=fw.UNTESTED, trials=cut,
                 files=sorted(n for n in CLOG_FILES if (out / n).is_file()),

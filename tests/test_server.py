@@ -2058,7 +2058,8 @@ def test_an_insole_whose_source_cant_be_read_is_not_downloadable_and_the_review_
         (d / "insole").mkdir(parents=True)
         (d / "insole" / "insole.json").write_text("{}", encoding="utf-8")
         server.write_json(d / "capture.json", {"capture_id": cid, "insole": {"made": "x", "source": "m",
-                                                                             "outline_shape": "generic"}})
+                                                                             "outline_shape": "generic",
+                                                                             "surface": server.STUDIO_SURFACE}})
 
     def source(folder, meta):
         if folder.name == "A":
