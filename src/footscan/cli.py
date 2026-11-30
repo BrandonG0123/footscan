@@ -237,7 +237,9 @@ def looks_like_a_path(value: str) -> bool:
 
 
 def cmd_insole(args) -> int:
-    from .insole import InsoleError, from_scan, write_outputs
+    from dataclasses import replace
+
+    from .insole import InsoleError, InsoleParams, from_scan, write_outputs
     from .recon.imported import load_geometry, to_millimetres
 
     try:  # the outline first: a problem with the shoe is the shoe's, not the foot scan's
@@ -245,6 +247,9 @@ def cmd_insole(args) -> int:
     except (FileNotFoundError, ValueError) as err:
         print(f"footscan insole: {err}", file=sys.stderr)
         return 1
+    if params is None:
+        params = InsoleParams()
+    params = replace(params, surface=args.surface)
     try:
         mesh, units, _ = to_millimetres(load_geometry(args.mesh))
         print(which)
@@ -548,6 +553,10 @@ def main(argv=None) -> int:
     ins.add_argument("--trial", action="store_true",
                      help="also write <foot>-insole-arch-trial.3mf: the insole's midfoot on its own, to print first "
                           "(arch height, firmness, the rounded edge) before the whole insole")
+    ins.add_argument("--surface", default="scan", choices=["scan", "smoothed", "designed"],
+                     help="how the top is shaped: scan (follows the scanned sole, the default), smoothed (the scan "
+                          "smoothed and carried out to the outline's edge) or designed (a smooth standard footbed "
+                          "with the arch's height and position measured from the scan)")
     ins.add_argument("--paper", default="letter", choices=["letter", "a4"],
                      help="paper for the full-size paper template (<foot>-insole-template.pdf; default letter)")
     shoes_folder(ins)
