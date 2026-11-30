@@ -1220,3 +1220,95 @@ def test_a_shoe_a_few_hundredths_of_a_mm_longer_adds_nothing_so_the_sheet_and_wa
     assert added == 0.0 and same.equals(outline)
     _, added = insole._to_length(outline, 175.0, 251.0)
     assert added == pytest.approx(1.0)
+
+
+# ---------------------------------------------------------------------------
+# the top's shape: scan, smoothed, designed (InsoleParams.surface)
+# ---------------------------------------------------------------------------
+@pytest.fixture(scope="module")
+def surfaces():
+    """The SYNTHETIC curved foot's insole on the generic outline at 275 mm, each way of shaping the top."""
+    foot = synth.curved_foot("right", leg=False)
+    return {s: insole.from_scan(foot, "right", insole.InsoleParams(surface=s, target_length_mm=275.0))
+            for s in insole.SURFACES}
+
+
+def _past_heel(ins, erode=2):
+    from scipy import ndimage
+
+    S = ins.surface
+    x0, x1 = ins.report["base_taper_x_mm"]
+    on = np.isfinite(S["rise"])
+    X = np.broadcast_to(S["xs"][None, :], on.shape)
+    return ndimage.binary_erosion(on, iterations=erode) & (X > x0 + 0.35 * (x1 - x0))
+
+
+def _roughness(ins):
+    from scipy import ndimage
+
+    r = np.nan_to_num(ins.surface["rise"])
+    lap = ndimage.laplace(r) / insole.GRID_MM ** 2
+    return float(np.sqrt(np.mean(lap[_past_heel(ins)] ** 2)))
+
+
+def test_an_unknown_way_of_shaping_the_top_is_refused():
+    with pytest.raises(insole.InsoleError, match="surface must be one of"):
+        insole.from_scan(synth.block_foot(37.0, "right"), "right", insole.InsoleParams(surface="sculpted"))
+
+
+def test_the_smoothed_and_designed_tops_are_smoother_than_the_scanned_one(surfaces):
+    scan = _roughness(surfaces["scan"])
+    assert _roughness(surfaces["smoothed"]) < 0.5 * scan
+    assert _roughness(surfaces["designed"]) < 0.5 * scan
+
+
+def test_the_smoothed_top_carries_the_foot_out_to_the_edge_instead_of_dropping_to_a_flat_ledge(surfaces):
+    """Where the outline reaches past the foot, the scan surface is bare base; smoothed, the foot's fill goes on
+    out and fades to nothing only at the outline's edge, so there's no step at the foot's edge."""
+    from scipy import ndimage
+
+    for name in ("scan", "smoothed"):
+        S = surfaces[name].surface
+        on = np.isfinite(S["rise"])
+        just_out = on & ~S["under_foot"] & ndimage.binary_dilation(S["under_foot"], iterations=2)
+        just_in = S["under_foot"] & on & ~ndimage.binary_erosion(S["under_foot"], iterations=2)
+        gap = float(np.median(S["scanned"][just_in]) - np.median(np.nan_to_num(S["rise"])[just_out]))
+        if name == "scan":
+            scan_gap = gap
+    assert gap < scan_gap
+
+
+def test_the_smoothed_and_designed_tops_never_stand_far_above_the_scanned_sole(surfaces):
+    """Held under the scanned sole smoothed over 3 mm (+0.5 mm): a smooth top, never pushing into the foot. Compared
+    with the "scan" surface's fill (smoothed over 1.5 mm): within a mm nearly everywhere; at most a couple of mm
+    where the SYNTHETIC foot's 2 mm cells make a sharp step in the sole (the wider smoothing rounds the step off)."""
+    for name in ("smoothed", "designed"):
+        S = surfaces[name].surface
+        under = S["under_foot"] & np.isfinite(S["rise"])
+        above = S["fill"][under] - S["scanned"][under]
+        assert float(np.percentile(above, 99)) < 1.0 and float(np.max(above)) < 2.5
+
+
+def test_the_designed_arch_is_measured_from_the_scan(surfaces):
+    """The arch ridge's height is fitted to the scanned fill and its peak put where the scan's arch is highest
+    (within DESIGN_ARCH_PEAK): the curved foot's arch gets one near its own height, under the cap."""
+    d = surfaces["designed"].report["design"]
+    lo, hi = insole.DESIGN_ARCH_PEAK
+    assert lo <= d["arch_peak_share"] <= hi
+    scan_arch = surfaces["scan"].report["arch_fill"]["max_mm"]
+    assert 0.5 * scan_arch < d["arch_height_mm"] <= insole.InsoleParams().max_arch_fill_mm
+    capped = insole.from_scan(synth.curved_foot("right", leg=False), "right",
+                              insole.InsoleParams(surface="designed", target_length_mm=275.0, max_arch_fill_mm=5.0))
+    assert capped.report["design"]["arch_height_mm"] == 5.0
+
+
+def test_the_way_the_top_is_shaped_is_in_the_report(surfaces):
+    assert {s: surfaces[s].report["surface"] for s in insole.SURFACES} == {s: s for s in insole.SURFACES}
+    assert surfaces["scan"].report["design"] is None
+
+
+def test_a_designed_tops_summary_sheet_says_it_is_designed_not_the_scan(surfaces, tmp_path):
+    """The clinician reads the sheet: it mustn't say the top follows the scan when it is a designed shape."""
+    designed = insole.summary_html(surfaces["designed"], "test", synthetic=True)
+    assert "standard footbed shape" in designed and "the top follows the scanned underside" not in designed
+    assert "the top follows the scanned underside" in insole.summary_html(surfaces["scan"], "test", synthetic=True)

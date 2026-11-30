@@ -1391,6 +1391,28 @@ days 11&ndash;14: all day. Check both feet after every session.
 a skin mark is still there the next day, a foot feels numb, tingly or burning, or an existing pain gets worse.</p>"""
 
 
+def surface_text(p: InsoleParams, r: dict) -> str:
+    """What the summary sheet says the top is: it must say plainly when the top is a designed shape, not the scan's."""
+    if p.surface == "designed":
+        d = r.get("design") or {}
+        return (f"the top is a smooth standard footbed shape (a heel cup and an arch ridge along the inner side), not "
+                f"the scanned surface: only the arch's height ({d.get('arch_height_mm', '?')} mm) and where it peaks "
+                f"({d.get('arch_peak_share', 0):.0%} of the foot's length from the heel) were measured from the scan, "
+                f"and it never stands above the scanned underside of the foot less {p.relief_mm} mm")
+    if p.surface == "smoothed":
+        return (f"the top follows the scanned underside of the foot, set {p.relief_mm} mm below it, smoothed over a "
+                f"few mm and carried out to the insole's edge")
+    return f"the top follows the scanned underside of the foot, set {p.relief_mm} mm below it"
+
+
+def arch_fill_text(p: InsoleParams, r: dict) -> str:
+    if p.surface == "designed":
+        d = r.get("design") or {}
+        return (f"designed ridge {d.get('arch_height_mm', '?')} mm (fitted to the scanned sole &minus; {p.relief_mm} mm), "
+                f"capped at {p.max_arch_fill_mm} mm")
+    return f"scanned sole &minus; {p.relief_mm} mm, capped at {p.max_arch_fill_mm} mm"
+
+
 def summary_html(insole: Insole, scan_label: str, synthetic: bool = False) -> str:
     """The clinician summary sheet (docs/SAFETY.md, requirement 1), for this first-fit device."""
     from html import escape
@@ -1420,13 +1442,13 @@ anything and is not equivalent to, or a substitute for, a prescribed orthotic. N
 <p>Scan: {escape(scan_label)}</p>
 
 <h2>What this device is</h2>
-<p>A <b>first fit</b>: the top follows the scanned underside of the foot, set {p.relief_mm} mm below it.
+<p>A <b>first fit</b>: {surface_text(p, r)}.
 <b>No posting, no correction, one uniform stiffness.</b> Its purpose is to check fit and comfort while walking.</p>
 
 <h2>Device parameters</h2>
 <table>
 <tr><th>Rearfoot posting</th><td>{p.posting_rearfoot_deg}&deg; (none)</td><th>Forefoot posting</th><td>{p.posting_forefoot_deg}&deg; (none)</td></tr>
-<tr><th>Arch fill</th><td>scanned sole &minus; {p.relief_mm} mm, capped at {p.max_arch_fill_mm} mm</td><th>Highest fill</th><td>{fill_row(r)}</td></tr>
+<tr><th>Arch fill</th><td>{arch_fill_text(p, r)}</td><th>Highest fill</th><td>{fill_row(r)}</td></tr>
 <tr><th>Heel cup depth</th><td>{heel_row(r, p)}</td><th>Base thickness</th><td>{p.base_mm} mm, {p.toe_base_mm} mm at toes</td></tr>
 {f'<tr><th>Arch support as printed</th><td colspan="3">{arch_row(r, p)}</td></tr>' if arch_row(r, p) else ''}
 <tr><th>Edge</th><td colspan="3">{edge_row(r, p)}</td></tr>

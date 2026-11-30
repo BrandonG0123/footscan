@@ -82,3 +82,16 @@ def test_the_mirror_images_fit_warnings_are_its_own(kw, source_says):
     assert left.report["shoe_fit"]["mirrored"] is not source_says
     if says:
         assert "is a right shoe's as scanned" in says[0]
+
+
+def test_footscan_insole_surface_shapes_both_feet_that_way(tmp_path):
+    import json
+
+    foot = tmp_path / "foot.ply"
+    synth.curved_foot("right", leg=False).export(foot)
+    out = tmp_path / "out"
+    assert cli.main(["insole", str(foot), "--foot", "right", "-o", str(out), "--length", "275", "--pair",
+                     "--surface", "designed", "--shoes", str(tmp_path / "no-shoes")]) == 0
+    for side in ("right", "left"):
+        r = json.loads((out / f"{side}-insole.json").read_text())
+        assert r["surface"] == "designed" and r["params"]["surface"] == "designed"
