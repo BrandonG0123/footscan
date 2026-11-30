@@ -1421,3 +1421,18 @@ def test_the_heel_cup_wall_under_the_foot_never_stands_more_than_half_a_mm_above
     seen = in_sil & ~gap
     assert np.all(lim[seen] <= raw[seen] + insole.SMOOTH_MAY_RAISE_MM + 1e-9)
     assert np.all(lim[gap & (X > 8) & (X < 12)] < 0.5)
+
+
+@pytest.mark.parametrize("surface", insole.SURFACES)
+def test_every_top_leaves_the_toes_flat_when_asked(surface):
+    """``toes_flat_from`` (sole-up and hanging scans: unloaded toes curl up, standing they lie flat) holds for every
+    top: the smoothed one is made afresh from the raw sole and printed 3 mm under SYNTHETIC toes bent up 30 degrees
+    (Codex review, 30 Nov)."""
+    foot = synth.bend_toes(synth.refined(synth.curved_foot("right", leg=False)), 30.0)
+    ins = insole.from_scan(foot, "right", insole.InsoleParams(surface=surface, target_length_mm=275.0,
+                                                              toes_flat_from=0.75))
+    S = ins.surface
+    x0, x1 = ins.report["base_taper_x_mm"]
+    toes = np.asarray(S["xs"])[None, :] > x0 + (0.75 + 0.08) * (x1 - x0)
+    toes = np.broadcast_to(toes, S["rise"].shape) & np.isfinite(S["rise"])
+    assert toes.any() and float(np.max(S["rise"][toes])) < 0.05

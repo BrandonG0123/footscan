@@ -726,6 +726,10 @@ def build(foot_mesh, foot: str, params: InsoleParams | None = None) -> Insole:
         fill, design = _designed_surface(raw, fill, in_sil, in_out, d_in, X, Y, x0, length, foot, p, seen_sil)
     if p.surface != "scan":   # the caps' warning is about what is printed: only where this top reaches a cap too
         clipped = clipped & (fill >= cap - 0.05)
+        if p.toes_flat_from is not None:
+            # the toes laid flat again: the smoothed top is made afresh from the raw sole, and printed 3 mm under toes
+            # bent up 30 degrees on a SYNTHETIC foot where the sheet promises none (Codex review, 30 Nov)
+            fill = fill * (1 - w_toe)
 
     # 4. heel cup wall, outside the heel at the cup's height only, and nowhere under the foot higher than
     # the fill itself: never closer than the relief to any sole the scan saw (higher up, the heel's flank
