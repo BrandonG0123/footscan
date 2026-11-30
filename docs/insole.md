@@ -581,7 +581,7 @@ has three shapes (`InsoleParams.surface`, `footscan insole --surface`):
 - **designed** (what the studio and `footscan insole` make; `InsoleParams`
   itself still defaults to scan): a smooth standard footbed. A heel cup bowl,
   flat in the middle and rising to the cup's depth at the outline's edge
-  over 18 mm, full back to 16% of the foot's length and gone by 24% on the
+  over 18 mm, full back to 18% of the foot's length and gone by 24% on the
   outer half (22% to 34% along the inner edge, where it hands over to the
   arch); an arch ridge along the inner side, from 12% of the length to the
   ball, peaking where the scan's arch is highest (33-55%); the forefoot and

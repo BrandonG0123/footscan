@@ -401,7 +401,10 @@ CUP_SMOOTH_MM = 4.0         # "smoothed": the heel's outline at the cup's height
 # "designed": the standard footbed's shape. JUDGMENTS, drawn to look like a footbed, not measured from any device;
 # only the arch's height and where along the foot it peaks are measured from the scan
 DESIGN_CUP_WALL_MM = 18.0   # the heel cup rises from the heel's middle to its full depth at the edge over this width,
-DESIGN_CUP_TO = (0.16, 0.24)  # full depth back to this share of the foot's length, gone by this one: the heel itself.
+DESIGN_CUP_TO = (0.18, 0.24)  # full depth back to this share of the foot's length, gone by this one: the heel itself.
+                              # Full depth through the whole heel side the review measures (heel_cup_rim, 4-18%):
+                              # fading from 16%, the outer rim stood 9.1 mm in the last 2 mm of it, the rest 10.3-12.0
+                              # (round 10, 514aa35, same scan as below, generic outline at 280 mm).
                               # Reaching on to 38%, the wall stood 11 mm tall along the outer midfoot, over the
                               # unloaded foot's outer border curling up (52-70 mm from the heel, right sole-up scan
                               # LIDAR_nwb_relaxed_R_20261027-151404-2349); standing, that border spreads onto the floor
@@ -1610,7 +1613,11 @@ def arch_row(r: dict, p: InsoleParams) -> str | None:
 def heel_row(r: dict, p: InsoleParams) -> str:
     """The sheet's heel cup: the depth asked for, and the rim as printed (the outline may leave no room for the
     wall outside the heel on a side; the scanned heel's own rounded underside still forms a cup inside it)."""
-    asked = f"{p.heel_cup_depth_mm} mm (wall outside the scanned heel, where the outline leaves room)"
+    if p.surface == "designed":
+        asked = (f"{p.heel_cup_depth_mm} mm (a bowl rising to it at the insole's edge round the heel, up to "
+                 f"{HEEL_HUG_MM:g} mm above the scanned heel's side)")
+    else:
+        asked = f"{p.heel_cup_depth_mm} mm (wall outside the scanned heel, where the outline leaves room)"
     rim = r.get("heel_cup_rim_mm")
     if not rim:
         return asked
