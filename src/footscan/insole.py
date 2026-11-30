@@ -361,7 +361,10 @@ CUP_SMOOTH_MM = 4.0         # "smoothed": the heel's outline at the cup's height
 # "designed": the standard footbed's shape. JUDGMENTS, drawn to look like a footbed, not measured from any device;
 # only the arch's height and where along the foot it peaks are measured from the scan
 DESIGN_CUP_WALL_MM = 18.0   # the heel cup rises from the heel's middle to its full depth at the edge over this width,
-DESIGN_CUP_TO = (0.22, 0.38)  # full depth back to this share of the foot's length, gone by this one
+DESIGN_CUP_TO = (0.16, 0.24)  # full depth back to this share of the foot's length, gone by this one: the heel itself.
+                              # Reaching on to 38%, the wall stood 11 mm tall along the outer midfoot, over the
+                              # unloaded foot's outer border curling up (52-70 mm from the heel, right sole-up scan
+                              # LIDAR_nwb_relaxed_R_20261027-151404-2349); standing, that border spreads onto the floor
 DESIGN_ARCH_FROM = 0.18     # the arch support starts this share of the foot's length from the heel...
 DESIGN_ARCH_PEAK = (0.33, 0.55)  # ...peaks somewhere in here (where the scan's arch is highest)...
 DESIGN_ARCH_ROOM_PCT = 50   # the ridge is no taller than the ceiling leaves room for at this percentile of its top part
@@ -650,7 +653,11 @@ def build(foot_mesh, foot: str, params: InsoleParams | None = None) -> Insole:
         wall = np.where(outside, p.heel_cup_depth_mm * ramp * w_cup, 0.0)
         _, (iy, ix) = ndimage.distance_transform_edt(~in_sil, return_indices=True)
         flank = ndimage.gaussian_filter(raw[iy, ix], CEILING_SIGMA_MM / GRID_MM) + SMOOTH_MAY_RAISE_MM
-        wall = np.where(in_sil, _soft_min(wall, flank, SOFT_MIN_MM), wall)
+        # and only where the scan saw the sole: unseen sole is never guessed upward (smoothed, so the rim doesn't
+        # go ragged where seen and unseen meet). Without it the wall stood 3-7 mm over unseen sole along the heel's
+        # outer side (same scan)
+        seen = ndimage.gaussian_filter((S == 1).astype(float), SMOOTH_SIGMA_MM / GRID_MM)
+        wall = np.where(in_sil, _soft_min(wall, flank * seen, SOFT_MIN_MM), wall)
 
     # 5. base, tapering toward the toes, and thinning toward the edge beyond the heel (a bevel):
     # a shoe's footbed curves up into its sides, and a square-edged insole would dig into the curve
