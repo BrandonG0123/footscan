@@ -539,11 +539,13 @@ scan again with a low lap aimed under the inner arch.
 
 ### The top's shape: designed, scan or smoothed
 
-Read straight off the scan, the top carried every bump the phone's model
-has, and a flat slab stood beyond the scanned foot out to the outline (the
-"rim" round the bottom). Beside a commercial custom insole it looked rough
-and nothing like a footbed. So the top now has three shapes
-(`InsoleParams.surface`, `footscan insole --surface`):
+Read straight off the scan, the top carries every bump in the phone's
+model: on the scan below, slopes up to 11.6 mm per mm and 367 grid cells
+steeper than 2 mm per mm past the heel, ledges a foot would stand on, not
+the foot's shape. A flat slab stood beyond the scanned foot out to the
+outline (the "rim" round the bottom). Brandon compared it with a
+commercial custom insole and called it a major problem. So the top now
+has three shapes (`InsoleParams.surface`, `footscan insole --surface`):
 
 - **designed** (what the studio and `footscan insole` make; `InsoleParams`
   itself still defaults to scan): a smooth standard footbed. A heel cup bowl,
@@ -569,7 +571,18 @@ heel's curved-up sides where the outline runs inside the heel); past the
 foot's edge it rises at 45 degrees (steeper round the heel). A ring of
 missed rays along the foot's own outline (they graze its steep side) is
 read as the seen sole beside it, not as height 0. So the top can be lower
-than the foot, never pushing into it.
+than the foot: it is held under the scanned sole less the relief, smoothed,
+and only where the sole has a narrow pit or a sharp step can the smoothing
+stand it up to 1.5 mm above that line (so closer to the foot than the
+relief there). The heel cup wall under the foot is never more than 0.5 mm
+above the sole, as with the scan top. Single missed rays among seen sole
+(under 4 mm²) are read as the sole beside them; real gaps stay at 0.
+
+Whether the designed top fits and feels better than the scan top is not
+known until one is worn: the choice rests on the measured smoothness and
+on its never standing into the foot, and the scan top stays available
+(`--surface scan`). The printed clog's footbed keeps the scan top
+(docs/footwear.md).
 
 On the right-foot sole-up scan `LIDAR_nwb_relaxed_R_20261027-151404-2349`,
 generic outline at 280 mm (2026-11-30, the Mac): roughness past the heel

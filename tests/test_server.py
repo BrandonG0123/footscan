@@ -2367,6 +2367,26 @@ def test_an_insole_cut_to_the_foots_outline_by_default_is_stale_now_that_the_def
     assert "generic insole outline" in STALE_MESSAGES["outline"]
 
 
+def test_an_insole_made_before_the_designed_top_is_stale(tmp_path):
+    """Made before the studio made the designed top (no surface recorded, or another one), an insole is out of date:
+    made again it gets the smooth footbed instead of the scan's every bump. One with the studio's own top is not."""
+    from footscan.server import STALE_MESSAGES, STUDIO_SURFACE, insole_stale_reason
+    import footscan.server as server
+
+    meta = {"insole": {"made": "x", "outline": "foot", "shoe_length_mm": None, "source": "s"}}
+    orig = server.source_stamp, server.insole_source
+    server.source_stamp, server.insole_source = (lambda path: "s"), (lambda folder, meta: None)
+    try:
+        assert insole_stale_reason(tmp_path, meta) == "surface"                    # before surfaces were recorded
+        meta["insole"]["surface"] = "scan"
+        assert insole_stale_reason(tmp_path, meta) == "surface"
+        meta["insole"]["surface"] = STUDIO_SURFACE
+        assert insole_stale_reason(tmp_path, meta) is None
+    finally:
+        server.source_stamp, server.insole_source = orig
+    assert "designed" in STALE_MESSAGES["surface"]
+
+
 # ---- uploads that end early, a full disk, the log, and two requests at once (Codex review, 2026-11-17) -----
 
 def _raw_request(url: str, head: str, body: bytes, close_early: bool = False):

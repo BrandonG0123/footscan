@@ -1216,6 +1216,7 @@ def build(foot: str, params: ShoeParams | None = None, footbed=None) -> Shoe:
             scan_width_mm=round(bed.scan_width, 1), scaled_percent=round(100 * (bed.scale - 1), 1),
             turned_deg=fit["turned_deg"], slid_mm=fit["slid_mm"], room_past_scanned_toes_mm=room,
             let_out=let, overhang=over, relief_mm=footbed.params.relief_mm, arch_cap_mm=footbed.params.max_arch_fill_mm,
+            surface=footbed.params.surface,   # the insole top it is made from (the sheet describes "scan" only)
             heel_cap_mm=footbed.params.heel_cup_depth_mm,
             posting_deg=dict(rearfoot=footbed.params.posting_rearfoot_deg, forefoot=footbed.params.posting_forefoot_deg),
             sole_seen=footbed.report.get("sole"), scan=footbed.report.get("scan"), prep=footbed.report.get("prep"),

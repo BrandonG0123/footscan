@@ -1387,3 +1387,37 @@ def test_rays_that_graze_the_foots_side_are_not_read_as_a_low_sole_beside_the_se
     inside_gap = gap & (X > 6) & (np.abs(Y) < 1.5)
     assert np.all(without[inside_gap] <= with_ring[inside_gap] + insole.SMOOTH_MAY_RAISE_MM)
     assert np.all(without[ring & ~gap] <= 12.0 + insole.SMOOTH_MAY_RAISE_MM + 1e-9)   # the ring: no higher than beside it
+
+
+def test_one_missed_ray_among_seen_sole_leaves_no_pit_in_the_ceiling():
+    """A single missed ray is read as the seen sole beside it (_read_from), not as height 0: the lower envelope
+    spread that 0 over a 6.5 mm square, a pit about 5 mm deep in a flat 10 mm sole (code review, 30 Nov)."""
+    y = np.arange(-20, 20.01, insole.GRID_MM)
+    X, Y = np.meshgrid(y, y)
+    in_sil = (np.abs(X) < 15) & (np.abs(Y) < 15)
+    S = np.where(in_sil, 1.0, np.nan)
+    S[40, 40] = 0                                         # one missed ray in the middle
+    raw = np.where(in_sil & (S == 1), 10.0, 0.0)
+    middle = in_sil & (np.abs(X) < 10) & (np.abs(Y) < 10)
+    pitted = insole._ceiling(raw, in_sil)
+    read = insole._ceiling(raw, in_sil, seen_sil=insole._read_from(S, in_sil))
+    assert pitted[middle].min() < 7.0                    # what it did
+    assert read[middle].min() > 10.0                     # flat
+
+
+def test_the_heel_cup_wall_under_the_foot_never_stands_more_than_half_a_mm_above_the_sole():
+    """The smoothed and designed wall's limit under the foot (_wall_limit): smoothing alone reached up a steep heel
+    side and stood the wall over the lower sole beside it. Now never more than SMOOTH_MAY_RAISE_MM above the sole,
+    as the "scan" wall, and nothing over a real gap the scan didn't see."""
+    y = np.arange(-20, 20.01, insole.GRID_MM)
+    X, Y = np.meshgrid(y, y)
+    in_sil = (np.abs(X) < 15) & (np.abs(Y) < 15)
+    raw = np.where(in_sil, np.clip(np.abs(Y) - 9.0, 0, None) * 3.0 + 4.0, 0.0)   # 4 mm, then sides rising 3 mm per mm
+    S = np.where(in_sil, 1.0, np.nan)
+    gap = in_sil & (X > 5) & (np.abs(Y) < 3)
+    S[gap] = 0
+    raw[gap] = 0.0
+    lim = insole._wall_limit(raw, S, insole._read_from(S, in_sil))
+    seen = in_sil & ~gap
+    assert np.all(lim[seen] <= raw[seen] + insole.SMOOTH_MAY_RAISE_MM + 1e-9)
+    assert np.all(lim[gap & (X > 8) & (X < 12)] < 0.5)

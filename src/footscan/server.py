@@ -2098,6 +2098,8 @@ STALE_MESSAGES = {
     "prep": "The way this kind of scan is prepared has changed since this insole was made.",
     "outline": "This insole was cut to the foot's own outline, from before insoles took a shoe insole's shape by "
                "default; made again, it gets the generic insole outline (or choose the foot's own).",
+    "surface": "This insole's top follows the scan's every bump, from before insoles had a smooth designed footbed "
+               "(its arch measured from the scan); made again, it gets the designed top.",
     None: "This insole can't be downloaded: the last attempt failed, or it no longer matches.",
 }
 
@@ -2105,7 +2107,8 @@ STALE_MESSAGES = {
 def insole_stale_reason(folder: Path, meta: dict) -> str | None:
     """Why this capture's insole is stale: "model" (the foot's model was replaced or rebuilt since), "shoe" (the
     shoe it was cut to, a saved shoe or a shoe's scan, changed or is gone), "prep" (the way a sole scan is
-    prepared changed), or None (it isn't, or there's no successful insole)."""
+    prepared changed), "outline" (cut to the foot's outline by the old default), "surface" (its top isn't the shape
+    the studio makes now, STUDIO_SURFACE), or None (it isn't, or there's no successful insole)."""
     ins = meta.get("insole") or {}
     if not ins or "error" in ins:
         return None
@@ -2118,6 +2121,8 @@ def insole_stale_reason(folder: Path, meta: dict) -> str | None:
             return "prep"
         if _old_default_outline(ins):
             return "outline"
+        if ins.get("surface", "scan") != STUDIO_SURFACE:
+            return "surface"
     except (ValueError, OSError):  # what it was made from can't be read (or is mid-rebuild): not current
         return "model"
     return None
@@ -2369,14 +2374,16 @@ def make_clog(folder: Path, meta: dict, choices: dict | None = None, trials: boo
     stamp = source_stamp(insole_source(folder, meta))
     try:
         params = footwear_choices.params_from(choices)
-        footbed = insole_mod.InsoleParams(surface=STUDIO_SURFACE)   # the footbed is the insole Make insole makes
+        # the footbed stays the scan top (InsoleParams' own default), not STUDIO_SURFACE: the designed top is drawn to
+        # the insole's outline (its cup's edge, its arch's side), and the shoe has its own; nor does the clog's sheet
+        # describe it yet (code review, 30 Nov)
         if meta.get("method") == "imported_mesh" and (folder / "mesh.ply").is_file():
             kind = meta.get("scan_kind") or "foot"
             shoe = fw.from_scan(load_geometry(folder / "mesh.ply"), foot, params, kind=kind,
-                                up=(meta.get("mesh") or {}).get("up", "y"), insole_params=footbed)
+                                up=(meta.get("mesh") or {}).get("up", "y"))
             source = f"{KIND_LABELS[kind]}, imported model ({(meta.get('notes') or 'scanning app')[:80]})"
         elif (folder / "recon" / "mesh.ply").is_file():
-            shoe = fw.from_scan(load_geometry(folder / "recon" / "mesh.ply"), foot, params, insole_params=footbed)
+            shoe = fw.from_scan(load_geometry(folder / "recon" / "mesh.ply"), foot, params)
             source = "footscan photo reconstruction"
         else:
             return dict(error="this capture has no 3D model yet: build it (3D model) or import one first")

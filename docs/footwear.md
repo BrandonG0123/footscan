@@ -44,7 +44,7 @@ per shoe:
 | | Comes from | Notes |
 |---|---|---|
 | Length and width | A ruler (`--length`, `--width`: heel to longest toe and across the ball, standing), else the sole scan's own outline | The ruler wins. Until the scans' size is settled (they have read a few percent short: see benchmark.md), give the ruler numbers. |
-| The footbed | The sole scan, through the insole generator | The same fill a first-fit insole has (the scanned sole less the relief, capped), as the shoe's floor. No separate insole. Without a scan the floor is flat. |
+| The footbed | The sole scan, through the insole generator | The fill of a first-fit insole's scan top (the scanned sole less the relief, capped), as the shoe's floor. No separate insole. Without a scan the floor is flat. Since 30 Nov the studio's insoles have the designed top (docs/insole.md); the shoe keeps the scan top, because the designed one is drawn to the insole's own outline, not the shoe's. |
 | The upper | A standard shape in that size | Like a bought shoe's. No scan of the top of the foot is asked for, so the roof heights are a table (`ROOF`), not this foot. The sheet says so. |
 | Room at the sides | The sole scan's own edges | A sole scan also shows the foot's sides for the first 30 mm up. Where the foot is wider there than the standard shape (a flat foot's inner side stands out over its own footprint), the inside is let out to it, behind the toe box only, by 20 mm at most. Never made narrower. Without a scan: the standard shape. |
 | The look | The style and the preferences | Never changes the inside. |

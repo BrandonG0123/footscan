@@ -481,12 +481,19 @@ def _seen_sole(S, in_sil):
     seen, so the foot's own edge doesn't read as half unseen."""
     from scipy import ndimage
 
+    return 1.0 - ndimage.gaussian_filter(_unseen_gaps(S, in_sil).astype(float), SMOOTH_SIGMA_MM / GRID_MM)
+
+
+def _unseen_gaps(S, in_sil):
+    """The patches of sole under the foot (``in_sil``) the scan didn't see, less the specks under SEEN_SPECK_MM2."""
+    from scipy import ndimage
+
     unseen = in_sil & (S != 1)
     lab, n = ndimage.label(unseen)
     if n:
         area = ndimage.sum(unseen, lab, index=np.arange(1, n + 1)) * GRID_MM * GRID_MM
         unseen = np.isin(lab, 1 + np.flatnonzero(area >= SEEN_SPECK_MM2))
-    return 1.0 - ndimage.gaussian_filter(unseen.astype(float), SMOOTH_SIGMA_MM / GRID_MM)
+    return unseen
 
 
 def _edge_misses(S, in_sil):
@@ -502,6 +509,31 @@ def _edge_misses(S, in_sil):
     near_edge = ndimage.distance_transform_edt(in_sil) * GRID_MM <= EDGE_MISS_MM
     near_seen = ndimage.distance_transform_edt(~(in_sil & (S == 1))) * GRID_MM <= EDGE_MISS_MM
     return in_sil & near_edge & near_seen & (S != 1)
+
+
+def _read_from(S, in_sil):
+    """Where the smoothed and designed tops read the sole: under the foot less the ring of rays that grazed its side
+    (_edge_misses) and less single missed rays among seen sole (specks under SEEN_SPECK_MM2); each of those reads the
+    seen sole beside it. Real gaps stay in, at height 0: unseen sole is never guessed upward."""
+    specks = in_sil & (S != 1) & ~_unseen_gaps(S, in_sil)
+    return in_sil & ~_edge_misses(S, in_sil) & ~specks
+
+
+def _wall_limit(raw, S, seen_sil):
+    """The highest the smoothed and designed heel cup wall may stand under the foot: the sole smoothed over
+    CEILING_SIGMA_MM, + SMOOTH_MAY_RAISE_MM (the raw sole made the rim ragged; the top's lower-envelope ceiling
+    flattened it: 3.9 mm inner, 0.8 outer, right sole-up scan LIDAR_nwb_relaxed_R_20261027-151404-2349), never more
+    than SMOOTH_MAY_RAISE_MM above the sole itself, as the "scan" wall (smoothing alone reached up a steep heel side and
+    stood the wall over the lower sole beside it: code review, 30 Nov), and only where the scan saw the sole
+    (_seen_sole: without it the wall stood 3-7 mm over unseen sole along the heel's outer side, same scan). The sole
+    is read from ``seen_sil`` (_read_from), carried outward past the foot's edge."""
+    from scipy import ndimage
+
+    _, (iy, ix) = ndimage.distance_transform_edt(~seen_sil, return_indices=True)
+    sole = raw[iy, ix]
+    flank = ndimage.gaussian_filter(sole, CEILING_SIGMA_MM / GRID_MM) + SMOOTH_MAY_RAISE_MM
+    flank = _soft_min(flank, sole + SMOOTH_MAY_RAISE_MM, SOFT_MIN_MM)
+    return flank * _seen_sole(S, seen_sil)
 
 
 def _across(in_out, Y, foot):
@@ -681,15 +713,19 @@ def build(foot_mesh, foot: str, params: InsoleParams | None = None) -> Insole:
     # jumps, and the rounded edge (5b), steep right at the edge, came out as a row of jagged facets along the side
     d_in = np.where(in_out, shapely.distance(outline.exterior, shapely.points(X, Y)), 0.0)
     design = None
-    # the smoothed and designed tops read the foot as the scan saw it, without the ring of rays that grazed its side
-    seen_sil = in_sil & ~_edge_misses(S, in_sil)
+    # the smoothed and designed tops read the foot as the scan saw it (_read_from). Left in at height 0, one missed ray
+    # took the lower envelope down over a 6.5 mm square, a pit 5 mm deep in a flat 10 mm sole (code review, 30 Nov)
+    specks = in_sil & (S != 1) & ~_unseen_gaps(S, in_sil)
+    seen_sil = _read_from(S, in_sil)
     if p.surface == "smoothed":
         # not over the ring here: carried over it, the smoothed top rose along the foot's whole edge (a 13.3 mm lump
         # on the outer midfoot, 329 cells steeper than 2 mm per mm, right sole-up scan
         # LIDAR_nwb_relaxed_R_20261027-151404-2349), where the designed top is held flat by its own shape
-        fill = _smoothed_surface(raw, in_sil, in_out, d_in, cap)
+        fill = _smoothed_surface(raw, in_sil, in_out, d_in, cap, in_sil & ~specks)
     elif p.surface == "designed":
         fill, design = _designed_surface(raw, fill, in_sil, in_out, d_in, X, Y, x0, length, foot, p, seen_sil)
+    if p.surface != "scan":   # the caps' warning is about what is printed: only where this top reaches a cap too
+        clipped = clipped & (fill >= cap - 0.05)
 
     # 4. heel cup wall, outside the heel at the cup's height only, and nowhere under the foot higher than
     # the fill itself: never closer than the relief to any sole the scan saw (higher up, the heel's flank
@@ -714,17 +750,10 @@ def build(foot_mesh, foot: str, params: InsoleParams | None = None) -> Insole:
     else:
         # the heel only (DESIGN_CUP_TO, later on the inner side: _cup_weight): reaching on to 45% of the foot as the "scan" wall does, its fading end stood
         # as a short steep step along the outer midfoot edge (6.6 mm per mm, 85 mm from the heel, same scan). Under
-        # the foot no higher than the sole smoothed over CEILING_SIGMA_MM (+ SMOOTH_MAY_RAISE_MM), with the foot's
-        # edge carried outward: the raw sole made the rim ragged, the top's lower-envelope ceiling flattened it
-        # (3.9 mm inner, 0.8 outer)
+        # the foot, no higher than _wall_limit
         w_cup = _cup_weight(X, _across(in_out, Y, foot), x0, length)
         wall = np.where(outside, p.heel_cup_depth_mm * ramp * w_cup, 0.0)
-        _, (iy, ix) = ndimage.distance_transform_edt(~seen_sil, return_indices=True)
-        flank = ndimage.gaussian_filter(raw[iy, ix], CEILING_SIGMA_MM / GRID_MM) + SMOOTH_MAY_RAISE_MM
-        # and only where the scan saw the sole: unseen sole is never guessed upward (smoothed, so the rim doesn't
-        # go ragged where seen and unseen meet). Without it the wall stood 3-7 mm over unseen sole along the heel's
-        # outer side (same scan)
-        wall = np.where(in_sil, _soft_min(wall, flank * _seen_sole(S, seen_sil), SOFT_MIN_MM), wall)
+        wall = np.where(in_sil, _soft_min(wall, _wall_limit(raw, S, seen_sil), SOFT_MIN_MM), wall)
 
     # 5. base, tapering toward the toes, and thinning toward the edge beyond the heel (a bevel):
     # a shoe's footbed curves up into its sides, and a square-edged insole would dig into the curve
@@ -1085,7 +1114,7 @@ def mirrored(insole: Insole) -> Insole:
     if insole.surface is not None:
         surface = dict(insole.surface)
         surface["ys"] = -np.asarray(insole.surface["ys"])[::-1]
-        for k in ("fill", "under_foot", "rise"):
+        for k in ("fill", "under_foot", "rise", "scanned", "seen_sole", "sole"):
             if k in surface:
                 surface[k] = np.asarray(surface[k])[::-1, :]
         for k in ("foot_outline", "outline", "standing"):
@@ -1534,7 +1563,9 @@ def surface_text(p: InsoleParams, r: dict) -> str:
         return (f"the top is a smooth standard footbed shape (a heel cup and an arch ridge along the inner side), not "
                 f"the scanned surface: only the arch's height ({d.get('arch_height_mm', '?')} mm) and where it peaks "
                 f"({d.get('arch_peak_share', 0):.0%} of the foot's length from the heel) were measured from the scan, "
-                f"and it never stands above the scanned underside of the foot less {p.relief_mm} mm")
+                f"and it is held under the scanned underside of the foot less {p.relief_mm} mm, smoothed: only where the "
+                f"sole has a narrow pit or a sharp step can it stand up to {SMOOTH_MAY_RAISE_MM + CEILING_OVER_MM:g} mm "
+                f"above that, closer to the foot than {p.relief_mm} mm there")
     if p.surface == "smoothed":
         return (f"the top follows the scanned underside of the foot, set {p.relief_mm} mm below it, smoothed over a "
                 f"few mm and carried out to the insole's edge")
@@ -1544,8 +1575,8 @@ def surface_text(p: InsoleParams, r: dict) -> str:
 def arch_fill_text(p: InsoleParams, r: dict) -> str:
     if p.surface == "designed":
         d = r.get("design") or {}
-        return (f"designed ridge {d.get('arch_height_mm', '?')} mm (fitted to the scanned sole &minus; {p.relief_mm} mm), "
-                f"capped at {p.max_arch_fill_mm} mm")
+        return (f"designed ridge {d.get('arch_height_mm', '?')} mm (fitted to the scanned sole &minus; {p.relief_mm} mm, "
+                f"no taller than the scan leaves room for), capped at {p.max_arch_fill_mm} mm")
     return f"scanned sole &minus; {p.relief_mm} mm, capped at {p.max_arch_fill_mm} mm"
 
 
