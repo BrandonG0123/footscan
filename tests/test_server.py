@@ -1070,6 +1070,30 @@ def test_studio_makes_a_first_fit_insole_from_an_imported_foot(servers):
     assert listed["insole"]["max_fill_mm"] == r["max_fill_mm"]
 
 
+def test_studio_builds_its_insoles_with_a_top_cover_and_a_thin_build_on_request(servers):
+    """The studio's insole is a printed shell under a 2.5 mm soft cover (insole.BUILDS "standard", 4.5-5 mm at the
+    forefoot in all); {"build": "thin"} asks for the 3-3.5 mm one, and an unknown build is refused."""
+    import numpy as np
+
+    import synth
+    from footscan.recon import imported
+
+    op, _, _ = servers
+    cid = body(call(f"{op}/api/captures", "POST", {"condition": "swb", "foot": "right", "session": "LIDAR",
+                                                    "method": "imported_mesh", "scan_kind": "impression"}))["id"]
+    m = synth.foam_print("right")
+    m.apply_transform(np.block([[imported.UP["y"].T, np.zeros((3, 1))], [np.zeros((1, 3)), np.ones((1, 1))]]))
+    m.apply_scale(0.001)
+    assert call(f"{op}/api/captures/{cid}/mesh?ext=obj&up=y", "PUT", m.export(file_type="obj").encode(),
+                {"Content-Type": "application/octet-stream"})[0] == 200
+    r = body(call(f"{op}/api/captures/{cid}/insole", "POST", {}))
+    assert (r["build"], r["stack"]["cover_mm"], r["stack"]["total_ball_mm"]) == ("standard", 2.5, 4.85)
+    assert b"2.5 mm soft cover" in call(f"{op}/api/captures/{cid}/insole/summary.html")[1]
+    thin = body(call(f"{op}/api/captures/{cid}/insole", "POST", {"build": "thin"}))
+    assert (thin["build"], thin["stack"]["total_ball_mm"], thin["stack"]["total_toes_mm"]) == ("thin", 3.35, 3.0)
+    assert call(f"{op}/api/captures/{cid}/insole", "POST", {"build": "extra"})[0] == 400
+
+
 def test_studio_makes_an_insole_from_a_foam_print_without_a_scale_reading(servers):
     """The app sends a foam print as condition swb, scan_kind impression, no load: Make insole reads it as a print."""
     import numpy as np
@@ -1089,7 +1113,8 @@ def test_studio_makes_an_insole_from_a_foam_print_without_a_scale_reading(server
     st, raw, _ = call(f"{op}/api/captures/{cid}/insole", "POST", {})
     assert st == 200, raw
     r = json.loads(raw)
-    assert r["max_fill_mm"] == pytest.approx(11.0, abs=0.1) and r["outline_shape"] == "generic"
+    # the studio's designed top: its arch fitted to the print's level 11 mm fill, never above it
+    assert r["surface"] == "designed" and 9.0 < r["max_fill_mm"] <= 11.0 + 0.5 and r["outline_shape"] == "generic"
     assert [w for w in r["warnings"] if "wider than the generic insole outline" not in w] == []
     assert b"foam print" in call(f"{op}/api/captures/{cid}/insole/summary.html")[1]
     for name in ("insole-preview.bin", "insole-preview-sole.bin"):  # the studio's 3-D preview
@@ -2072,7 +2097,8 @@ def test_an_insole_whose_source_cant_be_read_is_not_downloadable_and_the_review_
         (d / "insole").mkdir(parents=True)
         (d / "insole" / "insole.json").write_text("{}", encoding="utf-8")
         server.write_json(d / "capture.json", {"capture_id": cid, "insole": {"made": "x", "source": "m",
-                                                                             "outline_shape": "generic"}})
+                                                                             "outline_shape": "generic",
+                                                                             "surface": server.STUDIO_SURFACE}})
 
     def source(folder, meta):
         if folder.name == "A":
@@ -2379,6 +2405,26 @@ def test_an_insole_cut_to_the_foots_outline_by_default_is_stale_now_that_the_def
     assert not _old_default_outline({"outline": "saved", "shoe": {"saved": "x"}})
     assert not _old_default_outline({"outline": "default", "outline_shape": "generic"})
     assert "generic insole outline" in STALE_MESSAGES["outline"]
+
+
+def test_an_insole_made_before_the_designed_top_is_stale(tmp_path):
+    """Made before the studio made the designed top (no surface recorded, or another one), an insole is out of date:
+    made again it gets the smooth footbed instead of the scan's every bump. One with the studio's own top is not."""
+    from footscan.server import STALE_MESSAGES, STUDIO_SURFACE, insole_stale_reason
+    import footscan.server as server
+
+    meta = {"insole": {"made": "x", "outline": "foot", "shoe_length_mm": None, "source": "s"}}
+    orig = server.source_stamp, server.insole_source
+    server.source_stamp, server.insole_source = (lambda path: "s"), (lambda folder, meta: None)
+    try:
+        assert insole_stale_reason(tmp_path, meta) == "surface"                    # before surfaces were recorded
+        meta["insole"]["surface"] = "scan"
+        assert insole_stale_reason(tmp_path, meta) == "surface"
+        meta["insole"]["surface"] = STUDIO_SURFACE
+        assert insole_stale_reason(tmp_path, meta) is None
+    finally:
+        server.source_stamp, server.insole_source = orig
+    assert "designed" in STALE_MESSAGES["surface"]
 
 
 # ---- uploads that end early, a full disk, the log, and two requests at once (Codex review, 2026-11-17) -----

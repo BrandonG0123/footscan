@@ -198,6 +198,51 @@ scan's card). How (`src/footscan/recon/shoe.py`):
 
 Not yet tried on a real shoe's insole.
 
+## A Bambu Studio project with TPU settings
+
+```bash
+.venv/bin/python -m footscan.bambu reports/my-insole/right-insole.3mf -o right-insole-tpu.3mf \
+  --profiles /Applications/BambuStudio.app/Contents/Resources/profiles/BBL --bed-type "High Temp Plate"
+```
+
+turns the plain 3MF into a Bambu Studio project (`src/footscan/bambu.py`):
+opening it selects the printer (default X1 Carbon 0.4 mm nozzle), Bambu's own
+TPU 95A HF filament profile, the plate type, and a process with 3 walls,
+20% gyroid infill and slow speeds (40 mm/s infill, 25 mm/s outer wall and
+top surface). The shape is copied unchanged at scale 1; it is only turned
+and moved to lie on the bed clear of the printer's no-print corner. The
+settings are starting points, not yet checked on a printed insole. Use the
+profile folder of the Bambu Studio that will open the file, and
+`--app-version` no newer than that app.
+
+Give it both insoles (`left.3mf right.3mf -o pair.3mf`) for one project with
+the left on plate 1 and the right on plate 2 (at most two). The project is
+always the `-o` file: it must be a new `.3mf` or an earlier project this made,
+never one of the insole files, a plain insole 3MF or any other Bambu Studio
+project, so a forgotten name can't overwrite an insole or someone's other
+work. A project that has been saved again from Bambu Studio (it then carries
+a modification date) counts as someone's work and is refused too: give a new
+name. The insole files must be the plain 3MF or STL `footscan insole` wrote; a
+Bambu project, a 3MF whose placement mirrors or scales, or the same file given
+twice, is refused. For a different spool pick its profile with `--filament`
+(e.g. `"Bambu TPU 95A @BBL X1C"`, Bambu's standard, not-HF TPU; presets in
+Bambu's sub-folders, such as the P1P's, are found through Bambu's own
+`BBL.json` index) and slow the whole print with `--max-flow 2.5` (mm³/s,
+more than 0 and no more than the filament profile's own limit, which it only
+ever lowers), which caps every speed at what the spool can melt. Two insoles
+for the same foot are refused (the 3MF's notes, or the `.json` beside an STL,
+say which foot); an STL of synthetic test geometry keeps that label in the
+project, from the same `.json`.
+
+The project's notes always carry the not-a-medical-device line (no posting;
+walking-only break-in; no sport until a clinician has signed the summary
+sheet), from an STL too, which has no notes of its own. The no-print area
+comes from the printer profile as Bambu draws it (its own shape, not a box
+round it). The plain 3MF from `footscan insole` is placed by the same search,
+with the X1/P1's corner, so opened as it is on one of those printers it also
+keeps clear of that corner.
+
+
 ## From the iPhone app
 
 The insole is the shape of the bottom of the foot, so the app's first
@@ -512,6 +557,116 @@ never guessed upward**, and the report says how much of the sole, and of the
 arch, the scan actually saw. If it saw almost none of the arch, it warns:
 scan again with a low lap aimed under the inner arch.
 
+### How it's built: a printed shell under a soft top cover
+
+Every commercial custom insole (16 makers compared, 30 Nov 2026) is a
+firmer shell under a soft top cover, usually 2-3 mm of EVA foam or a
+foam-backed fabric, and comes to 4.5-5 mm at the forefoot in all (thin
+versions 3-3.5 mm). So the insole is now built the same way
+(`InsoleParams.build`, `footscan insole --build`, the studio's
+`STUDIO_BUILD`):
+
+| Build | Cover | Shell (heel, ball, toes) | With the cover (heel, ball, toes) |
+|---|---|---|---|
+| standard (the studio's and the command's default) | 2.5 mm | 2.5, 2.35, 2.0 mm | 5.0, 4.85, 4.5 mm |
+| thin (tight shoes) | 1.0 mm | 2.5, 2.35, 2.0 mm | 3.5, 3.35, 3.0 mm |
+| bare (the shell alone, as before) | none | 3.0, 2.7, 2.0 mm | |
+
+The ball is at 72% of the foot's length, where nothing is filled. These
+are **judgments** drawn to the commercial ranges, not measured on a worn
+insole. The ASICS Gel-Resolution X's own insole is 5.3 mm thick
+(RunRepeat's lab), so the standard build is no thicker than the insole it
+replaces (`review-spec.json` `stock_insole_mm`; the review packet's
+`top_cover` check flags a bare shell, a total outside its build's range,
+or one thicker than the stock insole).
+
+The cover is **not printed**: cut it from a sheet with the paper template
+(the same outline; the template says so) and glue it over the whole top,
+heel cup and arch included. The print notes say what to buy and how. The
+shell's top is the finished top less the cover: worn without it, the foot
+sits lower on bare TPU, so the notes say not to. The summary sheet gives
+the cover and the thickness with it, and tells the wearer to take the
+shoe's own insole out first (this insole replaces it, never goes on top).
+
+
+
+Read straight off the scan, the top carries every bump in the phone's
+model: on the scan below, slopes up to 11.6 mm per mm and 367 grid cells
+steeper than 2 mm per mm past the heel, ledges a foot would stand on, not
+the foot's shape. A flat slab stood beyond the scanned foot out to the
+outline (the "rim" round the bottom). Brandon compared it with a
+commercial custom insole and called it a major problem. So the top now
+has three shapes (`InsoleParams.surface`, `footscan insole --surface`):
+
+- **designed** (what the studio and `footscan insole` make; `InsoleParams`
+  itself still defaults to scan): a smooth standard footbed. A heel cup bowl,
+  flat in the middle and rising to the cup's depth at the outline's edge
+  over 18 mm, full back to 18% of the foot's length and gone by 24% on the
+  outer half (22% to 34% along the inner edge, where it hands over to the
+  arch); an arch ridge along the inner side, from 12% of the length to the
+  ball, peaking where the scan's arch is highest (33-55%); the forefoot and
+  toes flat. Only the arch's height and where it peaks are **measured**
+  (least squares against the scanned fill, never taller than the scan
+  leaves room for over half its top, capped at `max_arch_fill_mm`); the
+  rest is a **judgment**, drawn to look like a footbed, not measured from
+  any device. The sheet says so.
+- **scan**: the scanned sole set 1 mm below, lightly smoothed (below).
+- **smoothed**: the scan smoothed over a few mm and carried out to the
+  outline's edge.
+
+The smoothed and designed tops are held under a **ceiling** made from the
+scan: the scanned sole's lowest point within 3 mm, smoothed, plus 0.5 mm,
+and no more than 1 mm above the sole smoothed as the scan top is; in the
+heel it may also rise to the scan top itself (so the cup can climb the
+heel's curved-up sides where the outline runs inside the heel); past the
+foot's edge it rises at 45 degrees (steeper round the heel). A ring of
+missed rays along the foot's own outline (they graze its steep side) is
+read as the seen sole beside it, not as height 0. So the top can be lower
+than the foot: it is held under the scanned sole less the relief, smoothed,
+and only where the sole has a narrow pit or a sharp step can the smoothing
+stand it up to 1.5 mm above that line (so closer to the foot than the
+relief there). The heel cup wall under the foot is never more than 0.5 mm
+above the sole, as with the scan top.
+
+**The designed heel cup hugs the heel's side** (Brandon's choice,
+2026-11-30, over widening the heel past the 75.6 mm heel-seat limit): round
+the heel, where the generic outline runs inside the heel, the cup could only
+stand as high as the scanned heel's side, 7-9 mm on scan 2349, under the
+10-14 mm a lab calls a standard cup. So there the designed top may stand
+up to 2.5 mm (`HEEL_HUG_MM`) above the scanned heel at the outline's edge,
+fading to none 6 mm in (`HEEL_HUG_BAND_MM`), only over sole the scan saw,
+and never under the heel's middle. It sits under the 2.5 mm soft cover,
+and the sheet says to check the heel's sides for pressure marks. For the
+designed top the separate heel cup wall (step 4 below) is no longer added:
+the bowl itself reaches the cup's depth at the outline, so the rim comes
+from the outline and the cup's depth, not from the scanned heel's noisy
+sides (two scans of one foot gave walls up to 10 mm apart). Single missed rays among seen sole
+(under 4 mm²) are read as the sole beside them; real gaps stay at 0.
+
+Whether the designed top fits and feels better than the scan top is not
+known until one is worn: the choice rests on the measured smoothness and
+on its never standing into the foot, and the scan top stays available
+(`--surface scan`). The printed clog's footbed keeps the scan top
+(docs/footwear.md).
+
+On the right-foot sole-up scan `LIDAR_nwb_relaxed_R_20261027-151404-2349`,
+generic outline at 280 mm (2026-11-30, the Mac): roughness past the heel
+zone (RMS of the top's Laplacian) 1.448 per mm for scan, 0.181 for
+smoothed (before the ring change; with it the smoothed top rose along the
+whole edge, so smoothed does not read over the ring) and 0.051 for
+designed; steepest slope 11.6, 1.9 and 0.94 mm per mm (367, 0 and 0 cells
+steeper than 2). Designed: arch support 9.10 mm as printed at 39% of the
+foot's length on the inner side (fitted 11.09, room 9.52); heel cup rim
+12.0 mm at the back, 9.6 inner, 7.9 outer (the scan top on the same
+outline: 12.0, 10.5, 0.7); the top at most 0.5 mm above the seen sole less
+the relief. The review packet's checks all pass on it except length, which
+fails only because the spec is for a 275 mm shoe. Nothing designed has
+been printed or worn yet; the 50 mm arch trial piece (below) is the first
+thing to print.
+
+The rest of this section describes the scan top and what all three share
+(caps, outline, heel cup wall, base, edges).
+
 Then: light smoothing that may only lower the surface; safety caps (20 mm
 arch fill, 12 mm heel); the outline (the foot's silhouette + 2 mm; round
 the heel, the heel as it is at the cup's 12 mm height + 3 mm, kept small
@@ -571,8 +726,8 @@ outline leaves room outside the heel, and a shoe's or the generic outline
 can be as narrow as the heel. On that same scan at 280 mm: 10.5 mm on the
 inner side, 12.0 at the back, and 0.7 mm on the outer side, where the
 generic outline's heel (73.5 mm across at 280) is no wider than the heel
-standing; the review packet flags a side under half the depth asked for
-(`heel_cup_rim`). A saved shoe's own outline, with room round the heel,
+standing; the review packet flags a side under 10 mm, the bottom of the
+lab standard band (or under the depth asked for, if less) (`heel_cup_rim`). A saved shoe's own outline, with room round the heel,
 is the fix; a wider generic heel was tried (80 mm) and judged too wide
 for the shoe.
 
@@ -590,8 +745,22 @@ the arch and taller than the arch support, the sheet's *Highest fill* says
 "at the heel, behind the arch support".
 
 On the bed: the outline is turned in 0.5 degree steps to find the angle
-where it fits the 256 mm bed with the most room to spare, and the 3MF is
-placed at that angle. Full detail in `src/footscan/insole.py`.
+where it fits the 256 mm bed with the most room to spare, clear of the edges
+by 3 mm and of the X1/P1's 18 x 28 mm no-print corner (`bed_exclude` in
+the parameters; an empty list for a printer with no such corner, such as an
+A1), and the 3MF is placed at that angle. The report's bed line (the studio,
+the review packet's `bed` check) is that same search, so it names the angle
+the file lies at and its `margin_mm`, the room left at the tightest point;
+an outline that can't fit says how far it is short there (`short_by_mm`). Both
+are at one point: centred between two edges, an insole 20 mm too long is short
+by about 10 mm at each end. When two angles leave the same room (an outline
+too long for the bed is held by the bed's edges, and the other diagonal
+reaches them just as far), the one further from the no-print corner wins,
+so a file that can't fit at least doesn't lie in the wipe corner. The review
+packet's `bed` check takes the bed and its no-print area together from
+`review-spec.json` (`bed_mm`, `bed_exclude`), the printer actually used; the
+clog takes them from its own `bed_mm` and `bed_exclude`. Full detail in
+`src/footscan/insole.py`.
 
 ## The paper template
 
