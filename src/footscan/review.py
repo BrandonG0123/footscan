@@ -34,13 +34,19 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[2]
 SPEC_PATH = ROOT / "review-spec.json"
 MM_PER_PX = 0.5
-HEEL_RIM_SHARE = 0.5  # a heel cup whose rim stands under this share of the depth asked for, on a side, is flagged
+HEEL_RIM_MIN_MM = 10.0  # a heel cup whose rim stands under this on a side (or under the depth asked for, if less) is
+                        # flagged: the project goal (30 Nov 2026), from lab catalogues' standard cups of 10-14 mm
 
 DEFAULT_SPEC = dict(shoe="ASICS Gel Resolution X", size="US men's 9.5", target_length_mm=275.0,
                     target_length_source="size-chart insole length, not a ruler measurement",
                     length_tolerance_mm=1.0, pair_tolerance_mm=1.0, shoe_length_tolerance_mm=5.0,
                     tolerances_source="a judgment, not measured", slicer="Bambu Studio",
-                    slicer_scale_percent=100, bed_mm=256.0)
+                    slicer_scale_percent=100, bed_mm=256.0,
+                    # the same printer's no-print area ((x, y) points, mm): the X1/P1's wipe corner; [] for none (an A1)
+                    bed_exclude=[[0.0, 0.0], [18.0, 0.0], [18.0, 28.0], [0.0, 28.0]],
+                    # the shoe's own insole's thickness (RunRepeat's lab, ASICS Gel-Resolution X): the insole that
+                    # replaces it is no thicker, cover included
+                    stock_insole_mm=5.3)
 
 # Questions only a look at the pictures can answer. The packet asks them; the reader answers in
 # claude-review.md. Each says what a wrong answer would look like, so it can be checked, not felt.
@@ -194,28 +200,53 @@ def checks(ins_dir: Path, meta: dict, report: dict, mesh, spec: dict, other: dic
 
     # The heel cup as printed (insole.heel_cup_rim): its wall only stands where the outline leaves room outside the
     # heel, so a shoe's or the generic outline as narrow as the heel leaves a cup that is the heel's own rounded
-    # underside alone on that side. Under half the depth asked for on either side (HEEL_RIM_SHARE, a judgment) is
+    # underside alone on that side. Under HEEL_RIM_MIN_MM (or the depth asked for, if less) on either side is
     # flagged for a look: the sheet still says the depth asked for. Insoles made before the rim was recorded skip it
     rim = report.get("heel_cup_rim_mm") or {}
     if rim.get("inner") is not None and rim.get("outer") is not None:
         depth = float(report["params"]["heel_cup_depth_mm"])
         low = min(rim["inner"], rim["outer"])
-        add("heel_cup_rim", low >= HEEL_RIM_SHARE * depth,
+        least = min(HEEL_RIM_MIN_MM, depth)
+        add("heel_cup_rim", low >= least - 0.05,
             f"the heel cup's rim stands {rim['inner']} mm on the inner side, {rim.get('back')} mm at the back, "
             f"{rim['outer']} mm on the outer side above the base (asked for {depth:g} mm; flagged under "
-            f"{HEEL_RIM_SHARE * depth:g} mm on a side)")
+            f"{least:g} mm on a side)")
 
-    # The bed from the spec (the printer actually used), not the generator's default
+    # The top cover (insole.BUILDS): every commercial custom insole has a soft cover over a firmer shell, so a bare
+    # shell is flagged, and a covered one's forefoot must come to its build's range (insole.FOREFOOT_TOTAL_MM).
+    # Insoles made before builds were recorded skip it
+    st = report.get("stack")
+    if st:
+        from .insole import FOREFOOT_TOTAL_MM
+
+        rng = FOREFOOT_TOTAL_MM.get(st.get("build"))
+        lo, hi = rng if rng else (None, None)
+        ok = bool(st.get("cover_mm")) and rng is not None and all(
+            lo - 0.01 <= st[k] <= hi + 0.01 for k in ("total_ball_mm", "total_toes_mm"))
+        # and no thicker than the shoe's own insole it replaces (spec stock_insole_mm), at the forefoot or the heel
+        stock = spec.get("stock_insole_mm")
+        thick = [k for k in ("total_ball_mm", "heel_total_mm") if stock is not None and st.get(k, 0) > stock + 0.01]
+        add("top_cover", ok and not thick,
+            f"a {st.get('cover_mm')} mm top cover (build {st.get('build')}): {st.get('total_ball_mm')} mm at the ball, "
+            f"{st.get('total_toes_mm')} mm at the toes, {st.get('heel_total_mm')} mm under the heel with it"
+            + (f" (drawn to {lo:g}-{hi:g} mm)" if rng else ": no cover, a bare shell")
+            + (f"; the shoe's own insole is {stock:g} mm" if stock is not None else "")
+            + (" (thicker than it)" if thick else ""))
+
+    # The bed and its no-print area both from the spec (the printer actually used), not the generator's
+    # defaults: one printer's bed with another's corner would answer for neither
     from .insole import bed_fit_shape
 
-    bed = bed_fit_shape(np.asarray(mesh.vertices)[:, :2], float(spec["bed_mm"]))
+    bed = bed_fit_shape(np.asarray(mesh.vertices)[:, :2], float(spec["bed_mm"]),
+                        exclude=[tuple(map(float, pt)) for pt in spec.get("bed_exclude") or ()])
     add("bed", bed["fits"], f"{bed['how']} on a {spec['bed_mm']:g} mm bed")
 
     # The 3MF is what Bambu Studio opens: millimetres, a placement that only turns and moves it (no
     # scale or mirror), and the same length as the STL and insole.json. A file that passes this
     # prints at the right size at 100%.
     m = read_3mf(ins_dir / "insole.3mf")
-    R = np.asarray(m["transform"][:9]).reshape(3, 3)
+    # no transform on the build item: 3MF places it as it is (the identity), which only turns and moves it
+    R = np.asarray(m["transform"][:9]).reshape(3, 3) if m["transform"] else np.eye(3)
     turn_only = bool(np.allclose(R @ R.T, np.eye(3), atol=1e-4) and abs(np.linalg.det(R) - 1) < 1e-4)
     tm_len = float(np.ptp(m["vertices"][:, 0])) if len(m["vertices"]) else 0.0
     stl_len = float(np.ptp(np.asarray(mesh.vertices)[:, 0]))

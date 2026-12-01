@@ -156,14 +156,17 @@ def test_choices_the_generator_wont_make_a_shoe_to_leave_the_shoe_already_made_s
 
 def test_the_shoes_footbed_is_the_insole_the_studio_makes_from_the_same_capture(servers):
     """A SYNTHETIC sole-up phone scan: Make shoe picks and prepares the model the way Make insole does (the
-    scan's kind, its up axis), so the footbed in the shoe is that insole's, and both go stale together."""
+    scan's kind, its up axis), so the footbed in the shoe is made from the same scan, and both go stale together."""
     op, _, _ = servers
     cid = _new_sole_capture(op, "right")
     assert call(f"{op}/api/captures/{cid}/mesh?ext=obj&up=y", "PUT", _sole_up_obj("right"), OBJ)[0] == 200
     insole = body(call(f"{op}/api/captures/{cid}/insole", "POST", {}))
     clog = body(call(f"{op}/api/captures/{cid}/clog", "POST", {}))
     assert "error" not in insole and "error" not in clog, (insole, clog)
-    assert clog["footbed"]["max_fill_mm"] == insole["max_fill_mm"] > 5.0
+    # the same scan, prepared the same way; the shoe's footbed keeps the scan top (the designed top is drawn to the
+    # insole's own outline), while Make insole makes the designed one
+    assert clog["footbed"]["max_fill_mm"] > 5.0 and insole["max_fill_mm"] > 5.0
+    assert (clog["footbed"]["surface"], insole["surface"]) == ("scan", "designed")
     assert (clog["source"], clog["prep"]) == (insole["source"], insole["prep"])
     assert b"sole-up" in call(f"{op}/api/captures/{cid}/clog/summary.html")[1].lower().replace(b" ", b"-")
 

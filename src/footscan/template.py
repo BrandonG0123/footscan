@@ -321,9 +321,12 @@ def make(insole, scan_label: str, paper: str = "letter", synthetic: bool = False
                 f"{3 * CONTOUR_STEP_MM:g} ... mm above the base (arch, heel cup).", 7)
         pg.text(MARGIN_MM, top - 22, "Dotted: 5 and 10 mm in from the toe. Lay the stock insole on it, put it in the "
                 "shoe, or stand on it in your sock.", 7)
+        if insole.params.cover_mm:   # the top cover is cut from this outline too (insole.BUILDS, print notes)
+            pg.text(MARGIN_MM, top - 25.5, f"Top cover: cut a {insole.params.cover_mm:g} mm sheet of EVA foam, poron or "
+                    "foam-backed fabric along the solid line too, and glue it over the printed insole's whole top.", 7)
         if synthetic:
             pg.add("0.69 0.15 0.12 rg")
-            pg.text(MARGIN_MM, top - 27, "SYNTHETIC TEST GEOMETRY: a computer-made shape, not a person's foot.", 8, bold=True)
+            pg.text(MARGIN_MM, top - 28.5, "SYNTHETIC TEST GEOMETRY: a computer-made shape, not a person's foot.", 8, bold=True)
             pg.add("0 0 0 rg")
         # the scale check: a 50 mm square on one page only (the first page with a corner the insole leaves clear;
         # one is enough, and the header names its page) and a 100 mm ruler along the foot of every page

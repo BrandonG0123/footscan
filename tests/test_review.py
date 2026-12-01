@@ -6,6 +6,7 @@ make_insole, so the packets read exactly what the studio writes.
 
 import json
 import plistlib
+import re
 import shutil
 import sys
 import zipfile
@@ -359,6 +360,32 @@ def test_the_bed_is_checked_against_the_printer_in_the_spec(data):
     assert not _check(p, "bed")["ok"] and "150 mm bed" in _check(p, "bed")["found"]
 
 
+def test_the_beds_no_print_area_comes_from_the_spec_with_its_bed(data):
+    """The spec names one printer: its bed and its no-print area are checked together, not the spec's bed with
+    the corner the insole happened to be built for. A no-print area over most of the bed leaves no room."""
+    _only(data, "R275")
+    [p] = review.run_once(data, dict(SPEC, bed_mm=256.0, bed_exclude=[[0, 0], [256, 0], [256, 200], [0, 200]]))
+    assert not _check(p, "bed")["ok"]
+    shutil.rmtree(data / "reviews")   # one packet per build: clear it to check the same build again
+    [p] = review.run_once(data, dict(SPEC, bed_mm=256.0, bed_exclude=[]))
+    assert _check(p, "bed")["ok"]
+
+
+def test_a_3mf_with_no_placement_on_its_build_item_is_checked_as_placed_where_it_is(data):
+    """3MF allows a build item without a transform (the identity). The size check must read it, not fail."""
+    _only(data, "R275")
+    f = data / "captures" / "R275" / "insole" / "insole.3mf"
+    with zipfile.ZipFile(f) as z:
+        parts = {n: z.read(n) for n in z.namelist()}
+    parts["3D/3dmodel.model"] = re.sub(rb' transform="[^"]*"', b"", parts["3D/3dmodel.model"])
+    with zipfile.ZipFile(f, "w") as z:
+        for n, b in parts.items():
+            z.writestr(n, b)
+    [p] = review.run_once(data, SPEC)
+    c = _check(p, "3mf_size")
+    assert c["ok"] and "turns and moves only" in c["found"]
+
+
 def test_a_3mf_placed_with_a_stretch_is_flagged(data):
     """A 10% stretch across the insole (the transform's second row) would print 10% too wide at 100%."""
     _only(data, "R275")
@@ -632,3 +659,25 @@ def test_the_heel_cup_rim_is_flagged_when_the_outline_leaves_no_room_for_the_wal
     rim = json.loads((p / "review.json").read_text())["insole"]["heel_cup_rim_mm"]
     assert rim["back"] >= 11.5 and min(rim["inner"], rim["outer"]) < 6.0
     assert "Heel cup rim as printed:" in (p / "packet.md").read_text()
+
+
+def test_the_top_cover_is_checked_and_a_bare_shell_is_flagged(data):
+    """Every commercial custom insole has a soft top cover; the studio's build has one (2.5 mm, 4.5-5 mm at the
+    forefoot in all), and the packet says so. A bare shell is flagged for a look."""
+    _only(data, "R275")
+    [p] = review.run_once(data, SPEC)
+    c = _check(p, "top_cover")
+    assert c["ok"] and "2.5 mm top cover" in c["found"] and "4.5-5 mm" in c["found"] and "own insole is 5.3 mm" in c["found"]
+    thin_shoe = dict(SPEC, stock_insole_mm=4.0)   # a shoe whose own insole is thinner than the standard build
+    shutil.rmtree(p)
+    [p] = review.run_once(data, thin_shoe)
+    assert not _check(p, "top_cover")["ok"] and "thicker than it" in _check(p, "top_cover")["found"]
+    d = data / "captures" / "R275"
+    meta = json.loads((d / "capture.json").read_text())
+    meta["insole"] = server.make_insole(d, meta, length_mm=275.0, build="bare")
+    assert meta["insole"]["build"] == "bare"
+    server.write_json(d / "capture.json", meta)
+    shutil.rmtree(p)
+    [p] = review.run_once(data, SPEC)
+    c = _check(p, "top_cover")
+    assert not c["ok"] and "bare shell" in c["found"]

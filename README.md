@@ -125,9 +125,11 @@ hidden from search engines unless started with `--allow-indexing`.
 
 **First-fit insole (Phase 4, part 1):** *Make insole* in the studio turns a
 foot scan into a 3MF for the slicer plus a clinician summary sheet (see
-[docs/insole.md](docs/insole.md)). It follows the scanned sole only: no
-posting or stiffness zones, which wait for the Phase 0 repeatability gate
-and the Phase 5 material tests.
+[docs/insole.md](docs/insole.md)). Its top is a smooth designed footbed
+(heel cup, arch support, flat forefoot) whose arch height and position are
+measured from the scanned sole, never standing above it; no posting or
+stiffness zones, which wait for the Phase 0 repeatability gate and the
+Phase 5 material tests.
 
 **The studio's library and Status page.** Each imported 3D model's card shows
 a picture of the model from above (drawn by the studio the first time, kept
