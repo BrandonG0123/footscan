@@ -1481,6 +1481,21 @@ def test_a_whole_sole_scan_is_kept_with_its_measures(servers):
     assert c["problems"] == [] and c["measures"]["length_mm"] == pytest.approx(250.0, abs=3.0)
 
 
+def test_a_sole_scan_without_the_tips_of_its_toes_is_kept_with_a_note_saying_so(servers):
+    """Every real sole scan so far stops short of the toe tips (completeness.notes): kept, not refused, with
+    the note saved beside its measures."""
+    import synth
+
+    op, _, data = servers
+    cid = _new_sole_capture(op, "right")
+    obj = synth.sole_up_capture(synth.unseen_toe_tips(synth.shaped_foot("right"))).export(file_type="obj").encode()
+    st, raw, _ = call(f"{op}/api/captures/{cid}/mesh?ext=obj&up=y", "PUT", obj, {"Content-Type": "application/octet-stream"})
+    assert st == 200, raw
+    c = json.loads((data / "captures" / cid / "capture.json").read_text())["completeness"]
+    assert c["problems"] == [] and c["measures"]["toe_tips"] < 0.5
+    assert len(c["notes"]) == 1 and c["notes"][0].startswith("the tips of the toes weren't scanned")
+
+
 def test_a_refusal_gives_one_set_of_steps_per_kind_of_problem():
     """Shorter than both feet's scans is two lines but one thing to change: the phone shows its steps once."""
     from footscan.server import IncompleteScan

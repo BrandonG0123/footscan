@@ -82,8 +82,35 @@ model, measured on this scan with the 25 Nov preparation:
 | Turned up to 5 degrees before preparing (16 turns) | 243.1 every time (243.2-243.9 before the floor fix) | how it was held isn't it |
 
 So the studio reads the whole model: the model itself is about 244 mm long.
-The 12-16 mm is between the model and the foot. What's left, none of it
-measured yet:
+The 12-16 mm is between the model and the foot.
+
+**30 Nov 2026: the tips of the toes aren't in the model.** Seen side-on, the
+front of 2349 is a thin edge, not a toe: 5 mm from its front the model is
+5.2 mm thick, 30 mm back 20.7 mm. The underside of the
+toes is fine, many small triangles (about 6 mm), and it runs straight to that
+edge at the same 12 degrees as the rest of the raised toes, without turning
+up into a tip. The top of the toes is a few long triangles (a median of
+27 mm, against 6 mm under the sole) running from that edge back up over the
+top of the foot. That is Object Capture closing a part the photos never
+showed: looking down at a sole that faces the ceiling, the phone sees the
+underside of the toes, but not their tips (which face along the foot) or their
+tops (which face the bed). So the model ends where the phone stopped seeing the
+underside of the toes, before they round off. The left scan 89df is the same
+(8.8 mm thick 5 mm in, 29.3 mm 30 mm back; one vertex there fans out to the
+whole guessed top). The legs-flat 2190's toe tops are long triangles too, but
+its front isn't as thin (20.4 against 36.7 mm). The back of the heel is
+different: seen from the head end, it is small triangles all round, and
+rounds off as a heel does.
+
+How much length that costs isn't measured. A toe about 20 mm thick (2349 is
+about that thick 30 mm back) that rounds off over half its thickness would add about
+10 mm past where the underside was last seen: most of the 12 mm against the
+seated ruler. That is an estimate from the shape, to be checked by the next
+two measurements below. Make insole now says so when a scan's front is this
+thin (completeness `toe_tips`, docs/insole.md), and the phone's second lap
+ends with the phone level with the toes, going round their tips.
+
+What else is left, none of it measured yet:
 - **No weight on the foot.** Sole up, the foot is unloaded with the ankle
   relaxed; standing, a flexible flat foot's arch drops and the foot
   lengthens. Seated to standing was 4 mm on the ruler.
@@ -94,10 +121,20 @@ measured yet:
 - **The ruler reading.** Heel against a wall, ruler to the longest toe,
   standing: the same way each time.
 
-What would settle it: a ruler length of each foot seated, with the foot
-resting flat and no weight (as close to the scan as a ruler gets), and a
-scan of something with a known rounded end. Until then, an insole sized by
-the ruler (draft PR #28, `--foot-length`) sidesteps it.
+What would settle it, in this order:
+1. **The ruler in the scan's own pose.** Lying face down, knee bent, sole up,
+   ankle relaxed, exactly as for the scan: the helper stands one book upright
+   against the back of the heel and one against the tip of the longest toe,
+   both square to the sole, and measures between them. That is the length a
+   sole-up scan can match; it carries no weight, as the scan doesn't.
+2. **A scan with the toe lap** (step 5 below), the same day, and Make insole on
+   it. If the tips were seen, `toe_tips` reads 0.5 or more and the length moves
+   toward (1). Three in a row within 2 mm of (1) is the goal's "fits the foot".
+3. **Standing.** The difference between (1) and the standing ruler length is
+   what weight does to this foot; no sole-up scan can see it (seated to
+   standing was 4 mm on 5 Nov). The insole is for a standing foot, so its size
+   comes from the standing ruler (draft PR #28, `--foot-length`), and the
+   scan gives the shape.
 
 ## How to scan a sole (phone)
 
@@ -130,7 +167,11 @@ left rescan.
    sole, until the ring fills. Then a **second lap**, closer, over the
    arch, the toes and the back of the heel, and low along the outer side of
    the foot (the little-toe side), where the left scan 89df came out 8-21 mm
-   narrower than the right foot (above). Then Finish.
+   narrower than the right foot (above). Last, hold the phone level with the
+   toes, a hand's length from them, and go slowly round their tips from one
+   side to the other: looking down, the phone never sees the ends of the
+   toes, and every real sole scan so far has stopped short of them (above).
+   Then Finish.
 6. Make insole in the studio and read the warnings before anything else. Any
    capitalised warning means scan again, not print.
 

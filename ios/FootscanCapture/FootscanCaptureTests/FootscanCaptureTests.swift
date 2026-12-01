@@ -1524,4 +1524,13 @@ struct SoleScanTips {
             #expect(laps?.2.contains("low along the outer (little-toe) side") == true)
         }
     }
+
+    @Test func theSoleUpSecondLapEndsRoundTheTipsOfTheToes() {
+        // looking down at the sole, no real sole scan so far had the tips of its toes, and each read short
+        // (docs/scanning-guide.md)
+        for subject in [Subject.rightSole, .leftSole] {
+            let laps = subject.checklist.first { $0.1 == "A helper scans, two laps" }
+            #expect(laps?.2.contains("the phone level with the toes, slowly round their tips") == true)
+        }
+    }
 }

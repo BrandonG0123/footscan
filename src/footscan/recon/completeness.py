@@ -41,6 +41,24 @@ END_TURN_DEG = 8.0        # ...across lines up to this far off square to the foo
 TOE_END_SQUARE = 0.6
 HEEL_END_SQUARE = 0.65
 HEEL_SHARE = 0.3          # the back of the foot that holds the heel
+# The tips of the toes. A sole scan's phone looks down at the sole, so it sees the underside of the toes but not
+# their tips, which round up from the toe pads to the nails and face away along the foot, nor the top of the toes,
+# which faces the bed. Object Capture closes the model there with a guessed surface (a few long triangles) running
+# from the last of the sole it saw back up over the top of the foot. The front of the model is then a thin edge
+# where the guess meets the sole, and it is where the phone stopped seeing the sole, short of the real tips. A toe
+# that was seen rounds off instead: it is nearly as thick a few millimetres from its front as further back.
+# ``toe_tips``: the scan's thickness (top to bottom) END_PROBE_MM in from its front, as a share of its thickness
+# TOE_BODY_MM in. Real scans (prepared as Make insole prepares them, 30 Nov 2026): the right foot's sole-up
+# LIDAR_nwb_relaxed_R_20261027-151404-2349 0.25 (5.2 mm thick against 20.7), the left's sole-up
+# ..._L_20261027-151404-89df 0.30 (8.8 against 29.3); in both, the top of the front 40 mm is triangles 16-27 mm long
+# against 6 mm under the sole, and the sole runs straight to the edge without turning up into a tip. The left's
+# legs-flat ..._L_20261027-151815-2190 (both feet in it, refused for that) reads 0.56 (20.4 against 36.7): its toe
+# tops are long triangles too (a median of 18 mm), but its front isn't thin, so this doesn't catch it. SYNTHETIC
+# whole toes (tests/synth.py, square fronts): 1.0; raised 20 and 35 degrees and laid flat, 0.92 and 0.68. Below
+# TOE_TIPS_THIN the tips weren't scanned: a judgment between those (a toe that rounds off over half its
+# thickness, about 10 mm, is still about 0.8 thick 5 mm in).
+TOE_BODY_MM = 30.0
+TOE_TIPS_THIN = 0.5
 # Shorter than another scan of the same person by more than this (mm) is a missing end. The one real
 # case so far: 19.4 mm (89df against the right foot's 2349, insole outlines).
 SHORTER_THAN_OTHER_MM = 12.0
@@ -89,12 +107,36 @@ def _end_share(poly, end: int, width: float) -> float:
     return best / width
 
 
+def _toe_tips(placed) -> float | None:
+    """How thick the front of a prepared foot (toes toward +y, floor z = 0) is ``END_PROBE_MM`` in from its front,
+    as a share of how thick it is ``TOE_BODY_MM`` in (see ``TOE_TIPS_THIN``). Thickness: the height of the mesh's
+    cross-section square to the foot's length there (its top less its bottom), cut through the triangles, so a
+    guessed top of long triangles is read where it is, not where its corners happen to be; toes laid flat or still
+    raised read the same. None when either cut finds no surface (too short to be toes)."""
+    from .. import insole
+
+    V = np.asarray(placed.vertices)
+    front = V[V[:, 2] < insole.SILHOUETTE_HEIGHT_MM, 1].max()
+
+    def thick(back: float) -> float | None:
+        cut = placed.section(plane_origin=[0.0, front - back, 0.0], plane_normal=[0.0, 1.0, 0.0])
+        if cut is None or len(cut.vertices) == 0:
+            return None
+        z = np.asarray(cut.vertices)[:, 2]
+        return float(z.max() - z.min())
+
+    tip, body = thick(END_PROBE_MM), thick(TOE_BODY_MM)
+    return None if tip is None or not body else tip / body
+
+
 def measure(placed, kind: str | None = None) -> dict:
     """A prepared foot (toes toward +y) -> the outline's length and width, and how square each end is.
 
     ``toe_end`` and ``heel_end``: see ``_end_share``. ``ball_at``: where the foot is widest, as a share
     of the length from the heel. ``toe_tip_above_floor_mm``: the lowest point of the front
-    ``END_PROBE_MM`` (recorded, not judged: relaxed toes hang up off the floor in a sole scan)."""
+    ``END_PROBE_MM`` (recorded, not judged: relaxed toes hang up off the floor in a sole scan). ``toe_tips``: how
+    thick the front is near its end against further back (``_toe_tips``; below ``TOE_TIPS_THIN`` the tips of the
+    toes weren't scanned)."""
     from .. import insole
     from . import foot_prep
 
@@ -113,6 +155,7 @@ def measure(placed, kind: str | None = None) -> dict:
         toe_end=round(_end_share(poly, +1, W), 2), heel_end=round(_end_share(poly, -1, W_heel), 2),
         ball_at=round(float((ys[int(np.argmax(widths))] - y0) / L), 2),
         toe_tip_above_floor_mm=round(float(front[:, 2].min()), 1) if len(front) else None,
+        toe_tips=None if (t := _toe_tips(placed)) is None else round(t, 2),
         measured_as=foot_prep.prep_version(kind),  # see server.other_scans: measures taken another way are taken again
     )
 
@@ -146,6 +189,22 @@ def problems(m: dict) -> list[str]:
                    "times as wide as long. Both feet may have been caught together, or part of the bed or leg. Scan "
                    "again with only this foot in view, the other foot well out of the way.")
     return out
+
+
+def notes(m: dict) -> list[str]:
+    """What a scan is short of without being refused for it, in plain words (each ends with what to do), from
+    ``measure``'s result: the tips of the toes not scanned (``TOE_TIPS_THIN``).
+
+    Not a refusal: both real sole-up scans so far have it, the phone's laps don't yet show the tips, and the lap that
+    should (docs/scanning-guide.md) hasn't been tried. Once a real scan with that lap reads its tips whole, this can
+    refuse. Measures saved before ``toe_tips`` existed have no reading: nothing is said."""
+    t = m.get("toe_tips")
+    if t is None or t >= TOE_TIPS_THIN:
+        return []
+    return [f"the tips of the toes weren't scanned: {END_PROBE_MM:.0f} mm from its front the scan is {t:.0%} as thick "
+            f"as {TOE_BODY_MM:.0f} mm back, a thin edge where toes would round off. The phone saw the underside of "
+            "the toes but not their tips, so this scan reads the foot shorter than it is. Measure the foot with a ruler before trusting its length; next time, add the low lap round "
+            "the toes."]
 
 
 def against_others(m: dict, others: list[dict]) -> list[str]:
@@ -216,7 +275,7 @@ RETAKE_STEPS = (
     ("THE TOES ARE MISSING", "toes_missing", "The toes were cut off", [
         "Let the toes relax and lie straight: wiggle them, then let go. Don't pull them back.",
         "Before you tap Start, make sure the box reaches past the tips of the toes.",
-        "On the second lap, go slowly round the toes, close in.",
+        "At the end of the second lap, hold the phone level with the toes and go slowly round their tips.",
     ]),
     ("THE HEEL IS CUT OFF", "heel_cut_off", "The back of the heel was cut off", [
         "Before you tap Start, make sure the box reaches past the back of the heel.",
