@@ -83,9 +83,17 @@ private enum Shapes {
 
     /// A right foot (x heel to toes, y toward its inner side, z up), 25 mm thick, with a 28 mm leg over the heel
     /// standing 140 mm. `keep` cuts the plan (a missing end, closed over as Object Capture closes it).
-    static func foot(plan: [V2] = Shapes.footPlan(), keep: (V2) -> Bool = { _ in true }, legs: [V2] = [V2(45, 45)]) -> ScanCheck.Mesh {
+    /// `unseenTipsAt`: the top cut away down a slope that meets the front (the toes' tips at x = 250) 3 mm above the
+    /// floor and reaches the full 25 mm 60 mm back, as Object Capture closes over toe tips it never saw
+    /// (synth.unseen_toe_tips).
+    static func foot(plan: [V2] = Shapes.footPlan(), keep: (V2) -> Bool = { _ in true }, legs: [V2] = [V2(45, 45)],
+                     unseenTipsAt front: Double? = nil) -> ScanCheck.Mesh {
         solid(x: -5...260, y: -60...170, inside: { inside(plan, $0) && keep($0) },
-              top: { p in legs.contains { length(p - $0) < 28 } ? 140 : 25 })
+              top: { p in
+                  if legs.contains(where: { length(p - $0) < 28 }) { return 140 }
+                  guard let front else { return 25 }
+                  return min(25, max(3, 3 + (front - p.x) * 22 / 60))
+              })
     }
 
     /// Both feet in the box, side by side and touching at the ball, one piece.
@@ -164,6 +172,36 @@ struct SoleUpCheck {
 
     @Test func toesCutOffAreCaught() throws {
         #expect(try codes(Shapes.soleUp(Shapes.foot(keep: { $0.x < 200 }))) == ["toes_missing"])
+    }
+
+    @Test func toeTipsThePhoneNeverSawAreANoteNotScanAgain() throws {
+        // the real sole-up scans 2349 and 89df: the front a thin edge where the guessed top meets the sole
+        let m = try #require(ScanCheck.SoleUp.measure(Shapes.soleUp(Shapes.foot(unseenTipsAt: 250))))
+        #expect((m.toeTips ?? 1) < ScanCheck.SoleUp.toeTipsThin, "\(m)")
+        let found = ScanCheck.SoleUp.findings(m)
+        #expect(found.map(\.code) == ["toe_tips_unseen"] && found.allSatisfy { !$0.scanAgain })
+        #expect(found.first?.steps.first?.contains("level with the toes") == true)
+        #expect(m.asDictionary["toe_tips"] != nil)
+    }
+
+    @Test func toesCutOffAreScanAgainWithoutTheToeTipsNoteBesideIt() throws {
+        // "it can still be sent" next to "scan again" would contradict it
+        #expect(try codes(Shapes.soleUp(Shapes.foot(keep: { $0.x < 200 }, unseenTipsAt: 200))) == ["toes_missing"])
+    }
+
+    @Test func theToeTipsNoteDoesntSaySendWhenSomethingElseSaysScanAgain() throws {
+        let m = try #require(ScanCheck.SoleUp.measure(Shapes.soleUp(Shapes.foot(keep: { $0.x > 15 }, unseenTipsAt: 250))))
+        let found = ScanCheck.SoleUp.findings(m)
+        #expect(found.map(\.code) == ["heel_cut_off", "toe_tips_unseen"], "\(m)")
+        #expect(found.last?.detail.contains("still be sent") == false)
+        let alone = ScanCheck.SoleUp.findings(try #require(ScanCheck.SoleUp.measure(Shapes.soleUp(Shapes.foot(unseenTipsAt: 250)))))
+        #expect(alone.last?.detail.contains("still be sent") == true)
+    }
+
+    @Test(arguments: [10.0, 25.0, 45.0])
+    func wholeToesAreAsThickNearTheFrontAsFurtherBack(_ pitch: Double) throws {
+        let m = try #require(ScanCheck.SoleUp.measure(Shapes.soleUp(Shapes.foot(), pitch: pitch)))
+        #expect((m.toeTips ?? 0) > 0.9, "\(m)")
     }
 
     @Test func aHeelCutOffIsCaught() throws {

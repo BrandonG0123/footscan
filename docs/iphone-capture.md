@@ -121,7 +121,11 @@ fine on the phone and still be no use.
   square (cut off), when the outline isn't one foot's size and shape, and when
   one side of the ball of the foot sits more than 7 mm above the other. The
   last three use the studio's own limits except the ball, where the studio
-  refuses past 5 mm from its more careful floor.
+  refuses past 5 mm from its more careful floor. It also notes, without
+  holding the scan back, when the tips of the toes weren't scanned: 5 mm from
+  its front the model is under half as thick as 30 mm back (the studio's
+  `toe_tips`, docs/insole.md), so the scan will read the foot short; the note
+  says to end the second lap level with the toes, round their tips.
 - **Your shoe's insole**: if the phone guessed the underside (under half of it
   lies flat, within 3 mm of the bottom), scan again.
 - **Calibration object**: the same underside check, but only as a note: the
