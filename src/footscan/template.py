@@ -111,6 +111,25 @@ def trim_lines(outline, distances=TRIM_LINES_MM) -> list[tuple[float, np.ndarray
     return out
 
 
+def arch_trial_lines(outline, trial: dict | None) -> list[tuple[str, np.ndarray]]:
+    """Where the arch trial piece's two cuts cross the outline (``insole.arch_trial``'s ``from_mm`` and ``to_mm``):
+    two straight lines across the insole, ("back", pts) and ("front", pts). Laid between them on the template, the
+    piece sits where it does in the insole, so a foot resting on the template rests on it as on the insole's arch.
+    None (an empty list) when no trial was made."""
+    import shapely
+
+    if not trial:
+        return []
+    out = []
+    for word, x in (("back", trial["from_mm"]), ("front", trial["to_mm"])):
+        cut = outline.intersection(shapely.LineString([(x, -1000.0), (x, 1000.0)]))
+        if cut.is_empty:
+            continue
+        _, ya, _, yb = cut.bounds
+        out.append((word, np.array([(x, ya), (x, yb)])))
+    return out
+
+
 def rise_above_base(insole) -> tuple[np.ndarray, np.ndarray, np.ndarray] | None:
     """(xs, ys, rise) on the generator's own grid: how far the printed top stands above the base at each point
     inside the outline (NaN outside), as built (the arch fill and the heel cup's wall, with the edge rounded)."""
@@ -243,6 +262,7 @@ def make(insole, scan_label: str, paper: str = "letter", synthetic: bool = False
         levels = list(np.arange(CONTOUR_STEP_MM, top, CONTOUR_STEP_MM))
         segs = {lv: contour_segments(rise[0], rise[1], rise[2], lv) for lv in levels}
     trims = trim_lines(outline)
+    trial_lines = arch_trial_lines(outline, r.get("arch_trial"))
     ring = np.asarray(outline.exterior.coords)
     foot_ring = np.asarray(standing.exterior.coords) if standing is not None else None
     peak = r.get("max_fill_at_mm")
@@ -272,6 +292,9 @@ def make(insole, scan_label: str, paper: str = "letter", synthetic: bool = False
             pg.add("0.05 0.45 0.42 RG")
             for lv in levels:
                 pg.segments(segs[lv], 0.15 if lv % (2 * CONTOUR_STEP_MM) else 0.25)
+        pg.add("0 0 0 RG")
+        for _, pts in trial_lines:  # where the arch trial piece goes (insole.write_arch_trial)
+            pg.polyline(pts, 0.3, dash_mm=(3.0, 1.0, 0.6, 1.0))
         pg.add("0.45 0.45 0.45 RG")
         for _, pts in trims:
             pg.polyline(pts, 0.2, dash_mm=(0.6, 1.2))
@@ -296,6 +319,12 @@ def make(insole, scan_label: str, paper: str = "letter", synthetic: bool = False
                 else:                      # near its bottom: this page is cut here and laid on the one before
                     pg.text(MARGIN_MM + 1, py + 1, f"{letter}: cut along this line, lay it on line {letter} of page "
                             f"{i}, tape", 7)
+        for word, pts in trial_lines:   # labelled on the outer half, clear of the arch's rings and the join labels
+            px = sorted(cx - (pts[:, 1] - ymid))   # the line's two ends across the page
+            # a right insole's outer side is on the page's right: start at the middle; a left one's on its left
+            start = (px[0] + px[1]) / 2 + 2 if insole.foot == "right" else px[0] + 2
+            if wx0 <= pts[0, 0] <= wx1:
+                pg.text(start, bottom + (pts[0, 0] - wx0) + 0.8, f"arch trial {word}", 6)
         for mm, pts in trims:
             far = pts[np.argmax(pts[:, 0])]
             if wx0 <= far[0] <= wx1:

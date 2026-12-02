@@ -116,3 +116,41 @@ def test_a_trial_that_cant_be_cut_costs_the_insole_nothing_and_no_old_trial_is_l
     assert "arch trial: not made (RuntimeError: cut failed)" in capsys.readouterr().err
     assert (out / "right-insole.3mf").is_file() and (out / "right-insole-summary.html").is_file()
     assert not any((out / f"right-insole-arch-trial{end}").exists() for end in (".3mf", ".stl", ".txt"))
+
+
+def test_the_trial_notes_say_where_the_piece_goes_under_the_foot(tmp_path):
+    """The owner printed the insole instead: the notes didn't say where the piece goes (2 Dec 2026). They say which
+    way round (high side to the big-toe side), how far from the back of the heel, and how to set it with the template."""
+    ins = insole.from_scan(synth.curved_foot("right", leg=False), "right", insole.InsoleParams(target_length_mm=275.0))
+    rep = insole.arch_trial(ins)[1]
+    insole.write_arch_trial(ins, tmp_path, "right-insole", synthetic=True)
+    notes = (tmp_path / "right-insole-arch-trial.txt").read_text()
+    assert "Where it goes under your foot" in notes and "big-toe side" in notes
+    assert f"{rep['from_mm']:g} mm forward of the back of the heel" in notes
+    assert "right-insole-template.pdf" in notes and '"arch trial"' in notes
+
+
+def test_the_paper_template_marks_where_the_arch_trial_piece_goes(tmp_path):
+    """Laid between the template's two "arch trial" lines, the piece sits where it is in the insole: the lines are
+    drawn across the outline at the piece's cuts, and only when a trial was made."""
+    pymupdf = pytest.importorskip("pymupdf")
+    import shapely
+
+    from footscan import template
+
+    ins = insole.from_scan(synth.curved_foot("right", leg=False), "right", insole.InsoleParams(target_length_mm=275.0))
+    rep = insole.arch_trial(ins)[1]
+    assert template.arch_trial_lines(ins.surface["outline"], None) == []
+    lines = template.arch_trial_lines(ins.surface["outline"], rep)
+    assert [w for w, _ in lines] == ["back", "front"]
+    for (_, pts), x in zip(lines, (rep["from_mm"], rep["to_mm"])):
+        assert np.all(pts[:, 0] == x) and ins.surface["outline"].buffer(0.01).contains(shapely.LineString(pts))
+        assert np.ptp(pts[:, 1]) > 60   # across the whole insole there
+    insole.write_arch_trial(ins, tmp_path, "right-insole", synthetic=True)
+    files = insole.write_outputs(ins, tmp_path, "right-insole", "synthetic", synthetic=True)
+    text = "".join(p.get_text() for p in pymupdf.open(files["template"]))
+    assert "arch trial back" in text and "arch trial front" in text
+    plain = insole.from_scan(synth.curved_foot("right", leg=False), "right", insole.InsoleParams(target_length_mm=275.0))
+    text = "".join(p.get_text() for p in pymupdf.open(stream=template.template_pdf(plain, "s", synthetic=True),
+                                                     filetype="pdf"))
+    assert "arch trial" not in text
