@@ -1526,8 +1526,18 @@ What to look at:
 - the rounded edge along the arch side: smooth, no stringing or sagging;
 - firmness: press the arch with a thumb. If it feels as hard as the floor or folds flat, change the infill before
   printing the insole, not the shape;
-- seated, bare or in the sock you'll wear, rest the foot on it with the arch over the high side: does the high side
-  meet the arch, or sit in front of or behind it? Note what you find for the fit log, in your own words.
+- seated, where it meets your foot (below): does the high side meet the arch, or sit in front of or behind it?
+  Note what you find for the fit log, in your own words.
+
+Where it goes under your foot (seated only, your weight off it):
+- Which way round: the high side goes under the inside of your foot, the big-toe side. The {foot} piece is for
+  the {foot} foot. Its back end sits {from_mm:g} mm forward of the back of the heel, its front end {to_mm:g} mm.
+- With the paper template ({foot}-insole-template.pdf, printed at Actual size): lay it on the floor and set the
+  piece on it between the two lines marked "arch trial", where its edges match the template's outline (only one
+  way round fits). Sit, and rest your foot on the template, the back of your heel on the heel end of the dashed
+  line (the scanned foot, a few mm inside the solid outline): the piece is now where the insole's arch would be.
+- Without the template: measure {from_mm:g} mm forward from the back of your heel along the inside of your foot
+  and set the piece's back end there, high side inward.
 """
 
 
