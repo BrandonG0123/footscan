@@ -605,7 +605,9 @@ side, 514aa35) with the standard build, 280 mm:
 - Right sole-up scan `LIDAR_nwb_relaxed_R_20261027-151404-2349`, made 3
   times: every file the same, byte for byte, in the cloud container (Linux)
   and on the owner's Mac (Apple chip, Python 3.14; checked on the commit
-  before the heel cup change: the same 8 hashes on both computers).
+  before the heel cup change: the same 8 hashes on both computers). Checked
+  again on 2 Dec 2026 on main with PR #12 and #62 merged (cloud): 3 runs,
+  all 9 files the same, byte for byte.
 - The same scan re-placed on the mat (`insole_repeat.moved`: turned 5 to 180
   degrees, slid up to 64 mm, tipped up to 3 degrees): the insole's vertices
   came out the same to the last bit. Where the foot sat on the mat changes
