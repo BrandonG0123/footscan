@@ -25,7 +25,7 @@ import Foundation
 
 enum ScanCheck {
     /// Bump when a check changes: scans checked by an older version are checked again (until they're sent).
-    static let version = 1
+    static let version = 2  // 2: the tips of the toes (SoleUp.toeTipsThin)
 
     // MARK: what it finds
 
@@ -236,6 +236,16 @@ extension ScanCheck {
         // now: the left scan the studio once read as rolled 8.6 mm (LIDAR_nwb_relaxed_L_20261027-151404-89df) reads
         // level to 1.0 mm on every pose with the studio's fixed floor (draft PR #53), so that reading was the floor's.
         static let ballRollMM = 7.0
+        // The tips of the toes: the studio's own (completeness.TOE_TIPS_THIN, END_PROBE_MM, TOE_BODY_MM). Looking down at
+        // a sole that faces the ceiling, the phone sees the underside of the toes but not their tips or tops, and the
+        // model ends in a thin edge short of the real tips, so the scan reads the foot short. Studio readings (30 Nov
+        // 2026): the real sole-up scans LIDAR_nwb_relaxed_R_20261027-151404-2349 0.25 and ..._L_..-151404-89df 0.30;
+        // read the phone's way (ios/tools/scan-check.swift, 2 Dec) 0.29 and 0.30; SYNTHETIC whole toes 1.0 (both
+        // ways). A note, not scan again, as in the studio: no real scan with the toe lap yet.
+        static let toeTipsThin = 0.5
+        static let toeTipInMM = 5.0
+        static let toeBodyInMM = 30.0
+        static let toeSliceMM = 1.0        // half the width of the slice each thickness is read over
 
         struct Measure: Hashable {
             /// How far the floor had to be tipped to rest the sole flat, and that split into toes-down (pitch, normal
@@ -249,6 +259,9 @@ extension ScanCheck {
             var toeEnd, heelEnd: Double?
             /// How much higher one side of the ball of the foot sits than the other (mm).
             var ballRollMM: Double?
+            /// How thick the scan is `toeTipInMM` from its front, as a share of how thick it is `toeBodyInMM` in.
+            /// Well under 1: the front is a thin edge, the tips of the toes weren't seen.
+            var toeTips: Double?
 
             var asDictionary: [String: Double] {
                 var d = ["tip_deg": tipDeg, "pitch_deg": pitchDeg, "sideways_deg": sidewaysDeg,
@@ -256,6 +269,7 @@ extension ScanCheck {
                 d["toe_end"] = toeEnd
                 d["heel_end"] = heelEnd
                 d["ball_roll_mm"] = ballRollMM
+                d["toe_tips"] = toeTips
                 return d.mapValues { ($0 * 100).rounded() / 100 }
             }
         }
@@ -354,6 +368,23 @@ extension ScanCheck {
                 heelEnd = widths[2] / (widths[0..<max(3, Int(0.3 * Double(n)))].max() ?? width)
             }
 
+            // the tips of the toes: top to bottom across the foot, near its front and further back, from the points
+            // all over the surface (so a guessed top of long triangles counts where it is)
+            let front = outline.reduce(-Double.infinity) { max($0, (($1 - mu) * along).sum()) }
+            var tipSlice = (bottom: Double.infinity, top: -Double.infinity), bodySlice = tipSlice
+            for p in points {
+                let al = front - ((SIMD2(dot3(p, e1), dot3(p, e2)) - mu) * along).sum()  // mm back from the front
+                let nearTip = abs(al - toeTipInMM) < toeSliceMM, nearBody = abs(al - toeBodyInMM) < toeSliceMM
+                guard nearTip || nearBody else { continue }
+                let h = dot3(p, u) - lo
+                if nearTip { tipSlice = (min(tipSlice.bottom, h), max(tipSlice.top, h)) }
+                if nearBody { bodySlice = (min(bodySlice.bottom, h), max(bodySlice.top, h)) }
+            }
+            var toeTips: Double?
+            if tipSlice.top > tipSlice.bottom, bodySlice.top > bodySlice.bottom {
+                toeTips = (tipSlice.top - tipSlice.bottom) / (bodySlice.top - bodySlice.bottom)
+            }
+
             // the ball of the foot: the underside across it, split in thirds; the lowest of each outer third
             let start = Double(s0) * cellMM
             var xs: [Double] = [], zs: [Double] = []
@@ -379,7 +410,8 @@ extension ScanCheck {
             return Measure(tipDeg: acos(min(1, max(-1, u.z))) * deg,
                            pitchDeg: atan2(dot3(vertical, along3), dot3(vertical, u)) * deg,
                            sidewaysDeg: atan2(dot3(vertical, across3), dot3(vertical, u)) * deg, atTiltLimit: atLimit,
-                           lengthMM: length, widthMM: width, toeEnd: toeEnd, heelEnd: heelEnd, ballRollMM: roll)
+                           lengthMM: length, widthMM: width, toeEnd: toeEnd, heelEnd: heelEnd, ballRollMM: roll,
+                           toeTips: toeTips)
         }
 
         /// What's wrong, worst first. A sole that faced the side comes alone: the rest is measured from a floor
@@ -448,6 +480,20 @@ extension ScanCheck {
                             + "big-toe side and the little-toe side should both touch it.",
                             "If one side doesn't, turn the foot gently until it does. Then take the book away and keep still."],
                     scanAgain: true))
+            }
+            if let t = m.toeTips, t < toeTipsThin, !out.contains(where: { $0.code == "toes_missing" }) {
+                // "it can still be sent" only when nothing else holds the scan back
+                let held = out.contains(where: \.scanAgain)
+                out.append(Finding(
+                    code: "toe_tips_unseen", title: "The tips of the toes weren't scanned",
+                    detail: String(format: "%.0f mm from its front the model is only %.0f%% as thick as %.0f mm back: a thin "
+                                   + "edge where toes would round off. The phone saw the underside of the toes but not their "
+                                   + "tips, so this scan will read the foot shorter than it is: measure the foot with a ruler "
+                                   + "before trusting its length.", toeTipInMM, t * 100, toeBodyInMM)
+                        + (held ? "" : " It can still be sent; a scan with the toe lap gives a truer length."),
+                    steps: ["At the end of the second lap, hold the phone level with the toes, a hand's length from them, and "
+                            + "go slowly round their tips from one side to the other."],
+                    scanAgain: false))
             }
             return out
         }

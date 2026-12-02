@@ -146,9 +146,10 @@ struct ScanDetailView: View {
             StepRow(state: studioState(rec), title: "Studio", detail: studioDetail(rec), isLast: true) {
                 studioActions(rec)
             }
-            // what the phone's check found that doesn't mean scanning again
+            // what the phone's check found that doesn't mean scanning again, and what to do differently next time
             ForEach(rec?.phoneCheck?.notes ?? [], id: \.self) { note in
-                Label(note.detail, systemImage: "info.circle.fill")
+                Label(([note.detail] + note.steps.map { "Next time: " + $0 }).joined(separator: "\n"),
+                      systemImage: "info.circle.fill")
                     .font(.footnote).foregroundStyle(Color.fsMuted)
                     .padding(.top, 8)
             }
