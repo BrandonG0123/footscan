@@ -43,6 +43,7 @@ POST/GET /api/submissions/<id>/scans/<key>/recon[/<file>]   the same for a custo
 GET  /api/captures/<id>/viewer.bin                      the 3-D model for the landmark viewer
 GET  /api/captures/<id>/mesh.ply                        an imported model as kept (PLY, mm), to download
 PUT  /api/captures/<id>/notes                           {notes}: change a capture's notes
+PUT  /api/captures/<id>/person                          {person}: whose foot it is (blank: the owner's)
 GET  /api/captures/<id>/thumb.png                       a picture of the 3-D model from above, for the library
 GET  /api/captures/<id>/picks                           landmark spec + saved picks (Phase 3)
 PUT  /api/captures/<id>/picks/<n>                       save pick n {landmarks: {name: [x, y, z]}} -> measurements
@@ -85,7 +86,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import atomic, recon_jobs
+from . import atomic, people, recon_jobs
 from . import mat as mat_mod
 from . import shoes as shoes_mod
 from . import survey as survey_mod
@@ -253,6 +254,7 @@ def validate_setup(body: dict) -> dict:
     if kind != "foot" and is_object:
         raise BadRequest("scan_kind is for foot captures")
     load = parse_load(body.get("load_kg"))
+    person = parse_person(body.get("person"))
     # a foam print records the shape the foam took, not a scale reading
     if cond in ("swb", "fwb") and load is None and kind != "impression":
         raise BadRequest("weight-bearing captures need the scale reading (load_kg)")
@@ -263,7 +265,17 @@ def validate_setup(body: dict) -> dict:
     )
     if not is_object:
         out["scan_kind"] = kind
+    if person:
+        out["person"] = person
     return out
+
+
+def parse_person(value) -> str:
+    """Whose foot (people.py), as typed; "" for the owner."""
+    try:
+        return people.clean(value)
+    except ValueError as e:
+        raise BadRequest(str(e)) from None
 
 
 def parse_load(value) -> float | None:
@@ -1170,11 +1182,14 @@ def make_handler(web_dir: Path = WEB_DIR, data_dir: Path = DATA_DIR, local_check
                         and not opts.get("generic")):
                     # (a length alone asks for the generic outline at that length, whatever the default)
                     # per shoe by default: the default saved shoe's outline. A default that's chosen but broken
-                    # stops here with why, rather than quietly cutting the insole to another outline
-                    try:
-                        saved_id = shoes_mod.default_id(shoes_dir, strict=True)
-                    except shoes_mod.ShoeLibraryError as e:
-                        raise BadRequest(str(e)) from None
+                    # stops here with why, rather than quietly cutting the insole to another outline. The default
+                    # is the owner's shoe: another person's foot (person_of) gets the generic outline sized from
+                    # their foot unless a shoe or length is given
+                    if not people.person_of(read_json(d / "capture.json")):
+                        try:
+                            saved_id = shoes_mod.default_id(shoes_dir, strict=True)
+                        except shoes_mod.ShoeLibraryError as e:
+                            raise BadRequest(str(e)) from None
                 with capture_lock(d.name):
                     meta = read_json(d / "capture.json")
                     foot = meta.get("foot")
@@ -1187,7 +1202,7 @@ def make_handler(web_dir: Path = WEB_DIR, data_dir: Path = DATA_DIR, local_check
                         raise BadRequest(f"build is one of: {', '.join(insole_mod_builds())}")
                     result = make_insole(d, meta, length_mm=length, shoe=shoe, saved=saved,
                                          foot_outline=bool(opts.get("foot_outline")), build=build)
-                    if (result.get("outline") == "generic" and not opts.get("generic")
+                    if (result.get("outline") == "generic" and not opts.get("generic") and not people.person_of(meta)
                             and (length is None or not (shoes_dir / shoes_mod.DEFAULT_FILE).is_file())):
                         # no outline was asked for (at most a length) and there was no default saved shoe: not a
                         # choice of the generic outline, so once a default is saved the menu (and Remake) follow it.
@@ -1786,6 +1801,18 @@ def make_handler(web_dir: Path = WEB_DIR, data_dir: Path = DATA_DIR, local_check
                     meta["notes"] = notes.strip()
                     write_json(d / "capture.json", meta)
                 return self.send_json({"ok": True, "notes": meta["notes"]})
+            if p[1:] == ["person"] and method == "PUT":
+                # whose foot it is, put right afterwards (blank: the owner's). Only which scans it's compared with
+                # changes; a scan kept already isn't checked again, and its insole stays as made
+                person = parse_person(self.json_body().get("person"))
+                with capture_lock(d.name):
+                    meta = read_json(d / "capture.json")
+                    if person:
+                        meta["person"] = person
+                    else:
+                        meta.pop("person", None)
+                    write_json(d / "capture.json", meta)
+                return self.send_json({"ok": True, "person": person})
             if p[1:] == ["mesh.ply"] and method == "GET":
                 # an imported model (the iPhone app's, or a file imported) as the studio keeps it: scaled to mm,
                 # otherwise as it arrived (its own axes: Y up for the iPhone app's), to open in MeshLab or keep
@@ -2466,7 +2493,8 @@ def scan_measures(folder: Path, meta: dict) -> tuple[dict, dict]:
 
 
 def other_scans(captures_dir: Path, meta: dict) -> list[dict]:
-    """The newest kept sole scan of each foot, other than this capture, for completeness.against_others.
+    """The newest kept sole scan of each foot of the same person (person_of), other than this capture, for
+    completeness.against_others.
 
     Scans kept from before this check have no measures yet, and ones prepared another way (their
     ``measured_as`` isn't foot_prep.prep_version(kind)) have stale ones: they're measured now and the measures
@@ -2476,7 +2504,8 @@ def other_scans(captures_dir: Path, meta: dict) -> list[dict]:
 
     newest: dict[str, dict] = {}
     for m in list_captures(captures_dir):  # newest first
-        if m.get("capture_id") == meta.get("capture_id") or not _checked(m) or m["foot"] in newest:
+        if (m.get("capture_id") == meta.get("capture_id") or not _checked(m) or m["foot"] in newest
+                or people.person_of(m) != people.person_of(meta)):  # another person's feet say nothing here
             continue
         folder = captures_dir / m["capture_id"]
         if m.get("status") != "complete" or not (folder / "mesh.ply").is_file():
@@ -2598,6 +2627,8 @@ def compare_captures(captures_dir: Path, a: str, b: str) -> dict:
     feet = {m.get("foot") for m in metas}
     if len(feet) != 1 or not feet <= set(FEET):
         raise BadRequest("both captures must be of the same foot")
+    if people.person_of(metas[0]) != people.person_of(metas[1]):
+        raise BadRequest("these are two people's feet: compare one person's scans")
     try:
         placed = [prepared_scan(captures_dir / cid, m) for cid, m in zip((a, b), metas)]
         if any(x is None for x in placed):

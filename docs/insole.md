@@ -479,6 +479,30 @@ scan kept before this check still lists the same problems as warnings. To see
 what the check makes of the scans already in the studio, without changing
 them: `.venv/bin/python scripts/check_completeness.py`.
 
+### Whose foot: another person's scans
+
+Every scan belongs to someone: its *person* (capture.json `person`), blank
+for the studio's owner. The checks that compare one scan with another stay
+within one person's scans (`src/footscan/people.py`): the arrival check
+above ("shorter than your other foot's scan"), *Compare scans*, and the
+review's left/right pairing. Before this, a second person's smaller foot
+was refused on arrival as "25 mm shorter than your right foot's scan"
+(SYNTHETIC foot at 90% beside one at 100%, 30 Nov 2026).
+
+- Import 3D has a *Whose foot?* box (blank: yours). The iPhone app doesn't
+  send a name yet, so its scans are the owner's; to scan someone else's foot
+  with it, import their model on Import 3D for now.
+- `PUT /api/captures/<id>/person {person}` puts the name right afterwards.
+- The owner's default saved shoe isn't put on another person's foot: with no
+  shoe or length given, theirs gets the generic outline sized from their
+  foot.
+- The review (`review.spec_for`) holds another person's insole to their own
+  entry under `people` in review-spec.json, if there is one
+  (`{"Sam": {"shoe", "size", "target_length_mm", ...}}`), else to the
+  shoe's insole length given at Make insole; sized from the foot, it is
+  flagged until a length is given. The owner's shoe, and its stock insole's
+  thickness, apply to the owner's foot only.
+
 ### Claude's look on arrival (off unless asked for)
 
 The checks above only catch what someone thought to measure. Object Capture
@@ -545,6 +569,63 @@ Two scans of the same foot in the same pose that agree closely mean the
 foot held still; it's how to choose between the knee-bent and legs-flat
 poses, and the same repeat-scan measure foot-scanner makers publish
 ([benchmark.md](benchmark.md)).
+
+## Is the insole repeatable?
+
+```bash
+.venv/bin/footscan repeat data/captures/<id>                    # the same scan, made 3 times
+.venv/bin/footscan repeat data/captures/<id> data/captures/<id2>  # two scans of one foot
+```
+
+`footscan compare` asks whether two *scans* agree; `footscan repeat`
+(`src/footscan/insole_repeat.py`) asks the same of the *insoles* made from them,
+made as the studio makes them (its top and build), at one length for both
+(`--length`, default 280 mm, so the outline is the same shape; `--from-foot`
+sizes each from its own foot instead).
+
+- **One scan**: the insole is made three times, each in a fresh Python
+  process with a different hash seed, and every file it writes (3MF, STL,
+  JSON, summary sheet, paper template, print notes, 3-D preview) is
+  compared byte for byte. The 3MF's model is hashed on its own too
+  (*shape*), so two computers can be compared even if their zip compression
+  differs. The first run of this check found one difference: a 3MF is a
+  zip, and zip stamps each entry with the time it was written, so the same
+  insole made seconds apart was two different files. Entries now carry a
+  fixed date (`insole.ZIP_DATE_TIME`; the Bambu project too).
+- **Two scans**: both insoles are lined up flat by their outlines (turn and
+  slide only) and compared on the arch support as printed (height above the
+  base, and where along the foot it peaks), the heel cup's rim (back, inner,
+  outer) and the printed top at every point 3 mm or more in from the edge
+  (typical, 95%, largest). The goal's target is 1 mm on the arch support and
+  each heel cup rim. Exit code 0 within it, 2 outside it.
+
+Measured 30 Nov 2026 on PR #12's designed top (heel cup hugging the heel's
+side, 514aa35) with the standard build, 280 mm:
+
+- Right sole-up scan `LIDAR_nwb_relaxed_R_20261027-151404-2349`, made 3
+  times: every file the same, byte for byte, in the cloud container (Linux)
+  and on the owner's Mac (Apple chip, Python 3.14; checked on the commit
+  before the heel cup change: the same 8 hashes on both computers). Checked
+  again on 2 Dec 2026 on main with PR #12 and #62 merged (cloud): 3 runs,
+  all 9 files the same, byte for byte.
+- The same scan re-placed on the mat (`insole_repeat.moved`: turned 5 to 180
+  degrees, slid up to 64 mm, tipped up to 3 degrees): the insole's vertices
+  came out the same to the last bit. Where the foot sat on the mat changes
+  nothing.
+- The same scan with SYNTHETIC noise added to every vertex (3 seeds each):
+  0.25 and 0.5 mm, all within 1 mm (arch support at most 0.59 mm apart, heel
+  cup rims at most 0.9 mm); 1 mm, two seeds out: the outer rim 5.2 and
+  5.7 mm apart, the arch support 1.68 mm in the third. (Before the cup hugged
+  the heel, 0.5 mm already put the outer rim 1.3 mm out.)
+- The only real pair of scans of one foot, left `..._L_20261027-151404-89df`
+  (sole up) and `..._L_20261027-151815-2190` (sole hanging, both feet in it,
+  torn near the floor): arch support 0.27 mm apart, heel cup rims 0.0 back,
+  3.8 inner (8.2 against 12.0), 0.1 outer; the top within 0.01 mm at a
+  typical point, 2.3 mm over 95%, up to 8.7 mm inside the back 20%. Sized
+  from the foot instead, the inner rim was 10.0 mm apart. Two scans of
+  different kinds, both flawed (89df is refused on arrival): not yet a
+  measure of repeat scans, which need three sole-up scans of one foot in a
+  row.
 
 ## How the shape is made
 
