@@ -240,7 +240,8 @@ extension ScanCheck {
         // a sole that faces the ceiling, the phone sees the underside of the toes but not their tips or tops, and the
         // model ends in a thin edge short of the real tips, so the scan reads the foot short. Studio readings (30 Nov
         // 2026): the real sole-up scans LIDAR_nwb_relaxed_R_20261027-151404-2349 0.25 and ..._L_..-151404-89df 0.30;
-        // SYNTHETIC whole toes 1.0. A note, not scan again, as in the studio: no real scan with the toe lap yet.
+        // read the phone's way (ios/tools/scan-check.swift, 2 Dec) 0.29 and 0.30; SYNTHETIC whole toes 1.0 (both
+        // ways). A note, not scan again, as in the studio: no real scan with the toe lap yet.
         static let toeTipsThin = 0.5
         static let toeTipInMM = 5.0
         static let toeBodyInMM = 30.0
@@ -481,13 +482,15 @@ extension ScanCheck {
                     scanAgain: true))
             }
             if let t = m.toeTips, t < toeTipsThin, !out.contains(where: { $0.code == "toes_missing" }) {
+                // "it can still be sent" only when nothing else holds the scan back
+                let held = out.contains(where: \.scanAgain)
                 out.append(Finding(
                     code: "toe_tips_unseen", title: "The tips of the toes weren't scanned",
                     detail: String(format: "%.0f mm from its front the model is only %.0f%% as thick as %.0f mm back: a thin "
                                    + "edge where toes would round off. The phone saw the underside of the toes but not their "
                                    + "tips, so this scan will read the foot shorter than it is: measure the foot with a ruler "
-                                   + "before trusting its length. It can still be sent; a scan with the toe lap gives a "
-                                   + "truer length.", toeTipInMM, t * 100, toeBodyInMM),
+                                   + "before trusting its length.", toeTipInMM, t * 100, toeBodyInMM)
+                        + (held ? "" : " It can still be sent; a scan with the toe lap gives a truer length."),
                     steps: ["At the end of the second lap, hold the phone level with the toes, a hand's length from them, and "
                             + "go slowly round their tips from one side to the other."],
                     scanAgain: false))

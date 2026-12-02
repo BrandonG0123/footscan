@@ -189,6 +189,15 @@ struct SoleUpCheck {
         #expect(try codes(Shapes.soleUp(Shapes.foot(keep: { $0.x < 200 }, unseenTipsAt: 200))) == ["toes_missing"])
     }
 
+    @Test func theToeTipsNoteDoesntSaySendWhenSomethingElseSaysScanAgain() throws {
+        let m = try #require(ScanCheck.SoleUp.measure(Shapes.soleUp(Shapes.foot(keep: { $0.x > 15 }, unseenTipsAt: 250))))
+        let found = ScanCheck.SoleUp.findings(m)
+        #expect(found.map(\.code) == ["heel_cut_off", "toe_tips_unseen"], "\(m)")
+        #expect(found.last?.detail.contains("still be sent") == false)
+        let alone = ScanCheck.SoleUp.findings(try #require(ScanCheck.SoleUp.measure(Shapes.soleUp(Shapes.foot(unseenTipsAt: 250)))))
+        #expect(alone.last?.detail.contains("still be sent") == true)
+    }
+
     @Test(arguments: [10.0, 25.0, 45.0])
     func wholeToesAreAsThickNearTheFrontAsFurtherBack(_ pitch: Double) throws {
         let m = try #require(ScanCheck.SoleUp.measure(Shapes.soleUp(Shapes.foot(), pitch: pitch)))
