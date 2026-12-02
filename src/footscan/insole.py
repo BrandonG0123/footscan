@@ -1516,8 +1516,8 @@ Where it goes under your foot (seated only, your weight off it):
   the {foot} foot. Its back end sits {from_mm:g} mm forward of the back of the heel, its front end {to_mm:g} mm.
 - With the paper template ({foot}-insole-template.pdf, printed at Actual size): lay it on the floor and set the
   piece on it between the two lines marked "arch trial", where its edges match the template's outline (only one
-  way round fits). Sit, and rest your foot on the template, the back of your heel at the template's heel end:
-  the piece is now where the insole's arch would be.
+  way round fits). Sit, and rest your foot on the template, the back of your heel on the heel end of the dashed
+  line (the scanned foot, a few mm inside the solid outline): the piece is now where the insole's arch would be.
 - Without the template: measure {from_mm:g} mm forward from the back of your heel along the inside of your foot
   and set the piece's back end there, high side inward.
 """

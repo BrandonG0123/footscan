@@ -128,6 +128,8 @@ def test_the_trial_notes_say_where_the_piece_goes_under_the_foot(tmp_path):
     assert "Where it goes under your foot" in notes and "big-toe side" in notes
     assert f"{rep['from_mm']:g} mm forward of the back of the heel" in notes
     assert "right-insole-template.pdf" in notes and '"arch trial"' in notes
+    # the foot's heel, not the insole's edge behind it: the distances are from the scanned heel
+    assert "heel end of the dashed" in notes
 
 
 def test_the_paper_template_marks_where_the_arch_trial_piece_goes(tmp_path):

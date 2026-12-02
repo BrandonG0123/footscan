@@ -322,7 +322,8 @@ def make(insole, scan_label: str, paper: str = "letter", synthetic: bool = False
         for word, pts in trial_lines:   # labelled on the outer half, clear of the arch's rings and the join labels
             px = sorted(cx - (pts[:, 1] - ymid))   # the line's two ends across the page
             # a right insole's outer side is on the page's right: start at the middle; a left one's on its left
-            start = (px[0] + px[1]) / 2 + 2 if insole.foot == "right" else px[0] + 2
+            # (12 mm in from a left one's edge: clear of the dashed foot line, which runs a few mm inside it)
+            start = (px[0] + px[1]) / 2 + 2 if insole.foot == "right" else px[0] + 12
             if wx0 <= pts[0, 0] <= wx1:
                 pg.text(start, bottom + (pts[0, 0] - wx0) + 0.8, f"arch trial {word}", 6)
         for mm, pts in trims:

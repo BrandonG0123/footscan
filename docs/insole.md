@@ -823,7 +823,8 @@ arch. Its notes say where it goes (the owner printed the insole instead,
 end the stated distance forward of the back of the heel. The paper
 template marks the piece's two cuts across the outline ("arch trial back"
 and "front"); laid between them on the template, with the heel at the
-template's heel end, the piece sits where the insole's arch would. If it is too hard or too soft, the infill changes, not the shape.
+heel end of the dashed scanned-foot line, the piece sits where the
+insole's arch would. If it is too hard or too soft, the infill changes, not the shape.
 Each run clears a trial left from an earlier one under the same name, and
 a trial that can't be cut never stops the insole's own files being
 written. The studio doesn't offer it yet.
