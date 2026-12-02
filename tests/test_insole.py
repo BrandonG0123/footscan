@@ -1337,6 +1337,16 @@ def test_the_heel_cup_reaches_further_along_the_inner_edge_so_it_meets_the_arch_
     assert np.all(w[2] == 0.0)                                    # 36%: gone on both sides
 
 
+def test_the_designed_heel_cup_holds_full_depth_through_the_heel_side_the_review_measures():
+    """The review reads the heel cup's side rim from 4% to 18% of the foot (heel_cup_rim). Fading from 16% on the
+    outer side, the cup and its hug were already lower in the last slice of that window (9.1 mm, right sole-up scan
+    LIDAR_nwb_relaxed_R_20261027-151404-2349 at 280 mm, round 10): full depth all round up to 18%."""
+    x0, length = 0.0, 100.0
+    X = np.array([[4.0, 4.0, 4.0], [18.0, 18.0, 18.0]])
+    v = np.array([[1.0, 0.0, -1.0]] * 2)
+    assert np.all(insole._cup_weight(X, v, x0, length) == 1.0)
+
+
 def test_specks_of_unseen_sole_count_as_seen_but_a_real_gap_does_not():
     """A single missed ray among seen sole is the scan's speckle: it mustn't pull the heel cup's rim down there.
     A patch bigger than SEEN_SPECK_MM2 is a real gap, and nothing is guessed upward over it. Off the foot is not

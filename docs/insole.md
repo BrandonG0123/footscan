@@ -454,6 +454,26 @@ insole made before then shows as out of date until it's made again
 (`foot_prep.prep_version(kind)`, one per scan kind: changed again on 30 Oct
 for both sole kinds, and legs-flat scans also for how one leg is read).
 
+**Noted, not refused: the tips of the toes weren't scanned** (30 Nov 2026).
+Looking down at a sole that faces the ceiling, the phone sees the underside of
+the toes but not their tips, and Object Capture closes the model there with a
+guessed top that meets the sole in a thin edge, short of where the toes end
+(docs/scanning-guide.md, "Where the right foot's length goes"). The outline
+can't see it: the underside is all there. `completeness.measure` reads
+`toe_tips`, the scan's thickness 5 mm from its front against 30 mm back:
+whole SYNTHETIC toes 1.0 (0.92 and 0.68 raised 20 and 35 degrees and laid
+flat); the real sole-up scans 2349 0.25 and 89df 0.30. The legs-flat 2190
+(refused anyway: both feet in it) reads 0.56, not caught though its toe tops
+look guessed too. The thickness is read from a cut through the mesh, so long
+guessed triangles count where they are. Below 0.5 Make
+insole says the scan reads short and to check its length with a ruler, and the
+arrival check keeps the line under `completeness.notes` with the scan (it isn't
+sent back to the phone, nor shown to Claude's look on arrival). It refuses
+nothing yet: both real sole-up scans so far have it, and the toe lap meant
+to fix it (the second lap's last part) hasn't been tried on a real foot. Once a
+real scan with that lap reads its tips whole, it can refuse. 0.5 is a judgment:
+a toe that rounds off over half its thickness is still about 0.8 thick 5 mm in.
+
 A standing foot and a foam print aren't checked. Make insole on a
 scan kept before this check still lists the same problems as warnings. To see
 what the check makes of the scans already in the studio, without changing
@@ -660,7 +680,7 @@ has three shapes (`InsoleParams.surface`, `footscan insole --surface`):
 - **designed** (what the studio and `footscan insole` make; `InsoleParams`
   itself still defaults to scan): a smooth standard footbed. A heel cup bowl,
   flat in the middle and rising to the cup's depth at the outline's edge
-  over 18 mm, full back to 16% of the foot's length and gone by 24% on the
+  over 18 mm, full back to 18% of the foot's length and gone by 24% on the
   outer half (22% to 34% along the inner edge, where it hands over to the
   arch); an arch ridge along the inner side, from 12% of the length to the
   ball, peaking where the scan's arch is highest (33-55%); the forefoot and

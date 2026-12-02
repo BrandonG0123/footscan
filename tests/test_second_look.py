@@ -158,3 +158,11 @@ def test_the_pictures_show_the_prepared_foot_from_six_sides_and_the_model_as_it_
     assert (rows[-1] - rows[0] + 1) * sl.MM_PER_PX_MOST == pytest.approx(np.ptp(placed.vertices[:, 1]), abs=3.0)
     widths = drawn.sum(axis=1)[rows]
     assert widths[: len(widths) // 10].mean() < widths.max() * 0.8
+
+
+def test_the_toe_tips_reading_isnt_sent_to_claude():
+    """Noted, not refused (completeness.notes): sent beside "a part the scanner never saw" it would read as one."""
+    client = StandIn(dict(verdict="keep", problems=[], looked_at="A whole foot."))
+    sl.ask(VIEWS, dict(MEASURES, toe_tips=0.27), INFO, "sole_up", client=client)
+    measured = json.loads(client.sent[0]["messages"][0]["content"][-1]["text"].split("\n", 1)[1])
+    assert measured["measures"] == MEASURES
