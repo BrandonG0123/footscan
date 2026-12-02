@@ -370,18 +370,19 @@ extension ScanCheck {
             // the tips of the toes: top to bottom across the foot, near its front and further back, from the points
             // all over the surface (so a guessed top of long triangles counts where it is)
             let front = outline.reduce(-Double.infinity) { max($0, (($1 - mu) * along).sum()) }
-            func thickness(_ back: Double) -> Double? {
-                var bottom = Double.infinity, top = -Double.infinity
-                for p in points {
-                    let al = ((SIMD2(dot3(p, e1), dot3(p, e2)) - mu) * along).sum()
-                    guard abs(al - (front - back)) < toeSliceMM else { continue }
-                    let h = dot3(p, u) - lo
-                    bottom = min(bottom, h); top = max(top, h)
-                }
-                return top > bottom ? top - bottom : nil
+            var tipSlice = (bottom: Double.infinity, top: -Double.infinity), bodySlice = tipSlice
+            for p in points {
+                let al = front - ((SIMD2(dot3(p, e1), dot3(p, e2)) - mu) * along).sum()  // mm back from the front
+                let nearTip = abs(al - toeTipInMM) < toeSliceMM, nearBody = abs(al - toeBodyInMM) < toeSliceMM
+                guard nearTip || nearBody else { continue }
+                let h = dot3(p, u) - lo
+                if nearTip { tipSlice = (min(tipSlice.bottom, h), max(tipSlice.top, h)) }
+                if nearBody { bodySlice = (min(bodySlice.bottom, h), max(bodySlice.top, h)) }
             }
             var toeTips: Double?
-            if let tip = thickness(toeTipInMM), let body = thickness(toeBodyInMM), body > 0 { toeTips = tip / body }
+            if tipSlice.top > tipSlice.bottom, bodySlice.top > bodySlice.bottom {
+                toeTips = (tipSlice.top - tipSlice.bottom) / (bodySlice.top - bodySlice.bottom)
+            }
 
             // the ball of the foot: the underside across it, split in thirds; the lowest of each outer third
             let start = Double(s0) * cellMM
@@ -484,8 +485,9 @@ extension ScanCheck {
                     code: "toe_tips_unseen", title: "The tips of the toes weren't scanned",
                     detail: String(format: "%.0f mm from its front the model is only %.0f%% as thick as %.0f mm back: a thin "
                                    + "edge where toes would round off. The phone saw the underside of the toes but not their "
-                                   + "tips, so this scan will read the foot shorter than it is. It can still be sent; a scan "
-                                   + "with the toe lap gives a truer length.", toeTipInMM, t * 100, toeBodyInMM),
+                                   + "tips, so this scan will read the foot shorter than it is: measure the foot with a ruler "
+                                   + "before trusting its length. It can still be sent; a scan with the toe lap gives a "
+                                   + "truer length.", toeTipInMM, t * 100, toeBodyInMM),
                     steps: ["At the end of the second lap, hold the phone level with the toes, a hand's length from them, and "
                             + "go slowly round their tips from one side to the other."],
                     scanAgain: false))
