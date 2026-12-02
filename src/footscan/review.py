@@ -79,6 +79,17 @@ def packet_dir(data_dir: Path, capture_id: str, made: str) -> Path:
     return Path(data_dir) / "reviews" / capture_id / re.sub(r"[^0-9A-Za-z._-]", "-", made)
 
 
+def review_key(meta: dict) -> str:
+    """Which review a capture's current insole needs: its build (insole "made") and, for another person's foot, whose
+    (people.person_of). Whose foot decides what it's checked against (spec_for) and which foot it's paired with, so
+    putting the name right afterwards needs a new packet, though the insole itself wasn't made again; the old packet
+    is kept, no longer current."""
+    from .people import person_of
+
+    made, who = meta["insole"]["made"], person_of(meta)
+    return f"{made}~{who}" if who else made
+
+
 def _insole_captures(data_dir: Path):
     """(folder, capture.json) for each capture whose insole can be downloaded (built, and still current)."""
     from .server import insole_downloadable, read_json
@@ -96,26 +107,49 @@ def _insole_captures(data_dir: Path):
 def pending(data_dir: Path) -> list[tuple[Path, dict]]:
     """Captures whose current insole has no review packet yet."""
     return [(f, m) for f, m in _insole_captures(data_dir)
-            if not (packet_dir(data_dir, f.name, m["insole"]["made"]) / "review.json").is_file()]
+            if not (packet_dir(data_dir, f.name, review_key(m)) / "review.json").is_file()]
 
 
 def unreviewed(data_dir: Path) -> list[Path]:
     """Packets nobody has answered yet (no claude-review.md beside review.json), for insoles that are
     still current. A packet for a build that has since been rebuilt or gone stale is left out: its
     answer would be about a file the studio no longer offers."""
-    current = {packet_dir(data_dir, f.name, m["insole"]["made"]) for f, m in _insole_captures(data_dir)}
+    current = {packet_dir(data_dir, f.name, review_key(m)) for f, m in _insole_captures(data_dir)}
     return sorted(p.parent for p in (Path(data_dir) / "reviews").glob("*/*/review.json")
                   if p.parent in current and not (p.parent / "claude-review.md").is_file())
 
 
 def _other_foot(data_dir: Path, folder: Path, meta: dict) -> tuple[Path, dict] | None:
-    """The most recently made insole of the other foot, if any."""
+    """The most recently made insole of the same person's other foot (people.person_of), if any."""
+    from .people import person_of
+
     other = {"left": "right", "right": "left"}.get(meta.get("foot"))
+    who = person_of(meta)
     best = None
     for f, m in _insole_captures(data_dir):
-        if f != folder and m.get("foot") == other and (best is None or m["insole"]["made"] > best[1]["insole"]["made"]):
+        if (f != folder and m.get("foot") == other and person_of(m) == who
+                and (best is None or m["insole"]["made"] > best[1]["insole"]["made"])):
             best = (f, m)
     return best
+
+
+def spec_for(spec: dict, meta: dict) -> dict:
+    """review-spec.json is the owner's: their shoe, its size-chart length, its own insole's thickness. Another
+    person's capture (people.person_of) is held to their entry under the spec's "people" (by name, any case:
+    {"shoe", "size", "target_length_mm", "target_length_source", "stock_insole_mm"}, whichever are known), or, with
+    none, to the shoe's insole length asked for at Make insole, with no shoe named and no stock insole thickness. The
+    printer, the tolerances and the bed stay the spec's."""
+    from .people import person_of
+
+    who = person_of(meta)
+    if not who:
+        return spec
+    entry = {person_of(dict(person=k)): v for k, v in (spec.get("people") or {}).items()}.get(who)
+    base = dict(spec, person=meta.get("person"), shoe=None, size=None, stock_insole_mm=None,
+                target_length_mm=(meta.get("insole") or {}).get("shoe_length_mm"),
+                target_length_source="the shoe's insole length given at Make insole")
+    base.pop("people", None)
+    return dict(base, **entry) if entry else base
 
 
 # ---------------------------------------------------------------------------
@@ -140,12 +174,17 @@ def checks(ins_dir: Path, meta: dict, report: dict, mesh, spec: dict, other: dic
         # it with the shoe's length
         # The file against the outline it was cut to, as placed along the foot, too: a file scaled or built another
         # way misses that, whatever the outline's own length says
-        target = float(spec["target_length_mm"])
         own, placed = outline_length(fit), float(fit["shoe_length_mm"])
-        add("length", abs(own - target) <= tol and abs(length - placed) <= tol,
-            f"the generic insole outline is {own:.1f} mm long; {spec['shoe']}, {spec['size']}: {target:.1f} mm "
-            f"({spec['target_length_source']}); the file is {length:.1f} mm along the foot, the outline as placed "
-            f"{placed:.1f} mm; allowed ±{tol:g} mm")
+        if spec.get("target_length_mm") is None:  # another person's foot, sized from the foot (spec_for)
+            add("length", False, f"the generic insole outline is {own:.1f} mm long, sized from {spec.get('person')}'s "
+                                 "foot: no shoe's insole length was given. Make insole again with their shoe's length")
+        else:
+            target = float(spec["target_length_mm"])
+            shoe = f"{spec['shoe']}, {spec['size']}" if spec.get("shoe") else f"{spec.get('person')}'s shoe"
+            add("length", abs(own - target) <= tol and abs(length - placed) <= tol,
+                f"the generic insole outline is {own:.1f} mm long; {shoe}: {target:.1f} mm "
+                f"({spec['target_length_source']}); the file is {length:.1f} mm along the foot, the outline as placed "
+                f"{placed:.1f} mm; allowed ±{tol:g} mm")
     elif fit:
         # Cut to a shoe's outline (a saved shoe, or a shoe's-insole scan): the insole is checked against that
         # outline, the one it was made to match, not the spec's size-chart length. A miss means the file was
@@ -154,13 +193,16 @@ def checks(ins_dir: Path, meta: dict, report: dict, mesh, spec: dict, other: dic
         which = f"the saved shoe {shoe_name}" if shoe_name else "the shoe's insole scan"
         add("length", abs(length - target) <= tol,
             f"{length:.1f} mm long; cut to the outline of {which}, {target:.1f} mm long; allowed ±{tol:g} mm")
-        named = f"{spec['shoe']}, {spec['size']}"
-        is_spec_shoe = True
-        if shoe_name:
+        named = ", ".join(str(spec[k]) for k in ("shoe", "size") if spec.get(k))
+        is_spec_shoe = bool(spec.get("shoe"))  # another person with no shoe in the spec: nothing to hold it to
+        if shoe_name and is_spec_shoe:
             from .shoes import same_shoe, slug
 
             saved = (meta.get("insole") or {}).get("shoe") or {}
-            if saved.get("model") is not None and saved.get("size") is not None:
+            if saved.get("model") is not None and saved.get("size") is not None and not spec.get("size"):
+                # another person's entry naming a shoe but no size (spec_for): the model is all there is to match
+                is_spec_shoe = same_shoe(dict(name=saved["model"]), dict(name=spec["shoe"]))
+            elif saved.get("model") is not None and saved.get("size") is not None:
                 # name and size apart, compared as the shoe library tells shoes apart (two that share an id,
                 # "Nike Pegasus 40", "US 9" and "Nike Pegasus", "40 US 9", are different shoes)
                 is_spec_shoe = same_shoe(dict(name=saved["model"], size=saved["size"]),
@@ -168,7 +210,7 @@ def checks(ins_dir: Path, meta: dict, report: dict, mesh, spec: dict, other: dic
             else:  # made before the server kept them apart: the label
                 is_spec_shoe = slug(shoe_name) == slug(named)
             add("shoe", is_spec_shoe, f"cut to the saved shoe {shoe_name}; review-spec.json names {named}")
-        if is_spec_shoe:
+        if is_spec_shoe and spec.get("target_length_mm") is not None:  # (another person's entry may give no length)
             # The insole matches its outline by construction, so that alone can't catch a wrong outline: a stock
             # insole scanned a few percent small (LIDAR_nwb_relaxed_R_20261027-151404-2349 read the foot 8.4%
             # shorter than a ruler) saves a short shoe, and every insole cut to it would pass. So the outline is
@@ -182,11 +224,15 @@ def checks(ins_dir: Path, meta: dict, report: dict, mesh, spec: dict, other: dic
             add("shoe_length", abs(own - chart) <= stol,
                 f"the outline of {which} is {own:.1f} mm long; review-spec.json's chart length for {named} is "
                 f"{chart:.1f} mm ({spec['target_length_source']}); allowed ±{stol:g} mm")
+    elif spec.get("target_length_mm") is None:  # another person's foot, no shoe length given (spec_for)
+        add("length", False, f"{length:.1f} mm long; the outline is the foot's own and no shoe's insole length was "
+                             f"given for {spec.get('person')}. Make insole again with their shoe's length")
     else:
         target = float(spec["target_length_mm"])
+        shoe = f"{spec['shoe']}, {spec['size']}" if spec.get("shoe") else f"{spec.get('person')}'s shoe"
         add("length", abs(length - target) <= tol,
             f"{length:.1f} mm long; the outline is the foot's own (no shoe's outline), checked against "
-            f"{spec['shoe']}, {spec['size']}: {target:.1f} mm ({spec['target_length_source']}); allowed ±{tol:g} mm")
+            f"{shoe}: {target:.1f} mm ({spec['target_length_source']}); allowed ±{tol:g} mm")
 
     add("foot", report.get("foot") == meta.get("foot"),
         f"insole made for the {report.get('foot')} foot; the capture is a {meta.get('foot')} foot")
@@ -438,7 +484,7 @@ def build_packet(data_dir: Path, folder: Path, meta: dict, spec: dict | None = N
 
     spec = spec or load_spec()
     made = meta["insole"]["made"]
-    out = packet_dir(data_dir, folder.name, made)
+    out = packet_dir(data_dir, folder.name, review_key(meta))
     out.parent.mkdir(parents=True, exist_ok=True)
     work = out.parent / f".{out.name}.part-{secrets.token_hex(4)}"
     try:
@@ -469,11 +515,17 @@ def _write_packet(data_dir, folder, meta, made, spec, work, out, read_json) -> N
         if (ins / name).is_file():
             shutil.copy2(ins / name, snap_w / name)
     report = read_json(snap_w / "insole.json")
-    now = (read_json(folder / "capture.json").get("insole") or {})
+    from .people import person_of
+
+    cap = read_json(folder / "capture.json")
+    now = cap.get("insole") or {}
     if (_identity(ins) != before or now.get("made") != made
             or any(now.get(k) != report.get(k) for k in SAME_BUILD)):
         raise Superseded(f"{folder.name}: the insole was rebuilt while its packet was being written")
+    if person_of(cap) != person_of(meta):  # whose foot was put right meanwhile: that's another packet (review_key)
+        raise Superseded(f"{folder.name}: whose foot it is changed while its packet was being written")
     snap = out / "files"  # where the copies will be once the packet is in place
+    spec = spec_for(spec, meta)  # another person's foot isn't held to the owner's shoe
 
     other = _other_foot(data_dir, folder, meta)
     other_info = other_pts = other_note = None
@@ -532,6 +584,15 @@ def outline_line(i: dict) -> str:
     return f"{which}, {outline_length(fit):g} mm long{' (mirrored for this foot)' if fit.get('mirrored') else ''}."
 
 
+def spec_line(s: dict) -> str:
+    """The packet's line on what the insole's length is held to (spec_for: the owner's shoe, or another person's)."""
+    who = f"{s['person']}'s foot (not the owner's): " if s.get("person") else ""
+    shoe = f"{s['shoe']}, {s['size']}" if s.get("shoe") else "no shoe named"
+    if s.get("target_length_mm") is None:
+        return f"- review-spec.json: {who}{shoe}, and no shoe's insole length given"
+    return f"- review-spec.json: {who}{shoe}, insole length {s['target_length_mm']:g} mm ({s['target_length_source']})"
+
+
 def packet_markdown(p: dict) -> str:
     """The packet as a page a person or Claude reads top to bottom."""
     from . import insole as insole_mod
@@ -546,10 +607,11 @@ def packet_markdown(p: dict) -> str:
               f"Made {p['made']}. Packet written {p['written']}.", "",
               "## The shoe", "",
               f"- Outline: {outline_line(i)}",
-              f"- review-spec.json: {s['shoe']}, {s['size']}, insole length {s['target_length_mm']:g} mm "
-              f"({s['target_length_source']})"
+              spec_line(s)
               + (f". An insole cut to a shoe's outline is checked against that outline's length, and the outline against "
-                 f"this length within ±{s['shoe_length_tolerance_mm']:g} mm" if i.get("shoe_fit") and i.get("outline_from") != "generic"
+                 f"this length within ±{s['shoe_length_tolerance_mm']:g} mm"
+                 if (i.get("shoe_fit") and i.get("outline_from") != "generic" and s.get("shoe")
+                     and s.get("target_length_mm") is not None)
                  else "."),
               f"- Slice in {s['slicer']} at **{s['slicer_scale_percent']}% scale**. Never rescale the model in the "
               "slicer: if the size is wrong, rebuild the insole with the right length instead.", "",

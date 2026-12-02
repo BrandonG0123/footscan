@@ -457,3 +457,15 @@ def test_an_l_shaped_no_print_area_from_a_profile_isnt_turned_into_a_box(profile
     at = bambu.place_on_bed(V, ["0x0", "256x0", "256x256", "0x256"], l_shape)
     placed = bambu.placed_vertices(at["transform"], V)
     assert at["angle_deg"] == 0.0 and placed[:, 0].min() >= 8.0 + 3.0 - 1e-6
+
+
+def test_the_same_insole_makes_the_same_project_file_whatever_the_clock_says(tmp_path, profiles, monkeypatch):
+    """Zip stamps each entry with the time it was written: two projects of one insole were two different files."""
+    import time
+
+    src = _stl(tmp_path)
+    now = time.time()
+    for name, at in (("a.3mf", now), ("b.3mf", now + 86_400 + 3)):
+        monkeypatch.setattr(time, "time", lambda at=at: at)
+        bambu.tpu_project(src, tmp_path / name, profiles, bed_type="High Temp Plate", **X1C)
+    assert (tmp_path / "a.3mf").read_bytes() == (tmp_path / "b.3mf").read_bytes()

@@ -374,16 +374,18 @@ def write_project(parts: list[dict], path: Path, config: dict, *, title: str, de
 
     path = Path(path)
     tmp = path.with_suffix(path.suffix + ".part")
+    from .insole import zip_entry  # the same file whenever it is written (insole.ZIP_DATE_TIME)
+
     with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
-        z.writestr("[Content_Types].xml", content_types)
-        z.writestr("_rels/.rels", root_rels)
-        z.writestr("3D/3dmodel.model", main_model)
-        z.writestr("3D/_rels/3dmodel.model.rels", model_rels)
+        z.writestr(zip_entry("[Content_Types].xml"), content_types)
+        z.writestr(zip_entry("_rels/.rels"), root_rels)
+        z.writestr(zip_entry("3D/3dmodel.model"), main_model)
+        z.writestr(zip_entry("3D/_rels/3dmodel.model.rels"), model_rels)
         for name, text in files.items():
-            z.writestr(name, text)
-        z.writestr("Metadata/project_settings.config", json.dumps(config, indent=4, ensure_ascii=False))
-        z.writestr("Metadata/model_settings.config", model_settings)
-        z.writestr("Metadata/slice_info.config", slice_info)
+            z.writestr(zip_entry(name), text)
+        z.writestr(zip_entry("Metadata/project_settings.config"), json.dumps(config, indent=4, ensure_ascii=False))
+        z.writestr(zip_entry("Metadata/model_settings.config"), model_settings)
+        z.writestr(zip_entry("Metadata/slice_info.config"), slice_info)
     tmp.replace(path)
     return path
 

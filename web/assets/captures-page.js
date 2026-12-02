@@ -59,7 +59,7 @@ function renderAttention() {
 
 // The search box: every word typed is found somewhere in the capture's name, session or notes (any case)
 function matchesWords(c, typed) {
-  const hay = [c.capture_id, c.session, c.notes, c.foot && `${c.foot} foot`].filter(Boolean).join(" ").toLowerCase();
+  const hay = [c.capture_id, c.session, c.notes, c.foot && `${c.foot} foot`, c.person].filter(Boolean).join(" ").toLowerCase();
   return typed.toLowerCase().split(/\s+/).filter(Boolean).every((w) => hay.includes(w));
 }
 
@@ -108,6 +108,7 @@ function render() {
       <h3 class="mono">${esc(c.capture_id)} <button class="linkish" type="button" data-copy-id="${esc(c.capture_id)}" style="font:inherit;font-size:.8rem">Copy</button></h3>
       <dl>
         <div><dt>Session</dt><dd>${esc(c.session)}</dd></div>
+        ${c.foot ? `<div><dt>Whose foot</dt><dd>${c.person ? esc(c.person) : "yours"}</dd></div>` : ""}
         ${c.load_kg == null && imported ? "" : `<div><dt>Load</dt><dd>${c.load_kg == null ? "—" : esc(c.load_kg) + " kg"}</dd></div>`}
         ${c.mesh
           ? `<div><dt>3D model</dt><dd>${c.mesh.extents_mm[0]} × ${c.mesh.extents_mm[1]} × ${c.mesh.extents_mm[2]} mm</dd></div>`
@@ -149,7 +150,7 @@ function render() {
 // shoe's insole (recon/shoe.py), the generic insole outline (one shoe insole shape, scaled as a whole to the
 // length given, or to the foot's), or the foot's own (optionally lengthened). A length goes with the last two.
 // What the menu shows: what was picked on this card since the page loaded, else what the last insole was made
-// with (the server records it), else the default saved shoe, else the generic outline. An insole made with
+// with (the server records it), else the default saved shoe (the owner's feet only), else the generic outline. An insole made with
 // nothing chosen follows the default (so once a shoe is saved as the default, the menu picks it).
 const picked = {};
 function outlineChoice(c) {
@@ -163,6 +164,8 @@ function outlineChoice(c) {
   // made again it gets the generic outline at that length
   if (ins && !shoe && ins.outline === "foot" && (ins.outline_shape === "foot" || ins.shoe_length_mm == null)) return "foot";
   if (ins && !shoe && ins.outline === "generic") return "generic";
+  // the default saved shoe is the owner's: another person's foot (c.person) gets the generic outline
+  if (c.person) return "generic";
   // a default that was chosen but can't be read: ask for it anyway, so Make insole says what's wrong with it
   // instead of quietly cutting the insole to another outline
   return saved.default ? `saved:${saved.default}` : saved.default_problem || saved.unlisted ? "" : "generic";

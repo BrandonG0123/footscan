@@ -9,6 +9,7 @@
     footscan calib-object -o calibration-object.stl
     footscan reconstruct data/captures/<id> [--calibration-object] [--calipers calipers.json]
     footscan export-measures -o data/raw/scan_trials.csv     (landmark picks -> repeatability input)
+    footscan repeat data/captures/<id> [data/captures/<id2>]  (same scan -> same files? two scans -> same insole?)
 """
 
 from __future__ import annotations
@@ -177,6 +178,48 @@ def cmd_compare(args) -> int:
     print(compare.verdict(r))
     print(json.dumps(r, indent=2))
     return 0
+
+
+def cmd_repeat(args) -> int:
+    """Same scan -> same files? Or two scans of one foot -> how far apart are their insoles? (insole_repeat)"""
+    import json
+    import tempfile
+
+    from . import insole_repeat as rep
+    from .insole import InsoleError
+
+    length = None if args.from_foot else args.length
+    try:
+        a = rep.scan_from(args.a, args.foot, args.kind, args.up)
+        if args.b is None:
+            with tempfile.TemporaryDirectory() as tmp:
+                r = rep.same_scan(a, Path(args.keep or tmp), runs=args.runs, length_mm=length)
+            print(f"{a.label}: made {r['runs']} times, each in a fresh process: "
+                  + ("every file the same, byte for byte." if r["same"] else f"these differ: {', '.join(r['differ'])}."))
+            print(f"  shape (the 3MF's model): {r['shape'] if isinstance(r['shape'], str) else 'DIFFERS between runs'}")
+            for name, h in r["files"].items():
+                print(f"  {name}: {h if isinstance(h, str) else 'DIFFERS'}")
+            if args.print_check:  # the sheet for two prints of this file
+                c = rep.print_check(rep.make(a, length))
+                Path(args.print_check).write_text(rep.print_check_text(c, a.label), encoding="utf-8")
+                r["print_check"] = c
+                print(f"  two-prints sheet: {args.print_check}")
+        else:
+            b = rep.scan_from(args.b, args.foot, args.kind_b or args.kind, args.up)
+            if a.foot != b.foot:
+                raise ValueError(f"{a.label} is a {a.foot} foot and {b.label} a {b.foot} one: compare one foot's scans")
+            if a.person != b.person:  # (people.py: scans are compared only with the same person's)
+                raise ValueError(f"{a.label} and {b.label} are two people's feet: compare one person's scans")
+            r = rep.compare(rep.make(a, length), rep.make(b, length))
+            r["scans"] = [a.label, b.label]
+            print(rep.verdict(r))
+            print(json.dumps(r, indent=2))
+    except (InsoleError, ValueError, FileNotFoundError, RuntimeError) as err:
+        print(f"footscan repeat: {err}", file=sys.stderr)
+        return 1
+    if args.output:
+        Path(args.output).write_text(json.dumps(r, indent=2), encoding="utf-8")
+    return 0 if (r.get("same") if args.b is None else r["within_target"]) else 2
 
 
 def shoes_folder(parser) -> None:
@@ -615,6 +658,28 @@ def main(argv=None) -> int:
                     help="what kind of scan a is (and b, unless --kind-b)")
     cp.add_argument("--kind-b", choices=["foot", "sole_up", "sole_hanging", "impression"])
     cp.set_defaults(func=cmd_compare)
+
+    rp = sub.add_parser("repeat", help="is the insole repeatable? one scan: made 3 times, are the files the same "
+                                       "byte for byte; two scans of one foot: how far apart are their insoles")
+    rp.add_argument("a", help="a studio capture folder (data/captures/<id>) or a scan file (OBJ/PLY, as the iPhone "
+                              "app hands it over; give --foot)")
+    rp.add_argument("b", nargs="?", help="a second scan of the same foot: compare the two insoles")
+    rp.add_argument("--length", type=float, default=280.0,
+                    help="the insole's length, mm, the generic outline (default 280): one length for both scans, "
+                         "so the outlines are the same shape")
+    rp.add_argument("--from-foot", action="store_true", help="size the outline from each foot instead (as Make "
+                                                             "insole does with no shoe or length given)")
+    rp.add_argument("--foot", choices=["left", "right"], help="which foot (a capture folder says it)")
+    rp.add_argument("--kind", choices=["foot", "sole_up", "sole_hanging", "impression"],
+                    help="what kind of scan a is (a capture folder says it; a file: sole_up), and b unless --kind-b")
+    rp.add_argument("--kind-b", choices=["foot", "sole_up", "sole_hanging", "impression"])
+    rp.add_argument("--up", choices=["y", "z"], help="the scan file's up axis (default y)")
+    rp.add_argument("--runs", type=int, default=3, help="one scan: how many times to make it (default 3)")
+    rp.add_argument("--keep", help="one scan: keep each run's files in this folder (run-1, run-2, ...)")
+    rp.add_argument("--print-check", help="one scan: also write the sheet for checking two prints of its file agree "
+                                          "(weight, and height at the heel, arch, ball and toes) to this file")
+    rp.add_argument("-o", "--output", help="write the result as JSON")
+    rp.set_defaults(func=cmd_repeat)
 
     ex = sub.add_parser("export-measures", help="landmark picks of research captures -> repeatability CSV")
     ex.add_argument("--data", default="data", help="data folder (default: data/)")
