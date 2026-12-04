@@ -260,3 +260,32 @@ def test_the_written_print_notes_follow_the_arch_wall(tmp_path):
                            insole.with_build(insole.InsoleParams(surface="designed", target_length_mm=275.0), "standard"))
     files = insole.write_outputs(ins, tmp_path, "right-insole", "test", synthetic=True)
     assert "long dashes" in Path(files["notes"]).read_text()
+
+
+def test_the_top_stays_close_under_the_arch_where_its_inner_border_rises_steeply(made):
+    """Held to the lower envelope, the top ran 1.3-1.7 mm further under the steep inner border of the arch than the
+    relief (SYNTHETIC curved foot; 2.2-3.5 mm on Brandon's right scan): it follows the scan there, as the first print."""
+    walled, _, _ = made
+    S = walled.surface
+    X, Y = np.meshgrid(S["xs"], S["ys"])
+    x0, x1 = walled.report["base_taper_x_mm"]
+    s = (X - x0) / (x1 - x0)
+    gy, gx = np.gradient(S["sole"], insole.GRID_MM)
+    steep = (S["seen_sole"] & np.isfinite(S["rise"]) & (s > 0.3) & (s < 0.5) & (np.hypot(gx, gy) > 0.5)
+             & (Y > np.median(Y[S["under_foot"]])))
+    assert steep.sum() > 200
+    assert float((S["sole"] - S["fill"])[steep].max()) <= 0.6
+
+
+def test_the_arch_walls_rim_reaches_the_foots_scanned_edge_and_no_further_than_its_margin(made):
+    """The wall stopped 1.5-3 mm inside the foot's edge (SYNTHETIC curved foot), so its rounded rim, and the arch's
+    highest part, were left without support: it now reaches the edge, at most ARCH_WALL_PAST_FOOT_MM past it."""
+    walled, _, _ = made
+    S = walled.surface
+    xs, ys = S["xs"], S["ys"]
+    x0, x1 = walled.report["base_taper_x_mm"]
+    for share in (0.35, 0.40, 0.45):
+        j = int(np.argmin(np.abs(xs - (x0 + share * (x1 - x0)))))
+        foot_edge = ys[S["under_foot"][:, j]].max()
+        rim = ys[shapely.contains_xy(S["footprint"], np.full(len(ys), xs[j]), ys)].max()
+        assert foot_edge - 0.6 <= rim <= foot_edge + insole.ARCH_WALL_PAST_FOOT_MM + 0.5

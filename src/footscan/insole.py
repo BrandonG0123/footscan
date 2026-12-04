@@ -436,6 +436,8 @@ ARCH_WALL_RISE = 1.0        # its underside rises this many mm per mm out from t
 ARCH_WALL_MIN_MM = 3.0      # it ends where it would be thinner than this, top to underside straight up (2.1 mm
                             # square to its 45-degree underside)
 ARCH_WALL_LEAST_MM = 1.0    # a wall reaching less far than this past the edge is left off (a sliver)
+ARCH_WALL_PAST_FOOT_MM = 2.0  # it may reach this far past the foot's scanned edge (the foot outline's own margin_mm),
+                              # so its rounded rim is beside the arch's border, not under it
 ARCH_WALL_THINNEST_MM = 1.0  # past the outline, the wall's top stays at least this far above its underside (only its
                              # rounded rim's corner gets this thin; inside the outline the bed is the bottom and the
                              # base and bevel settings alone set the thickness)
@@ -648,8 +650,9 @@ def _arch_wall(outline, in_out, in_sil, top, X, Y, x0, length, foot, p):
     up the inside of the shoe, its top the designed top there (the scanned underside of the arch less the relief,
     never above it) and its underside rising ARCH_WALL_RISE mm per mm out from the edge (45 degrees: it prints
     without supports and lies along the curve where a shoe's footbed meets its upper). It reaches out as far as it
-    stays at least ARCH_WALL_MIN_MM thick (measured straight up) over the foot, at most ARCH_WALL_REACH_MM, along
-    ARCH_WALL_ALONG.
+    stays at least ARCH_WALL_MIN_MM thick (measured straight up) over the foot and up to ARCH_WALL_PAST_FOOT_MM past
+    its scanned edge (so the rim's rounding is beside the arch's border, not under it), at most ARCH_WALL_REACH_MM,
+    along ARCH_WALL_ALONG.
 
     Why: a shoe's outline is narrower than the foot under the arch. On a flat foot the arch's border hangs past the
     outline's inner edge, so a top held to the outline can only reach the arch as high as the sole stands at that
@@ -677,6 +680,7 @@ def _arch_wall(outline, in_out, in_sil, top, X, Y, x0, length, foot, p):
     allowed = ARCH_WALL_REACH_MM * along
     e = np.where(in_out, 0.0, shapely.distance(outline, shapely.points(X, Y)))   # how far outside the outline
     thick = top - ARCH_WALL_RISE * e
+    past_foot = ndimage.distance_transform_edt(~in_sil) * GRID_MM   # how far past the foot's scanned edge
     edge, middle, reach = np.full(len(xs), np.nan), np.full(len(xs), np.nan), np.zeros(len(xs))
     for j in range(len(xs)):
         col = in_out[:, j]
@@ -690,7 +694,8 @@ def _arch_wall(outline, in_out, in_sil, top, X, Y, x0, length, foot, p):
         past = np.flatnonzero(sign * (Y[:, j] - edge[j]) > 0)   # past the inner edge, outward in order
         past = past if sign > 0 else past[::-1]
         for i in past:
-            if not in_sil[i, j] or thick[i, j] < ARCH_WALL_MIN_MM or abs(Y[i, j] - edge[j]) > allowed[j]:
+            if (past_foot[i, j] > ARCH_WALL_PAST_FOOT_MM or thick[i, j] < ARCH_WALL_MIN_MM
+                    or abs(Y[i, j] - edge[j]) > allowed[j]):
                 break
             reach[j] = abs(Y[i, j] - edge[j])
     # smoothed along the foot, never further out than it was found to stay thick enough (a minimum first, so the
@@ -742,9 +747,10 @@ def _designed_surface(raw, fill, in_sil, in_out, d_in, X, Y, x0, length, foot, p
       edge, and along it from DESIGN_ARCH_FROM to the ball (forefoot_from) as a smooth hump. Its peak is put
       where the scan's arch is highest (within DESIGN_ARCH_PEAK) and its height is the best fit of that shape to
       the scanned fill under the foot (least squares), capped at max_arch_fill_mm;
-    - total contact (_contact_weight): over the inner side and the middle of the midfoot, the scanned sole's own
-      smooth lower envelope, wherever it stands above the ridge, so the top lies close under the whole arch and not
-      only along the ridge (capped at max_arch_fill_mm too).
+    - total contact (_contact_weight): over the inner side and the middle of the midfoot, the scanned sole itself
+      (less the relief, smoothed as the "scan" top is: steep as the arch's inner border rises), wherever it stands
+      above the ridge, so the top lies close under the whole arch and not only along the ridge (capped at
+      max_arch_fill_mm too).
 
     The forefoot and toes are flat. Under the foot it is held under _ceiling (never above the scanned sole's
     smoothed height), so it can only be lower than the foot, never pushing into it. Returns (fill, what was
@@ -775,9 +781,17 @@ def _designed_surface(raw, fill, in_sil, in_out, d_in, X, Y, x0, length, foot, p
     fitted = height
     slope = CEILING_SLOPE + (CEILING_SLOPE_HEEL - CEILING_SLOPE) * w_heel
     # the heel proper only (DESIGN_CUP_TO on both sides): the arch's room is measured under the lower envelope
-    ceiling = _ceiling(raw, in_sil, slope, heel=_cup_weight(X, np.full(X.shape, -1.0), x0, length),
-                       seen_sil=seen_sil)
+    heel_w = _cup_weight(X, np.full(X.shape, -1.0), x0, length)
+    ceiling = _ceiling(raw, in_sil, slope, heel=heel_w, seen_sil=seen_sil)
     room_ceiling = ceiling
+    # under the arch's total contact the ceiling is the scan itself, as round the heel's sides (_ceiling's ``heel``):
+    # the lower envelope over CEILING_SIGMA_MM sits below a sole that rises steeply, and the arch's inner border
+    # rises about 1 mm per mm. Held to it, the top stood 2.2-3.5 mm under the foot 6-12 mm in from the foot's inner
+    # edge at 35-50% of its length (1 mm of it the relief); held to the scan, 1.2-1.3 mm, as close as the owner's
+    # first print (1.0-1.5 mm there; right sole-up scan LIDAR_nwb_relaxed_R_20261027-151404-2349, 280 mm, standard,
+    # 2026-12-04). Never more than SMOOTH_MAY_RAISE_MM above the scanned sole less the relief, as the "scan" top
+    contact_w = _contact_weight(s, v, p)
+    close = _ceiling(raw, in_sil, slope, heel=np.maximum(heel_w, contact_w), seen_sil=seen_sil)
     if hug is not None:   # round the heel's side the cup may stand above the scanned heel (_heel_hug)
         ceiling = ceiling + hug
     # no higher than the scan leaves room for over most of the ridge: held under the ceiling as it was, the fitted
@@ -786,12 +800,17 @@ def _designed_surface(raw, fill, in_sil, in_out, d_in, X, Y, x0, length, foot, p
     room = float(np.percentile(room_ceiling[top_part] / shape[top_part], DESIGN_ARCH_ROOM_PCT)) if top_part.any() else 0.0
     height = float(np.clip(min(height, room), 0.0, p.max_arch_fill_mm))
     top = np.maximum(cup, height * shape)
-    # total contact under the arch: the scanned sole's smooth lower envelope (the ceiling less what it may stand
-    # above it), across the inner side and the middle of the midfoot
-    contact_w = _contact_weight(s, v, p)
-    contact = np.clip(room_ceiling - SMOOTH_MAY_RAISE_MM, 0.0, p.max_arch_fill_mm)
-    contact = np.where(in_sil, contact, 0.0)
+    # total contact under the arch: up to that ceiling, across the inner side and the middle of the midfoot, and
+    # carried on flat ARCH_WALL_PAST_FOOT_MM past the foot's edge (where the arch wall's rim is rounded off)
+    from scipy import ndimage
+
+    contact = np.clip(close, 0.0, p.max_arch_fill_mm)
+    if in_sil.any():
+        out_d, (iy, ix) = ndimage.distance_transform_edt(~in_sil, return_indices=True)
+        contact = np.where(in_sil, contact,
+                           np.where(out_d * GRID_MM <= ARCH_WALL_PAST_FOOT_MM, contact[iy, ix], 0.0))
     top = np.maximum(top, contact_w * contact)
+    ceiling = np.maximum(ceiling, close)
     top = _soft_min(top, ceiling, SOFT_MIN_MM)   # past the outline too: the edge is sampled across it
     return np.maximum(top, 0.0), dict(arch_height_mm=round(height, 2), arch_fitted_mm=round(fitted, 2),
                                       arch_room_mm=round(room, 2), arch_peak_share=round(peak, 3))
