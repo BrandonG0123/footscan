@@ -11,7 +11,8 @@ from footscan import bambu, gcode_check
 from footscan.insole import write_3mf
 
 A_FIL = math.pi * (1.75 / 2) ** 2
-SETTINGS = """; printable_area = 0x0,256x0,256x256,0x256
+SETTINGS = """; filament_diameter = 1.75
+; printable_area = 0x0,256x0,256x256,0x256
 ; bed_exclude_area = 0x0,18x0,18x28,0x28
 ; printable_height = 250
 ; nozzle_temperature = 230
@@ -389,6 +390,38 @@ def test_r_form_temperature_waits_are_held_to_the_limits_too():
     assert any("270" in p for p in r.problems)
     r = gcode_check.check(gcode([body]).replace("M140 S35", "M190 R90"))
     assert any("bed set to 90" in p for p in r.problems)
+
+
+def test_a_file_with_several_filaments_is_held_to_the_strictest_flow_limit():
+    """Limits 12 and 3.6 mm^3/s: which filament prints a line isn't tracked, so 5.4 fails against 3.6."""
+    settings = SETTINGS.replace("filament_max_volumetric_speed = 3.6", "filament_max_volumetric_speed = 12;3.6")
+    body = lines(100, 100, 20, 2.0, 0.2, speed=60.0)                     # 5.4 mm^3/s
+    r = gcode_check.check(gcode([["T1"] + body], settings=settings))
+    assert any("filament's limit 3.6" in p for p in r.problems)
+
+
+def test_a_radius_form_arc_in_the_model_is_not_passed_unchecked():
+    arc = ["; FEATURE: Outer wall", "G1 X250 Y100 Z0.2 F600", "G1 X250 Y101 E0.01",
+           "G3 X250 Y121 R10 E1 F600"]                                   # would bulge to x 260, off the bed
+    r = gcode_check.check(gcode([arc]))
+    assert any("radius form" in p for p in r.problems)
+
+
+def test_a_coordinate_reset_moves_the_check_with_the_nozzle():
+    """G92 X0 at x 250 renames the spot; 'X20' after it is really x 270, off the bed."""
+    moves = ["; FEATURE: Outer wall", "G1 X250 Y100 Z0.2 F600", "G92 X0", f"G1 X20 E{e_for(20):.5f}"]
+    r = gcode_check.check(gcode([moves]))
+    assert any("off the printable area" in p for p in r.problems)
+
+
+def test_the_files_own_filament_diameter_sets_the_plastic():
+    """2.85 mm filament: the same E pushes 2.65x the plastic, 7.2 mm^3/s against 3.6."""
+    settings = SETTINGS.replace("filament_diameter = 1.75", "filament_diameter = 2.85")
+    r = gcode_check.check(gcode([lines(100, 100, 20, 2.0, 0.2, speed=30.0)], settings=settings))
+    assert any("faster than the filament's limit" in p for p in r.problems)
+    mixed = SETTINGS.replace("filament_diameter = 1.75", "filament_diameter = 1.75;2.85")
+    r = gcode_check.check(gcode([lines(100, 100, 20, 2.0, 0.2)], settings=mixed))
+    assert any("different diameters" in p for p in r.problems)
 
 
 # the Bambu profile stand-in and printer names, as in test_bambu.py

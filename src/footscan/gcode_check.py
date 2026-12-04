@@ -89,6 +89,8 @@ class Parsed:
     layer_z: dict[int, float] = field(default_factory=dict)    # layer index -> z of its first extruding move
     # the nozzle target in force whenever the model's own lines were laid: (line it was set on, degrees C), once each
     model_nozzle_targets: list[tuple[int, float]] = field(default_factory=list)
+    # commands whose effect this reader doesn't model, so the file can't be passed: (line number, what)
+    unsupported: list[tuple[int, str]] = field(default_factory=list)
 
 
 def read_gcode(path: Path, plate: int = 1) -> str:
@@ -133,6 +135,7 @@ def parse(text: str) -> Parsed:
     layer = -1
     target: tuple[int, float] | None = None      # the nozzle target last set: (line, degrees C)
     speed_factor = flow_factor = 1.0             # M220 (feed rate override) and M221 (flow override), as fractions
+    off = {"X": 0.0, "Y": 0.0, "Z": 0.0}         # G92 X/Y/Z: where the nozzle really is = written coordinate + offset
     for n, raw in enumerate(io.StringIO(text), 1):
         line = raw.strip()
         if not line:
@@ -155,9 +158,9 @@ def parse(text: str) -> Parsed:
         cmd = code.split()[0].upper() if code.split() else ""
         machine = feature in MACHINE_FEATURES
         if cmd in ("G0", "G1", "G2", "G3"):
-            nx = (words["X"] if abs_xyz else x + words["X"]) if "X" in words else x
-            ny = (words["Y"] if abs_xyz else y + words["Y"]) if "Y" in words else y
-            nz = (words["Z"] if abs_xyz else z + words["Z"]) if "Z" in words else z
+            nx = (words["X"] + off["X"] if abs_xyz else x + words["X"]) if "X" in words else x
+            ny = (words["Y"] + off["Y"] if abs_xyz else y + words["Y"]) if "Y" in words else y
+            nz = (words["Z"] + off["Z"] if abs_xyz else z + words["Z"]) if "Z" in words else z
             if "F" in words:
                 f = words["F"]
             de = 0.0
@@ -165,7 +168,13 @@ def parse(text: str) -> Parsed:
                 de = words["E"] - e if abs_e else words["E"]
                 e = words["E"] if abs_e else e + words["E"]
             arc = None
-            if cmd in ("G2", "G3"):
+            if cmd in ("G2", "G3") and "I" not in words and "J" not in words:
+                # the radius form (R) or no centre at all: not modelled, so its path can't be checked
+                if not machine:
+                    out.unsupported.append((n, f"{cmd} arc without I/J (radius form)"))
+                length = 0.0
+                arc = None
+            elif cmd in ("G2", "G3"):
                 i, j = words.get("I", 0.0), words.get("J", 0.0)
                 length = _arc_length(x, y, nx, ny, i, j, cmd == "G2")
                 arc = (x + i, y + j, cmd == "G2")
@@ -187,8 +196,12 @@ def parse(text: str) -> Parsed:
             abs_e = True
         elif cmd == "M83":
             abs_e = False
-        elif cmd == "G92" and "E" in words:
-            e = words["E"]
+        elif cmd == "G92":
+            if "E" in words:
+                e = words["E"]
+            for k, here in (("X", x), ("Y", y), ("Z", z)):
+                if k in words:                       # the nozzle stays put; only its coordinate is renamed
+                    off[k] = here - words[k]
         elif cmd in ("M104", "M109") and ("S" in words or "R" in words):
             t = words.get("S", words.get("R"))      # M109 R: wait for this temperature, heating or cooling
             out.nozzle_temps.append((n, t, machine))
@@ -291,11 +304,14 @@ def limits_from(settings: dict[str, str], given: Limits | None = None) -> Limits
     excl = g.exclude_area or _area_points(settings.get("bed_exclude_area"))
     height = g.printable_height or (_numbers(settings.get("printable_height") or settings.get("max_print_height"))
                                     or [None])[0]
-    nozzle = g.max_nozzle_c or max(_numbers(settings.get("nozzle_temperature") or settings.get("temperature"))
-                                   + _numbers(settings.get("nozzle_temperature_initial_layer")
-                                              or settings.get("first_layer_temperature")), default=None)
-    machine = g.max_machine_nozzle_c or max(_numbers(settings.get("nozzle_temperature_range_high")) + [nozzle or 0],
-                                            default=None) or None
+    # Per-filament settings are lists, one value per filament. Which filament prints which line isn't tracked, so
+    # a file with several is held to the strictest of them (the lowest cap), never to another filament's looser one.
+    temps = _numbers(settings.get("nozzle_temperature") or settings.get("temperature"))
+    first = _numbers(settings.get("nozzle_temperature_initial_layer") or settings.get("first_layer_temperature"))
+    per_filament = [max(t, first[i] if i < len(first) else t) for i, t in enumerate(temps)]
+    nozzle = g.max_nozzle_c or min(per_filament, default=None)
+    machine = g.max_machine_nozzle_c or max(min(_numbers(settings.get("nozzle_temperature_range_high")),
+                                                default=0.0), nozzle or 0.0) or None
     # Bambu/Orca keep a temperature per plate type and name the plate in use (curr_bed_type): only that plate's
     # count, or an unused plate's hotter setting would pass. Without a plate named, there is no bed limit.
     plate = BED_TEMP_KEYS.get((settings.get("curr_bed_type") or "").strip())
@@ -306,8 +322,9 @@ def limits_from(settings: dict[str, str], given: Limits | None = None) -> Limits
     else:
         bed_keys = ("bed_temperature", "first_layer_bed_temperature")      # PrusaSlicer
     bed = g.max_bed_c or max((v for k in bed_keys for v in _numbers(settings.get(k))), default=None)
-    own = (_numbers(settings.get("filament_max_volumetric_speed") or settings.get("max_volumetric_speed"))
-           or [None])[0] or None          # PrusaSlicer: 0 means no limit
+    own = min([v for v in _numbers(settings.get("filament_max_volumetric_speed")
+                                   or settings.get("max_volumetric_speed")) if v > 0],
+              default=None)                 # PrusaSlicer: 0 means no limit
     flow = min(v for v in (own, g.max_flow_mm3s) if v) if (own or g.max_flow_mm3s) else None
     return Limits(area or None, excl or None, height, nozzle, machine, bed, flow, g.flow_tolerance,
                   g.bounds_margin_mm)
@@ -353,7 +370,7 @@ def _samples(moves: list[Move], cell_mm: float) -> dict:
 
 def zone_fill(samples: dict, zone, layer_heights: dict[int, float], top_layers: int, bottom_layers: int,
               cell_mm: float = 4.0, *, top_mm: float = 0.0, bottom_mm: float = 0.0,
-              layer_z: dict[int, float] | None = None) -> dict:
+              layer_z: dict[int, float] | None = None, filament_mm: float = FILAMENT_DIAMETER_MM) -> dict:
     """How much plastic was laid inside ``zone`` (plan rings, bed mm; see _rings), two ways, on a grid of
     ``cell_mm`` squares. A square belongs to the zone when its middle does, and to the insole when anything was
     printed in it on any layer (the solid bottom and top shells cover every square of a sliced part, so a square
@@ -396,7 +413,7 @@ def zone_fill(samples: dict, zone, layer_heights: dict[int, float], top_layers: 
     np.maximum.at(top_layer, c, layer)
     top_z = np.zeros(k)
     np.maximum.at(top_z, c, z)
-    a_fil = math.pi * (FILAMENT_DIAMETER_MM / 2) ** 2
+    a_fil = math.pi * (filament_mm / 2) ** 2
     area = cell_mm * cell_mm
     solid = float(e.sum()) * a_fil / float((top_z * area).sum())
     # the space: (layer, square) pairs between the shells, less those a wall runs through
@@ -480,6 +497,18 @@ def check(text: str, limits: Limits | None = None, zones: dict[str, list] | None
     p = parse(text)
     lim = limits_from(p.settings, limits)
     problems, notes = [], []
+    for n, what in p.unsupported:
+        problems.append(f"line {n}: {what}, which this check doesn't model: the file can't be passed")
+    diameters = sorted(set(_numbers(p.settings.get("filament_diameter"))))
+    if len(diameters) > 1:
+        problems.append(f"filaments of different diameters ({', '.join(f'{d:g}' for d in diameters)} mm): "
+                        "plastic volumes can't be told, so flow can't be checked")
+    if not diameters:
+        notes.append(f"no filament_diameter in the file's settings: taken as {FILAMENT_DIAMETER_MM:g} mm")
+    diameter = diameters[0] if diameters else FILAMENT_DIAMETER_MM
+    a_fil = math.pi * (diameter / 2) ** 2
+    if len(_numbers(p.settings.get("filament_max_volumetric_speed"))) > 1:
+        notes.append("several filaments: each line is held to the strictest filament's limits")
     model = [m for m in p.moves if m.feature not in MACHINE_FEATURES]
     if not model:
         problems.append("no extruding moves labelled as part of the model (no '; FEATURE:' or ';TYPE:' labels): "
@@ -537,7 +566,6 @@ def check(text: str, limits: Limits | None = None, zones: dict[str, list] | None
                             f"{lim.max_bed_c:g} C")
     else:
         problems.append("no bed temperature in the file's settings: could not check bed temperatures")
-    a_fil = math.pi * (FILAMENT_DIAMETER_MM / 2) ** 2
     flows = _flows(model, a_fil)
     max_flow = max((q for q, _ in flows), default=0.0)
     if lim.max_flow_mm3s:
@@ -566,7 +594,7 @@ def check(text: str, limits: Limits | None = None, zones: dict[str, list] | None
         heights = _layer_heights(p.layer_z)
         for name, poly in zones.items():
             r = zone_fill(samples, poly, heights, top, bottom, cell_mm, top_mm=top_mm, bottom_mm=bottom_mm,
-                          layer_z=p.layer_z)
+                          layer_z=p.layer_z, filament_mm=diameter)
             zone_reports.append(dict(name=name, **r))
     return Report(problems, notes, round(max_flow, 2), zone_reports)
 

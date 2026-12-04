@@ -20,9 +20,12 @@ X1's purge into the chute at negative x, are left out):
 - no move pushing plastic faster than the filament's flow limit (`filament_max_volumetric_speed`; soft TPU
   buckles in the extruder when pushed harder), speed and flow overrides (M220, M221) included. Each move is given the
   benefit of the file's rounding (X and Y to 3 decimals, E to 5), so a tiny rounded move isn't mistaken for speed;
-- prime and wipe towers are held to all of these like the model, and left out of the zone measures.
+- prime and wipe towers are held to all of these like the model, and left out of the zone measures;
+- coordinate resets (G92 X/Y/Z) are followed, and the file's filament diameter sets the plastic. What it doesn't
+  model (arcs in radius form, filaments of different diameters) fails the file rather than passing it unchecked.
 
-The limits come from the settings block the slicer writes into the file, so they are the slicer's own; one the file
+The limits come from the settings block the slicer writes into the file, so they are the slicer's own (with
+several filaments, the strictest one's, as which filament prints which line isn't tracked); one the file
 doesn't give is reported as a problem, never passed unchecked. `--max-flow` can only lower the flow limit.
 
 What it measures, per zone (`--project`: our project's firm arch zone and the rest of the insole, on that
