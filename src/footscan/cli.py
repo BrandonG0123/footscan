@@ -298,7 +298,7 @@ def cmd_insole(args) -> int:
         print(f"footscan insole: --firm-infill is 0 (one infill everywhere) or a percentage above the print's own "
               f"{FIRM_ABOVE_PCT}% and at most 100, not {args.firm_infill}", file=sys.stderr)
         return 1
-    params = with_build(replace(params, surface=args.surface, arch_wall=args.arch_wall,
+    params = with_build(replace(params, surface=args.surface, arch_wall=args.arch_wall, contact_outer=args.contact_outer,
                                 firm_infill_pct=args.firm_infill), args.build)
     try:
         mesh, units, _ = to_millimetres(load_geometry(args.mesh))
@@ -619,6 +619,9 @@ def main(argv=None) -> int:
     ins.add_argument("--no-arch-wall", dest="arch_wall", action="store_false",
                      help="designed top only: stop the top at the outline's inner edge, without the arch wall that "
                           "leans out over it up the inside of the shoe, following the scanned arch")
+    ins.add_argument("--no-outer-contact", dest="contact_outer", action="store_false",
+                     help="designed top: leave the outer side of the midfoot low (the inner side and the middle only "
+                          "follow the scan), as before 4 Dec 2026")
     from .insole import InsoleParams as _IP
 
     ins.add_argument("--firm-infill", type=int, default=_IP.firm_infill_pct, metavar="PERCENT",
