@@ -662,8 +662,10 @@ replaces (`review-spec.json` `stock_insole_mm`; the review packet's
 or one thicker than the stock insole).
 
 The cover is **not printed**: cut it from a sheet with the paper template
-(the same outline; the template says so) and glue it over the whole top,
-heel cup and arch included. The print notes say what to buy and how. The
+(the same outline; the template says so; where the designed top has an
+arch wall, along the arch it follows the template's long dashes instead, so
+it covers the wall's top too) and glue it over the whole top, heel cup and
+arch included. The print notes say what to buy and how. The
 shell's top is the finished top less the cover: worn without it, the foot
 sits lower on bare TPU, so the notes say not to. The summary sheet gives
 the cover and the thickness with it, and tells the wearer to take the
