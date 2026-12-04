@@ -90,7 +90,7 @@ def test_the_arch_wall_is_at_least_its_least_thickness_everywhere(made):
     X, Y = np.meshgrid(S["xs"], S["ys"])
     on = S["on_wall"]
     under = insole.ARCH_WALL_RISE * shapely.distance(S["outline"], shapely.points(X[on], Y[on]))
-    assert np.all(S["top"][on] - under >= insole.ARCH_WALL_LEAST_MM - 1e-6)
+    assert np.all(S["top"][on] - under >= insole.ARCH_WALL_THINNEST_MM - 1e-6)
     assert walled.mesh.is_watertight and walled.mesh.volume > 0
 
 
@@ -227,3 +227,17 @@ def test_the_preview_colours_the_walls_underside_as_no_fill(made, tmp_path):
     assert lifted.any()
     no_fill = insole.fill_colour(np.array([0.0]))[0][:3]
     assert np.all(np.abs(C[lifted] - no_fill) <= 1)
+
+
+@pytest.mark.parametrize("surface, arch_wall", [("scan", True), ("designed", False), ("designed", True)])
+def test_a_thin_edge_asked_for_is_kept_inside_the_outline_whether_or_not_there_is_a_wall(surface, arch_wall):
+    """The wall's least thickness holds only past the outline: an edge_mm under it is printed as asked elsewhere."""
+    foot = synth.curved_foot("right", leg=False)
+    ins = insole.from_scan(foot, "right", insole.InsoleParams(surface=surface, target_length_mm=275.0,
+                                                              edge_mm=0.6, arch_wall=arch_wall))
+    m = ins.mesh
+    # the top's vertices: those of faces facing up (the side faces stand straight up, the bottom faces down)
+    v = m.vertices[np.unique(m.faces[m.face_normals[:, 2] > 0.05])]
+    on_edge = shapely.distance(ins.surface["outline"].exterior, shapely.points(v[:, 0], v[:, 1])) < 1e-3
+    thinnest = float(v[on_edge, 2].min())
+    assert thinnest == pytest.approx(0.6, abs=0.05)

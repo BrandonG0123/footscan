@@ -436,6 +436,9 @@ ARCH_WALL_RISE = 1.0        # its underside rises this many mm per mm out from t
 ARCH_WALL_MIN_MM = 3.0      # it ends where it would be thinner than this, top to underside straight up (2.1 mm
                             # square to its 45-degree underside)
 ARCH_WALL_LEAST_MM = 1.0    # a wall reaching less far than this past the edge is left off (a sliver)
+ARCH_WALL_THINNEST_MM = 1.0  # past the outline, the wall's top stays at least this far above its underside (only its
+                             # rounded rim's corner gets this thin; inside the outline the bed is the bottom and the
+                             # base and bevel settings alone set the thickness)
 ARCH_WALL_SMOOTH_MM = 6.0   # its reach is smoothed along the foot over this
 ARCH_WALL_RIM_MM = 4.0      # the top's corner at its rim is rounded to this radius (edge_roll_mm's)...
 ARCH_WALL_BLEND_MM = 6.0    # ...blending from the outline's edge_roll_mm where the wall reaches less than this
@@ -1037,7 +1040,7 @@ def build(foot_mesh, foot: str, params: InsoleParams | None = None) -> Insole:
     top = base + above
 
     # 5d. the arch wall's underside: off the bed past the outline's edge, rising ARCH_WALL_RISE mm per mm out (0 on
-    # the outline: the bottom there is the bed). The top stays at least ARCH_WALL_LEAST_MM above it (_arch_wall ends
+    # the outline: the bottom there is the bed). The top stays at least ARCH_WALL_THINNEST_MM above it (_arch_wall ends
     # the wall where it would be thinner than ARCH_WALL_MIN_MM, so this only holds the rounded rim's corner)
     def underside(Xa, Ya):
         return ARCH_WALL_RISE * shapely.distance(outline, shapely.points(Xa, Ya))
@@ -1045,7 +1048,7 @@ def build(foot_mesh, foot: str, params: InsoleParams | None = None) -> Insole:
     on_wall = np.zeros(X.shape, bool)
     if arch_wall is not None:
         on_wall = shapely.contains_xy(footprint, X, Y) & ~in_out
-        top[on_wall] = np.maximum(top[on_wall], underside(X[on_wall], Y[on_wall]) + ARCH_WALL_LEAST_MM)
+        top[on_wall] = np.maximum(top[on_wall], underside(X[on_wall], Y[on_wall]) + ARCH_WALL_THINNEST_MM)
     top = np.where(in_out | on_wall, top, np.nan)
 
     # 6. the solid: extrude the outline (with the arch wall's plan) 1 mm, refine, and lift every vertex: the top
@@ -1067,7 +1070,8 @@ def build(foot_mesh, foot: str, params: InsoleParams | None = None) -> Insole:
         h = base_at(v[:, 0], d, w) + forefoot(np.maximum(interp(np.c_[v[:, 1], v[:, 0]]) - roll_at(v[:, 0], d, w), 0.0),
                                               v[:, 0])
         low = np.zeros(len(v)) if arch_wall is None else underside(v[:, 0], v[:, 1])
-        h = np.maximum(h, low + ARCH_WALL_LEAST_MM)
+        # only on the wall, past the outline (low > 0): elsewhere the requested base and edge stand as they are
+        h = np.where(low > 0, np.maximum(h, low + ARCH_WALL_THINNEST_MM), h)
         v[:, 2] = low + v[:, 2] * (h - low)
         return v
 
