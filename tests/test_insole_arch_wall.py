@@ -374,3 +374,7 @@ def test_the_insole_3mf_declares_the_prefix_of_its_firm_zone_note_and_the_sheet_
     sheet = insole.summary_html(walled, "test", synthetic=True)
     assert "Only the Bambu project made by python -m footscan.bambu carries it" in sheet
     assert "inner heel cup rim" in sheet
+    assert "one uniform stiffness" not in sheet           # the sheet doesn't say both
+    plain = insole.from_scan(synth.curved_foot("right", leg=False), "right",
+                             insole.InsoleParams(surface="designed", target_length_mm=275.0, firm_infill_pct=0))
+    assert "one uniform stiffness" in insole.summary_html(plain, "test", synthetic=True)

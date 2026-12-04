@@ -2114,7 +2114,7 @@ anything and is not equivalent to, or a substitute for, a prescribed orthotic. N
 
 <h2>What this device is</h2>
 <p>A <b>first fit</b>: {surface_text(p, r)}.
-<b>No posting, no correction, one uniform stiffness.</b> Its purpose is to check fit and comfort while walking.</p>
+<b>No posting, no correction{'' if r.get('firm_zone') else ', one uniform stiffness'}.</b>{' Its stiffness: see the Stiffness row.' if r.get('firm_zone') else ''} Its purpose is to check fit and comfort while walking.</p>
 
 <p><b>Fitting:</b> take the shoe's own insole out first; this insole replaces it, never goes on top of it.</p>
 

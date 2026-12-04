@@ -484,7 +484,7 @@ def _firm(zone):
     import shapely
 
     poly, pct = zone.get("polygon"), zone.get("infill_pct")
-    if isinstance(pct, bool) or not isinstance(pct, (int, float)) or pct != int(pct):
+    if isinstance(pct, bool) or not isinstance(pct, (int, float)) or not np.isfinite(pct) or pct != int(pct):
         return None                                  # a whole percentage, not rounded from something else
     pct = int(pct)
     try:
