@@ -459,10 +459,41 @@ def test_the_sheet_says_the_outer_side_is_followed_and_how_high_it_stands(curled
     highest point past the heel cup, and asks for the outer border to be checked; without, it reads as before."""
     follows, cut = curled
     o = follows.report["outer_side"]
-    assert o is not None and o["off_table_mm"] > follows.params.base_mm and o["at_mm"] > 0
+    assert o is not None and o["off_table_mm"] > follows.params.base_mm
+    x0, x1 = follows.report["base_taper_x_mm"]
+    L = x1 - x0
+    assert insole.DESIGN_CUP_TO[1] * L <= o["at_mm"] - x0 <= follows.params.forefoot_full_at * L   # past the cup, by the ball
+    S = follows.surface
+    mid = np.median(S["ys"][np.any(S["under_foot"], axis=1)])
+    assert o["y_mm"] < mid - 10.0                    # on the outer side (-y for a right foot), not by the middle
     assert cut.report["outer_side"] is None
     sheet = insole.summary_html(follows, "test", synthetic=True)
-    assert "the outer side too" in sheet and f"{o['off_table_mm']:g} mm off the table" in sheet
+    assert "The outer side is followed too" in sheet and f"{o['off_table_mm']:g} mm off the table" in sheet
     assert "check the outer border of the midfoot for pressure marks" in sheet
     plain = insole.summary_html(cut, "test", synthetic=True)
     assert "under the inner side of the midfoot it follows the scanned sole itself" in plain
+
+
+def test_the_edge_row_measures_the_outer_side_from_where_the_heel_cup_ends(curled):
+    """With the outer side followed, the outer edge stands tall just past the heel cup's outer side (DESIGN_CUP_TO),
+    before the heel zone's end the inner side is measured from: the sheet's tallest edge takes that in, and says
+    where each side was measured from; without the outer side it's measured as before, from one place."""
+    follows, cut = curled
+    x0, x1 = follows.report["base_taper_x_mm"]
+    L = x1 - x0
+    e = follows.report["edge_beyond_heel"]
+    assert e["from_mm"]["outer"] == pytest.approx(x0 + insole.DESIGN_CUP_TO[1] * L, abs=0.1)
+    assert e["from_mm"]["inner"] == pytest.approx(x0 + (follows.params.heel_zone + 0.15) * L, abs=0.1)
+    # the outer edge's tallest point between the two starts, read off the solid itself
+    S = follows.surface
+    V = np.asarray(follows.mesh.vertices)
+    on = shapely.distance(S["outline"].exterior, shapely.points(V[:, :2])) < 0.05
+    outer = V[:, 1] < np.median(S["ys"][np.any(S["under_foot"], axis=1)])   # -y: the outer side of a right foot
+    between = V[on & outer & (V[:, 0] >= e["from_mm"]["outer"]) & (V[:, 0] < e["from_mm"]["inner"])]
+    assert len(between) and e["max_mm"] >= round(float(between[:, 2].max()), 1)
+    assert e["side"] == "outer" and e["x"] < e["from_mm"]["inner"]
+    row = insole.edge_row(follows.report, follows.params)
+    assert "on the outer side, where the heel cup ends sooner" in row
+    c = cut.report["edge_beyond_heel"]
+    assert c["from_mm"]["outer"] == c["from_mm"]["inner"]
+    assert "on the outer side, where" not in insole.edge_row(cut.report, cut.params)

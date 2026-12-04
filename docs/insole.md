@@ -913,7 +913,15 @@ sheet's break-in line) now names the outer border of the midfoot.
 `outer_side` gives the outer side's highest point off the table past the
 heel cup's outer side (24% of the length) and where it is, and the sheet
 says the outer side is followed and how high it stands: 13.22 mm off the
-table 62 mm from the heel on the same scan (cloud, 4 Dec 2026).
+table 59 mm from the back of the heel on the same scan (cloud, 4 Dec 2026).
+The sheet's Edge row (the insole's side at its tallest beyond the heel)
+measured the outer edge only from 45% of the length, as the inner, and said
+7.0 mm on the inner side at 136 mm (the Mac's run of the same scan); with
+the outer side followed it now measures the outer edge from where the heel
+cup's outer side ends (24%), says where each side was measured from, and
+reads 13.2 mm on the outer side 58 mm from the back of the heel (cloud, 4
+Dec 2026). That is the edge a shoe's side meets, and where to look for
+pressure marks.
 
 The rest of this section describes the scan top and what all three share
 (caps, outline, heel cup wall, base, edges).

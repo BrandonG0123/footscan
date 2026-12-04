@@ -639,7 +639,9 @@ def packet_markdown(p: dict) -> str:
                  f"{i['heel_cup_rim_mm'].get('back')} mm back, {i['heel_cup_rim_mm'].get('outer')} mm outer side, above "
                  "the base."] if i.get("heel_cup_rim_mm") else []),
               *([f"- Tallest edge forward of the heel: {i['edge_beyond_heel']['max_mm']} mm (base included), {i['edge_beyond_heel']['side']} "
-                 f"side, x {i['edge_beyond_heel']['x']} mm."] if i.get("edge_beyond_heel") else []),
+                 f"side, x {i['edge_beyond_heel']['x']} mm"
+                 + (" (from x {inner} mm inner side, {outer} mm outer side).".format(**i['edge_beyond_heel']['from_mm'])
+                    if i['edge_beyond_heel'].get('from_mm') else ".")] if i.get("edge_beyond_heel") else []),
               f"- Sole seen by the scan: {i['sole']['seen']:.0%} of the footprint, "
               f"{i['sole']['seen_under_arch']:.0%} under the arch." if i.get("sole") else "- Sole coverage: not recorded."]
     if p["other_foot"]:

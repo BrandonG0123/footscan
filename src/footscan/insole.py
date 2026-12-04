@@ -1244,12 +1244,14 @@ def build(foot_mesh, foot: str, params: InsoleParams | None = None) -> Insole:
     # scan LIDAR_nwb_relaxed_R_20261027-151404-2349 at 280 mm, standard, which the sheet didn't say
     outer_report = None
     if p.surface == "designed" and p.contact_outer:
-        band = (in_out & (_across(in_out, Y, foot) < 0) & (X >= x0 + DESIGN_CUP_TO[1] * length)
-                & (X <= x0 + p.forefoot_from * length))
+        # the part only the outer term covers (the inner one is gone by DESIGN_CONTACT_SIDE[0]), to where the outer
+        # term has faded out (forefoot_full_at)
+        band = (in_out & (_across(in_out, Y, foot) < DESIGN_CONTACT_SIDE[0]) & (X >= x0 + DESIGN_CUP_TO[1] * length)
+                & (X <= x0 + p.forefoot_full_at * length))
         if band.any():
             at = np.unravel_index(np.argmax(np.where(band, np.nan_to_num(top, nan=-1.0), -1.0)), top.shape)
-            outer_report = dict(off_table_mm=round(float(top[at]), 2), at_mm=round(float(X[at] - x0), 1),
-                                from_share=DESIGN_CUP_TO[1])
+            outer_report = dict(off_table_mm=round(float(top[at]), 2), at_mm=round(float(X[at]), 1),
+                                y_mm=round(float(Y[at]), 1), from_share=DESIGN_CUP_TO[1])
     firm = _firm_zone(footprint, in_out, X, Y, x0, length, foot, p)
     firm_report = None if firm is None else dict(
         infill_pct=int(p.firm_infill_pct), from_mm=round(float(firm.bounds[0] - x0), 1),
@@ -1304,8 +1306,14 @@ def build(foot_mesh, foot: str, params: InsoleParams | None = None) -> Insole:
         # the whole insole's, and on a flat foot it is the heel's rounded back, not the arch)
         arch_fill=arch_fill,
         # the insole's side at its tallest beyond the heel (the cup's wall is meant to be tall): how high its edge
-        # stands where a shoe's side meets it, after the rounding (5b)
-        edge_beyond_heel=edge_height(mesh, outline, x0 + (p.heel_zone + 0.15) * length, foot, footprint),
+        # stands where a shoe's side meets it, after the rounding (5b). With the designed top's outer side
+        # (contact_outer) the outer edge is measured from where the heel cup's outer side ends (DESIGN_CUP_TO): the
+        # top stands tallest there: 13.2 mm with the base, 58 mm from the back of the heel, on the right sole-up scan
+        # LIDAR_nwb_relaxed_R_20261027-151404-2349 at 280 mm, standard (cloud, 4 Dec 2026), where measuring from the
+        # heel zone's end alone said 7.0 mm on the inner side
+        edge_beyond_heel=edge_height(
+            mesh, outline, x0 + (p.heel_zone + 0.15) * length, foot, footprint,
+            outer_from_x=(x0 + DESIGN_CUP_TO[1] * length if p.surface == "designed" and p.contact_outer else None)),
         # the heel cup as printed: how high its rim stands above the base at the back and along each side
         heel_cup_rim_mm=heel_cup_rim(mesh, outline, x0, length, foot, p.base_mm),
         bed_fit=bed_fit_shape(np.asarray(mesh.vertices)[:, :2], p.bed_mm, exclude=p.bed_exclude),
@@ -1327,7 +1335,7 @@ def build(foot_mesh, foot: str, params: InsoleParams | None = None) -> Insole:
         # and its plan (the insole's own frame); the Bambu project prints it at that infill. None: one density
         firm_zone=firm_report,
         # the designed top's outer side (contact_outer): its highest point off the table past the heel cup, and where
-        # (mm from the back of the heel); None without it
+        # (x and y in the insole's frame: x from the back of the heel, as the Edge row's); None without it
         outer_side=outer_report,
         bottom_width_mm=round(float(outline.bounds[3] - outline.bounds[1]), 1),
         shoe_name=p.shoe_name if outline_from == "shoe" else None,
@@ -1379,27 +1387,46 @@ def heel_cup_rim(mesh, outline, x0: float, length: float, foot: str, base_mm: fl
                 outer=above(min(sides["outer"]) if sides["outer"] else None))
 
 
-def edge_height(mesh, outline, from_x: float, foot: str, footprint=None) -> dict | None:
+def edge_height(mesh, outline, from_x: float, foot: str, footprint=None, outer_from_x: float | None = None) -> dict | None:
     """How tall the insole's side stands at the outline, forward of ``from_x`` (mm, from the bed: the base
     included, as a shoe's side meets it): the highest point of the side wall there (its vertices lie on the
     outline: the solid is the outline extruded and lifted, never moved sideways), where it is, and whether that's
     on the inner (arch) or outer side of the outline's middle line at that point (the output frame's y is toward
     the foot's left: the inner side is +y for a right foot, -y for a left). None if the outline has no edge forward of ``from_x``.
     ``footprint`` (the outline with the arch wall's plan): only where the outline's edge is the insole's side, not
-    where the arch wall goes on from it (the wall's rim is reported with the wall)."""
+    where the arch wall goes on from it (the wall's rim is reported with the wall).
+    ``outer_from_x``: the outer side's edge is taken from there instead (the inner side's still from ``from_x``):
+    where the heel cup's outer side ends earlier than its inner side, and the top beyond it stands high. The result
+    says where each side was measured from (``from_mm``: x, inner and outer)."""
     import shapely
 
     V = np.asarray(mesh.vertices)
     on_edge = shapely.distance(outline.exterior, shapely.points(V[:, :2])) < 0.05
     if footprint is not None:   # the outline's edge where it is the insole's side: not where the arch wall goes on
         on_edge &= shapely.distance(footprint.exterior, shapely.points(V[:, :2])) < 0.05
-    E = V[on_edge & (V[:, 0] >= from_x)]
+    start = from_x if outer_from_x is None else min(from_x, outer_from_x)
+    E = V[on_edge & (V[:, 0] >= start)]
     if not len(E):
         return None
+    _, y0, _, y1 = outline.bounds
+    mids = {}
+
+    def inner(x, y):   # which side of the outline's middle line (the middle found once per x along the outline)
+        k = round(x, 2)
+        if k not in mids:
+            mids[k] = _middle_at(outline, x, (y0 + y1) / 2)
+        return (y > mids[k]) == (foot == "right")
+
+    if outer_from_x is not None:   # each side from its own start
+        keep = np.array([x >= (from_x if inner(x, y) else outer_from_x) for x, y in E[:, :2]], dtype=bool)
+        E = E[keep]
+        if not len(E):
+            return None
     i = int(np.argmax(E[:, 2]))
     x, y, z = (float(v) for v in E[i])
-    mid = _middle_at(outline, x, y)
-    return dict(max_mm=round(z, 1), x=round(x, 1), y=round(y, 1), side="inner" if (y > mid) == (foot == "right") else "outer")
+    side = "inner" if inner(x, y) else "outer"
+    return dict(max_mm=round(z, 1), x=round(x, 1), y=round(y, 1), side=side,
+                from_mm=dict(inner=round(from_x, 1), outer=round(from_x if outer_from_x is None else outer_from_x, 1)))
 
 
 def _rim_height(mesh, outline, footprint) -> float | None:
@@ -2091,8 +2118,12 @@ def edge_row(r: dict, p: InsoleParams) -> str:
                 "square (not rounded)")
     if not e:
         return rounding
+    f = e.get("from_mm") or {}
+    where = ("" if not f else f" (measured forward of {f['inner']:.0f} mm from the back of the heel" +
+             (f" on the inner side and {f['outer']:.0f} mm on the outer side, where the heel cup ends sooner)"
+              if f["outer"] != f["inner"] else ")"))
     return (f"{rounding}; at its tallest {e['max_mm']} mm tall (base included), on the {e['side']} side "
-            f"{e['x']:.0f} mm from the back of the heel")
+            f"{e['x']:.0f} mm from the back of the heel{where}")
 
 
 # The break-in protocol (docs/SAFETY.md, requirement 2), as every summary sheet prints it: the insole's and the
@@ -2110,15 +2141,16 @@ def surface_text(p: InsoleParams, r: dict) -> str:
         d = r.get("design") or {}
         wall = " and an arch wall leaning out over the inner edge" if r.get("arch_wall") else ""
         o = r.get("outer_side")
-        contact = ("under the whole midfoot, the outer side too, it follows the scanned sole itself, smoothed (on the "
-                   "outer side held a little lower where the foot's side rises steeply; there it stands up to "
-                   f"{o['off_table_mm']:g} mm off the table, {o['at_mm']:g} mm from the heel: check the outer border of "
-                   "the midfoot for pressure marks)" if o else
-                   "under the inner side of the midfoot it follows the scanned sole itself, smoothed")
+        height = (f"; along it the top stands up to {o['off_table_mm']:g} mm off the table, {o['at_mm']:g} mm from the "
+                  "heel" if o else "")
+        contact = (f"under the whole midfoot it follows the scanned sole itself, smoothed{wall}. The outer side is "
+                   "followed too, held a little lower where the foot's side rises steeply" + height
+                   + ": check the outer border of the midfoot for pressure marks" if p.contact_outer else
+                   f"under the inner side of the midfoot it follows the scanned sole itself, smoothed{wall}")
         return (f"the top is a smooth standard footbed shape (a heel cup, and an arch ridge along the inner side), not "
                 f"the scanned surface: the arch's height ({d.get('arch_height_mm', '?')} mm) and where it peaks "
                 f"({d.get('arch_peak_share', 0):.0%} of the foot's length from the heel) were measured from the scan; "
-                f"{contact}{wall}. All of it is "
+                f"{contact}. All of it is "
                 f"held under the scanned underside of the foot less {p.relief_mm} mm, smoothed: only where the "
                 f"sole has a narrow pit or a sharp step can it stand up to {SMOOTH_MAY_RAISE_MM + CEILING_OVER_MM:g} mm "
                 f"above that, closer to the foot than {p.relief_mm} mm there. Round the heel's side the cup is a deep "
