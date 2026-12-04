@@ -292,7 +292,7 @@ def cmd_insole(args) -> int:
         return 1
     if params is None:
         params = InsoleParams()
-    params = with_build(replace(params, surface=args.surface), args.build)
+    params = with_build(replace(params, surface=args.surface, arch_wall=args.arch_wall), args.build)
     try:
         mesh, units, _ = to_millimetres(load_geometry(args.mesh))
         print(which)
@@ -321,7 +321,12 @@ def cmd_insole(args) -> int:
         if r.get("arch_fill"):
             a = r["arch_fill"]
             print(f"  arch support as printed: {a['max_mm']} mm above the base, {a['side']} side, {a['share']:.0%} of "
-                  "the foot's length from the heel")
+                  "the foot's length from the heel" + (f"; {a['off_table_mm']} mm off the table at its highest"
+                                                       if a.get("off_table_mm") is not None else ""))
+        if r.get("arch_wall"):
+            w = r["arch_wall"]
+            print(f"  arch wall: {w['from_mm']:g} to {w['to_mm']:g} mm from the heel, up to {w['reach_mm']:g} mm past the "
+                  f"outline's inner edge; bottom on the bed {r['bottom_width_mm']} mm wide (the outline)")
         print(f"  bed: {r['bed_fit']['how']}")
         if r.get("arch_trial"):
             a = r["arch_trial"]
@@ -600,6 +605,9 @@ def main(argv=None) -> int:
                      help="how the top is shaped: designed (a smooth standard footbed with the arch's height and "
                           "position measured from the scan, the default), scan (follows the scanned sole closely) or "
                           "smoothed (the scan smoothed and carried out to the outline's edge)")
+    ins.add_argument("--no-arch-wall", dest="arch_wall", action="store_false",
+                     help="designed top only: stop the top at the outline's inner edge, without the arch wall that "
+                          "leans out over it up the inside of the shoe, following the scanned arch")
     ins.add_argument("--build", default="standard", choices=["standard", "thin", "bare"],
                      help="how it is built: standard (a printed shell under a 2.5 mm soft top cover, 4.5-5 mm at the "
                           "forefoot, the default), thin (a 1 mm cover, 3-3.5 mm, for tight shoes) or bare (the printed "

@@ -41,6 +41,7 @@ PT_PER_MM = 72.0 / 25.4
 PAPER_MM = {"letter": (215.9, 279.4), "a4": (210.0, 297.0)}
 MARGIN_MM = 12.7          # half an inch all round: inside what home printers leave unprinted
 HEADER_MM = 30.0          # top of each page: what the template is, how to check its scale, the legend
+WALL_LINE_MM = 3.5        # ...and one more legend line for an insole with an arch wall
 FOOTER_MM = 8.0           # bottom: page number, scan
 OVERLAP_MM = 20.0         # pages overlap this much along the length, so they can be lined up
 CONTOUR_STEP_MM = 3.0     # a line where the top is 3, 6, 9 ... mm above the base
@@ -251,7 +252,9 @@ def make(insole, scan_label: str, paper: str = "letter", synthetic: bool = False
     x0, y0, x1, y1 = outline.bounds
     ymid = (y0 + y1) / 2
     usable_w = pw - 2 * MARGIN_MM
-    usable_h = ph - 2 * MARGIN_MM - HEADER_MM - FOOTER_MM
+    walled = bool(r.get("arch_wall")) and s.get("footprint") is not None and not s["footprint"].equals(outline)
+    header = HEADER_MM + (WALL_LINE_MM if walled else 0.0)   # one more line in the legend for the arch wall
+    usable_h = ph - 2 * MARGIN_MM - header - FOOTER_MM
     if y1 - y0 > usable_w - 4:
         raise ValueError(f"the insole is {y1 - y0:.0f} mm wide: wider than the {paper} page")
     windows = page_windows(x0 - 2.0, x1 + 2.0, usable_h)
@@ -264,6 +267,9 @@ def make(insole, scan_label: str, paper: str = "letter", synthetic: bool = False
     trims = trim_lines(outline)
     trial_lines = arch_trial_lines(outline, r.get("arch_trial"))
     ring = np.asarray(outline.exterior.coords)
+    # the designed top's arch wall (insole._arch_wall): seen from above it reaches past the outline's inner edge, off
+    # the bed. Drawn long-dashed, so the cover can be cut to reach up over it
+    wall_ring = np.asarray(s["footprint"].exterior.coords) if walled else None
     foot_ring = np.asarray(standing.exterior.coords) if standing is not None else None
     peak = r.get("max_fill_at_mm")
     arch = r.get("arch_fill")  # the arch support as printed (the highest fill is the heel's back on a flat foot)
@@ -285,6 +291,8 @@ def make(insole, scan_label: str, paper: str = "letter", synthetic: bool = False
         pg.add(f"{wx0:.3f} {ymid - usable_w / 2:.3f} {wx1 - wx0:.3f} {usable_w:.3f} re W n")
         pg.add("0 0 0 RG")
         pg.polyline(ring, 0.45, close=True)
+        if wall_ring is not None:
+            pg.polyline(wall_ring, 0.3, dash_mm=(5.0, 1.5), close=True)
         if foot_ring is not None:
             pg.add("0.25 0.25 0.25 RG")
             pg.polyline(foot_ring, 0.3, dash_mm=(2.0, 1.5), close=True)
@@ -353,10 +361,15 @@ def make(insole, scan_label: str, paper: str = "letter", synthetic: bool = False
                 "shoe, or stand on it in your sock.", 7)
         if insole.params.cover_mm:   # the top cover is cut from this outline too (insole.BUILDS, print notes)
             pg.text(MARGIN_MM, top - 25.5, f"Top cover: cut a {insole.params.cover_mm:g} mm sheet of EVA foam, poron or "
-                    "foam-backed fabric along the solid line too, and glue it over the printed insole's whole top.", 7)
+                    "foam-backed fabric along the solid line too" + (" (along the arch, the long dashes)"
+                                                                     if wall_ring is not None else "")
+                    + ", and glue it over the printed insole's whole top.", 7)
+        if wall_ring is not None:
+            pg.text(MARGIN_MM, top - 29.0, "Long dashes: the arch wall, which leans out over the insole's inner edge "
+                    "off the shoe's footbed. Cut the paper along the solid line: the bottom is the solid line.", 7)
         if synthetic:
             pg.add("0.69 0.15 0.12 rg")
-            pg.text(MARGIN_MM, top - 28.5, "SYNTHETIC TEST GEOMETRY: a computer-made shape, not a person's foot.", 8, bold=True)
+            pg.text(MARGIN_MM, top - 28.5 - (WALL_LINE_MM if walled else 0.0), "SYNTHETIC TEST GEOMETRY: a computer-made shape, not a person's foot.", 8, bold=True)
             pg.add("0 0 0 rg")
         # the scale check: a 50 mm square on one page only (the first page with a corner the insole leaves clear;
         # one is enough, and the header names its page) and a 100 mm ruler along the foot of every page
