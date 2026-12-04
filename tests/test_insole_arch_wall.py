@@ -409,7 +409,8 @@ def _curl_gap(ins):
 
 def test_the_designed_top_follows_the_outer_border_of_the_midfoot_as_the_first_print_did(curled):
     """The owner's first print (foot outline, scan top) followed the foot across its whole width; the designed top
-    cut the outer midfoot down (3.5 mm under the foot on average there, on his scan) and he found it flat. It now
+    cut the outer midfoot down (3.5 mm under the foot on average there: right sole-up scan
+    LIDAR_nwb_relaxed_R_20261027-151404-2349, 280 mm, standard, 4 Dec 2026) and he found it flat. It now
     follows the outer side too, never above the sole."""
     follows, cut = curled
     g, g_cut = _curl_gap(follows), _curl_gap(cut)

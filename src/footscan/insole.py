@@ -890,22 +890,23 @@ def _designed_surface(raw, fill, in_sil, in_out, d_in, X, Y, x0, length, foot, p
         contact = np.zeros(raw.shape)
     # the ridge and the cup held under the ceiling as before, total contact under the scan's own (close)
     # the outer side follows the scan too (_contact_weight with outer=True; contact_outer), but under the lower
-    # envelope (room_ceiling): held only to the scan, it climbed the foot's steep outer side to a 13-15 mm lip at the
+    # envelope: held only to the scan, it climbed the foot's steep outer side to a 13-15 mm lip at the
     # foot's edge, and with the "scan" top's own edge a 6 mm step down to a groove before the outline's (right sole-up
     # scan LIDAR_nwb_relaxed_R_20261027-151404-2349, 280 mm, standard, 4 Dec 2026). Under the lower envelope and
-    # carried flat to the outline: 0.4-0.6 mm under the foot along the outer midfoot on average (3.5 mm without)
+    # carried flat to the outline: 0.6-0.8 mm under the foot along the outer midfoot on average (3.5 mm without)
+    # The outer term weighs (1 - the inner term's share across), so the inner side is exactly as without it, and
+    # its lower envelope is built without the heel's weight (round the heel's sides that is the scan itself, steep).
+    top = np.maximum(_soft_min(top, ceiling, SOFT_MIN_MM),   # past the outline too: the edge is sampled across it
+                     _soft_min(contact_w * contact, close, SOFT_MIN_MM))
     if p.contact_outer:
-        outer_w = _contact_weight(s, v, p, outer=True)
-        held = np.minimum(contact, room_ceiling)
+        along = _contact_weight(s, v, p, outer=True)
+        outer_w = along - contact_w                      # along * (1 - the inner term's share across)
+        lower = _ceiling(raw, in_sil, slope, seen_sil=seen_sil)
+        held = np.clip(np.minimum(contact, lower), 0.0, p.max_arch_fill_mm)
         if in_sil.any():   # carried on flat past the foot's edge to the outline's (no groove between the two)
             held = np.where(in_sil, held, held[iy, ix])
-        contact_top = np.maximum(contact_w * contact, outer_w * held)
-        close = _ceiling(raw, in_sil, slope, heel=np.maximum(np.maximum(heel_w, contact_w), outer_w),
-                         seen_sil=seen_sil)
-    else:
-        contact_top = contact_w * contact
-    top = np.maximum(_soft_min(top, ceiling, SOFT_MIN_MM),   # past the outline too: the edge is sampled across it
-                     _soft_min(contact_top, close, SOFT_MIN_MM))
+        close_outer = _ceiling(raw, in_sil, slope, heel=np.maximum(heel_w, along), seen_sil=seen_sil)
+        top = np.maximum(top, _soft_min(outer_w * held, close_outer, SOFT_MIN_MM))
     return np.maximum(top, 0.0), dict(arch_height_mm=round(height, 2), arch_fitted_mm=round(fitted, 2),
                                       arch_room_mm=round(room, 2), arch_peak_share=round(peak, 3))
 
@@ -2032,7 +2033,8 @@ def arch_row(r: dict, p: InsoleParams) -> str | None:
     if not a:
         return None
     text = (f"at most {a['max_mm']} mm above the base, {a['side']} side, {a['share']:.0%} of the foot's length from "
-            f"the heel (highest printed fill from {p.heel_zone:.0%} to {p.forefoot_from:.0%} of the length)")
+            f"the heel (highest printed fill on the inner half from {p.heel_zone:.0%} to {p.forefoot_from:.0%} of the "
+            "length)")
     if a.get("off_table_mm") is not None:
         text += f"; {a['off_table_mm']:g} mm off the table at its highest, base included"
     w = r.get("arch_wall")
@@ -2076,7 +2078,8 @@ def edge_row(r: dict, p: InsoleParams) -> str:
 # The break-in protocol (docs/SAFETY.md, requirement 2), as every summary sheet prints it: the insole's and the
 # printed shoe's (footwear.py) both use this one paragraph.
 BREAK_IN_HTML = """<p>Day 1: 1 h &middot; days 2&ndash;3: 2 h &middot; days 4&ndash;5: 3 h &middot; days 6&ndash;7: 4 h &middot; days 8&ndash;10: 6 h &middot;
-days 11&ndash;14: all day. Check both feet after every session.
+days 11&ndash;14: all day. Check both feet after every session: the arch's edge, the heel cup's rim, the outer border of
+the midfoot and under the ball.
 <b>Stop at once</b> and don't resume until reviewed if anything new hurts (foot, ankle, shin, knee, hip or back),
 a skin mark is still there the next day, a foot feels numb, tingly or burning, or an existing pain gets worse.</p>"""
 
