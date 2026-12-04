@@ -292,8 +292,11 @@ def cmd_insole(args) -> int:
         return 1
     if params is None:
         params = InsoleParams()
-    if not 0 <= args.firm_infill <= 100:
-        print(f"footscan insole: --firm-infill is a percentage from 0 to 100, not {args.firm_infill}", file=sys.stderr)
+    from .insole import FIRM_ABOVE_PCT
+
+    if not (args.firm_infill == 0 or FIRM_ABOVE_PCT < args.firm_infill <= 100):
+        print(f"footscan insole: --firm-infill is 0 (one infill everywhere) or a percentage above the print's own "
+              f"{FIRM_ABOVE_PCT}% and at most 100, not {args.firm_infill}", file=sys.stderr)
         return 1
     params = with_build(replace(params, surface=args.surface, arch_wall=args.arch_wall,
                                 firm_infill_pct=args.firm_infill), args.build)
@@ -620,7 +623,7 @@ def main(argv=None) -> int:
 
     ins.add_argument("--firm-infill", type=int, default=_IP.firm_infill_pct, metavar="PERCENT",
                      help="infill of the firm arch zone (the inner half of the midfoot, the arch support and its "
-                          f"wall), set in the Bambu project as a modifier; 0 for one infill everywhere (default "
+                          f"wall), set in the Bambu project as a modifier; above the print's own 20%%, or 0 for one infill everywhere (default "
                           f"{_IP.firm_infill_pct})")
     ins.add_argument("--build", default="standard", choices=["standard", "thin", "bare"],
                      help="how it is built: standard (a printed shell under a 2.5 mm soft top cover, 4.5-5 mm at the "

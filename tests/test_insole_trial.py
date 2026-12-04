@@ -2,12 +2,13 @@
 cuts and nothing else changed, to print before the whole insole. SYNTHETIC feet only (tests/synth.py)."""
 
 import json
+from pathlib import Path
 
 import numpy as np
 import pytest
 
 import synth
-from footscan import cli, insole
+from footscan import bambu, cli, insole
 
 
 @pytest.fixture(scope="module")
@@ -156,3 +157,24 @@ def test_the_paper_template_marks_where_the_arch_trial_piece_goes(tmp_path):
     text = "".join(p.get_text() for p in pymupdf.open(stream=template.template_pdf(plain, "s", synthetic=True),
                                                      filetype="pdf"))
     assert "arch trial" not in text
+
+
+def test_the_arch_trials_stl_carries_the_firm_zone_so_its_bambu_project_is_as_firm_as_the_insoles(tmp_path):
+    """bambu reads an STL's foot and firm zone from the .json beside it; the trial's STL has one too, so a project made
+    from it prints the arch at the insole's firm infill, not uniform. clear_arch_trial removes it with the rest."""
+    ins = insole.from_scan(synth.curved_foot("right", leg=False), "right",
+                           insole.InsoleParams(surface="designed", target_length_mm=275.0))
+    assert ins.report["firm_zone"]
+    files = insole.write_arch_trial(ins, tmp_path, "right-insole", synthetic=True)
+    *_, notes, firm = bambu._load_insole(Path(files["trial_stl"]))
+    assert firm == bambu._firm(ins.report["firm_zone"]) and "right foot" in notes and "SYNTHETIC" in notes
+    insole.clear_arch_trial(tmp_path, "right-insole")
+    assert not list(tmp_path.glob("right-insole-arch-trial*"))
+
+
+def test_footscan_insole_refuses_a_firm_infill_no_firmer_than_the_print(tmp_path, capsys):
+    foot = tmp_path / "foot.stl"
+    synth.curved_foot("right", leg=False).export(foot)
+    assert cli.main(["insole", str(foot), "--foot", "right", "-o", str(tmp_path / "o"), "--firm-infill", "10"]) == 1
+    assert "above the print's own 20%" in capsys.readouterr().err
+    assert not (tmp_path / "o").exists()

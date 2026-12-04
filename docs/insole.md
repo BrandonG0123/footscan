@@ -863,10 +863,16 @@ The insole 3MF carries that zone as a note (`footscan:firm_zone`), and
 straight up through the insole over the zone, with its own
 `sparse_infill_density`, so the slicer fills it denser and prints the rest
 at the project's 20%. Another slicer ignores the note and prints the insole
-uniform; the print notes say so. On scan 2349 (right, 280 mm, standard;
+uniform, and so does the plain file opened in Bambu Studio itself; the
+print notes and the sheet say so. The infill must be above the project's
+20% (or 0): a zone softer than the print round it would not be firm. The
+zone starts at 22% so that it takes in the whole arch wall (from 24%); that
+also takes in the heel cup's inner rim where it runs into the arch (to
+34%), which the sheet names as a place to check. On scan 2349 (right, 280 mm, standard;
 cloud, 4 Dec 2026) the zone runs 54.0-150.5 mm from the heel and covers
 45.7 cm². How firm is right is not known: nothing printed this way has
-been stood on yet, which is why the trial pairs come at 60% and 100%. It
+been stood on yet, so the first prints should compare two settings (for
+example `--firm-infill 60` and the default 100) by pressing and standing. It
 is the same shape at the same height, not a higher arch, so it is not a
 correction (SAFETY.md); being the firmest part, the inner arch is the place
 to check the skin during the break-in.

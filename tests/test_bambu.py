@@ -514,3 +514,13 @@ def test_a_firm_zone_that_cant_be_read_is_left_off_rather_than_guessed():
     assert bambu._firm('{"polygon": [[0, 0], [1, 0], [1, 1]], "infill_pct": 0}') is None
     assert bambu._firm("not json") is None
     assert bambu._firm({"polygon": [[0, 0], [1, 0], [1, 1]], "infill_pct": 100})["infill_pct"] == 100
+
+
+def test_a_firm_zone_with_bad_numbers_or_a_crossed_outline_is_left_off():
+    tri = [[0, 0], [10, 0], [10, 10]]
+    assert bambu._firm({"polygon": [[0, 0], [float("nan"), 0], [10, 10]], "infill_pct": 70}) is None
+    assert bambu._firm({"polygon": [[0, 0], [10, 10], [10, 0], [0, 10]], "infill_pct": 70}) is None   # a bow tie
+    assert bambu._firm({"polygon": [[0, 0], [5, 0], [10, 0]], "infill_pct": 70}) is None              # flat
+    assert bambu._firm({"polygon": tri, "infill_pct": 70.9}) is None                                   # not whole
+    assert bambu._firm({"polygon": tri, "infill_pct": True}) is None
+    assert bambu._firm({"polygon": tri, "infill_pct": 70.0})["infill_pct"] == 70

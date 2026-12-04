@@ -443,8 +443,12 @@ ARCH_WALL_RISE = 1.0        # its underside rises this many mm per mm out from t
 ARCH_WALL_MIN_MM = 3.0      # it ends where it would be thinner than this, top to underside straight up (2.1 mm
                             # square to its 45-degree underside)
 ARCH_WALL_LEAST_MM = 1.0    # a wall reaching less far than this past the edge is left off (a sliver)
-FIRM_ZONE_FROM = 0.22   # the firm zone runs from this share of the foot's length (past the heel cup's middle) to the
-                        # ball (forefoot_from): the arch support's band, its wall included. A JUDGMENT
+FIRM_ZONE_FROM = 0.22   # the firm zone runs from this share of the foot's length to the ball (forefoot_from): the
+                        # arch support's band, its wall included from where it starts (ARCH_WALL_ALONG, 24%). So it
+                        # takes in the heel cup's inner side where that runs on into the arch (DESIGN_CUP_TO_INNER, to
+                        # 34%): the sheet names that rim as a place to check. A JUDGMENT
+FIRM_ABOVE_PCT = 20     # the zone must be firmer than the print around it: the Bambu project's own infill
+                        # (bambu.TPU_INSOLE_PROCESS, 20%), or it would be a soft zone the sheet calls firm
 ARCH_WALL_PAST_FOOT_MM = 2.0  # it may reach this far past the foot's scanned edge (the foot outline's own margin_mm),
                               # so its rounded rim is beside the arch's border, not under it
 ARCH_WALL_THINNEST_MM = 1.0  # past the outline, the wall's top stays at least this far above its underside (only its
@@ -466,6 +470,9 @@ def _firm_zone(footprint, in_out, X, Y, x0, length, foot, p):
 
     if not p.firm_infill_pct:
         return None
+    if not FIRM_ABOVE_PCT < p.firm_infill_pct <= 100:
+        raise InsoleError(f"firm_infill_pct {p.firm_infill_pct}: the firm arch zone's infill is above the print's own "
+                          f"{FIRM_ABOVE_PCT}% and at most 100% (0 for none)")
     xs = X[0]
     s = (xs - x0) / length
     mids = []
@@ -1663,9 +1670,11 @@ def write_3mf(mesh, path: Path, title: str, notes: str, bed_mm: float = 256.0, e
 
     verts = "".join(f'<vertex x="{x:.4f}" y="{y:.4f}" z="{z:.4f}"/>' for x, y, z in V)
     tris = "".join(f'<triangle v1="{a}" v2="{b}" v3="{d}"/>' for a, b, d in F)
+    # a metadata name with a prefix (footscan:...) needs that prefix declared on the model (3MF core spec)
+    ns = f' xmlns:footscan="{FOOTSCAN_3MF_NS}"' if metadata else ""
     model = (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
-        f'<model unit="millimeter" xml:lang="en-US" xmlns="{THREEMF_CORE}">'
+        f'<model unit="millimeter" xml:lang="en-US" xmlns="{THREEMF_CORE}"{ns}>'
         f'<metadata name="Title">{escape(title)}</metadata>'
         '<metadata name="Application">footscan</metadata>'
         f'<metadata name="Description">{escape(notes)}</metadata>'
@@ -1751,6 +1760,9 @@ Take the shoe's own insole out first: this insole replaces it. Never wear it on 
 """
 
 
+FOOTSCAN_3MF_NS = "https://github.com/BrandonG0123/footscan/3mf/2026"   # the footscan: prefix of a 3MF's own notes
+
+
 def firm_metadata(insole: "Insole") -> dict:
     """The 3MF's note of the firm zone (report["firm_zone"]) for bambu.py, which makes it a modifier; none without."""
     zone = insole.report.get("firm_zone")
@@ -1763,9 +1775,11 @@ def firm_text(r: dict) -> str:
     if not z:
         return "Uniform: one infill for the whole insole (no firm zone)."
     return (f"Firm arch zone: the inner half from {z['from_mm']} to {z['to_mm']} mm from the heel (the arch support, "
-            f"its wall included) printed at {z['infill_pct']}% infill, the rest at the print's own; a modifier in "
-            "the Bambu project, the shape unchanged. Firmer under the arch than anywhere else: check the inner arch "
-            "for pressure marks.")
+            f"its wall included, and the heel cup's inner rim where it runs into the arch) set to {z['infill_pct']}% "
+            f"infill, the rest at the print's own ({FIRM_ABOVE_PCT}% in the Bambu project); the shape unchanged. Only "
+            "the Bambu project made by python -m footscan.bambu carries it: printed from the plain .3mf or .stl, the "
+            "insole is one infill throughout. Record below which was printed. Where it is used, it is firmer under "
+            "the arch than anywhere else: check the inner arch and the inner heel cup rim for pressure marks.")
 
 
 def firm_notes(r: dict) -> str:
@@ -2251,12 +2265,13 @@ def clear_arch_trial(out_dir: Path, name: str) -> None:
     """Remove the arch trial files an earlier run wrote under this name (only the names ``write_arch_trial``
     writes), so a trial left from another make is never printed as this insole's: the CLI does this before every
     insole it writes, with --trial or without."""
-    for end in (".3mf", ".stl", ".txt"):
+    for end in (".3mf", ".stl", ".txt", ".json"):
         (Path(out_dir) / f"{name}-arch-trial{end}").unlink(missing_ok=True)
 
 
 def write_arch_trial(insole: Insole, out_dir: Path, name: str, synthetic: bool = False) -> dict:
-    """``<name>-arch-trial.3mf``, ``.stl`` and ``.txt`` (what it is, how to print it, what to look at) in out_dir:
+    """``<name>-arch-trial.3mf``, ``.stl``, ``.json`` (beside the STL: foot, firm zone) and ``.txt`` (what it is, how
+    to print it, what to look at) in out_dir:
     the midfoot piece (``arch_trial``), to print before the whole insole. Its numbers go in insole.report as
     ``arch_trial``."""
     mesh, rep = arch_trial(insole)
@@ -2270,6 +2285,12 @@ def write_arch_trial(insole: Insole, out_dir: Path, name: str, synthetic: bool =
                     "insole: a test piece, never stood or walked on.", bed_mm=insole.params.bed_mm,
               angle_deg=rep["angle_deg"], metadata=firm_metadata(insole))
     mesh.export(files["trial_stl"])
+    # beside the STL, as beside the insole's: which foot and the firm zone, so a Bambu project made from the STL
+    # prints the arch as firm as the insole's (bambu._load_insole)
+    files["trial_json"] = out / f"{name}-arch-trial.json"
+    files["trial_json"].write_text(json.dumps(dict(synthetic=synthetic, foot=insole.foot, arch_trial=True,
+                                                   firm_zone=insole.report.get("firm_zone")), indent=2),
+                                   encoding="utf-8")
     arch = (f"Its arch support stands {rep['arch_fill_mm']} mm above the base at its highest, as on the insole."
             if rep["arch_fill_mm"] is not None else
             "It doesn't hold the arch support's highest point (none was read, or the piece was moved to stay inside "

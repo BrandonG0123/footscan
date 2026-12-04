@@ -2,6 +2,8 @@
 past the outline's inner edge (insole._arch_wall, InsoleParams.arch_wall), with the bottom on the bed still the
 outline. SYNTHETIC feet only (tests/synth.py); no number here is from a person."""
 
+import xml.etree.ElementTree as ET
+import zipfile
 from pathlib import Path
 
 import numpy as np
@@ -9,7 +11,7 @@ import pytest
 import shapely
 
 import synth
-from footscan import insole
+from footscan import bambu, insole
 
 
 @pytest.fixture(scope="module")
@@ -343,3 +345,32 @@ def test_no_firm_zone_when_asked_for_one_infill_and_the_sheet_says_which(made, t
     files = insole.write_outputs(walled, tmp_path, "right-insole", "test", synthetic=True)
     assert "Firm arch zone" in Path(files["notes"]).read_text()
     assert "footscan:firm_zone" in insole.read_3mf(files["threemf"])["metadata"]
+
+
+def test_a_firm_zone_no_firmer_than_the_print_round_it_is_refused():
+    """The zone is above the Bambu project's own infill or not at all: at or below it, it would be a soft zone the
+    sheet calls firm."""
+    assert insole.FIRM_ABOVE_PCT == int(bambu.TPU_INSOLE_PROCESS["sparse_infill_density"].rstrip("%"))
+    for pct in (insole.FIRM_ABOVE_PCT, 10, 101):
+        with pytest.raises(insole.InsoleError, match="firm_infill_pct"):
+            insole.from_scan(synth.curved_foot("right", leg=False), "right",
+                             insole.InsoleParams(surface="designed", target_length_mm=275.0, firm_infill_pct=pct))
+
+
+def test_the_insole_3mf_declares_the_prefix_of_its_firm_zone_note_and_the_sheet_says_where_it_applies(made, tmp_path):
+    """A 3MF metadata name with a prefix needs that prefix declared on the model (3MF core spec); a file without the
+    note is as before. The sheet says the zone is only in the Bambu project, so a plain-file print isn't signed off
+    as firm."""
+    walled, _, _ = made
+    files = insole.write_outputs(walled, tmp_path, "right-insole", "test", synthetic=True)
+    with zipfile.ZipFile(files["threemf"]) as z:
+        model = z.read("3D/3dmodel.model").decode()
+    assert f'xmlns:footscan="{insole.FOOTSCAN_3MF_NS}"' in model and 'name="footscan:firm_zone"' in model
+    ET.fromstring(model)
+    plain = tmp_path / "plain.3mf"
+    insole.write_3mf(walled.mesh, plain, title="t", notes="n")
+    with zipfile.ZipFile(plain) as z:
+        assert "xmlns:footscan" not in z.read("3D/3dmodel.model").decode()
+    sheet = insole.summary_html(walled, "test", synthetic=True)
+    assert "Only the Bambu project made by python -m footscan.bambu carries it" in sheet
+    assert "inner heel cup rim" in sheet

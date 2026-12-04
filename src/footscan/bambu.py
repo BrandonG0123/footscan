@@ -481,13 +481,20 @@ def _firm(zone):
             return None
     if not isinstance(zone, dict):
         return None
+    import shapely
+
     poly, pct = zone.get("polygon"), zone.get("infill_pct")
+    if isinstance(pct, bool) or not isinstance(pct, (int, float)) or pct != int(pct):
+        return None                                  # a whole percentage, not rounded from something else
+    pct = int(pct)
     try:
         pts = np.asarray(poly, float)
-        pct = int(pct)
     except (TypeError, ValueError):
         return None
-    if pts.ndim != 2 or pts.shape[1] != 2 or len(pts) < 3 or not 0 < pct <= 100:
+    if pts.ndim != 2 or pts.shape[1] != 2 or len(pts) < 3 or not np.isfinite(pts).all() or not 0 < pct <= 100:
+        return None
+    shape = shapely.Polygon(pts)
+    if not shape.is_valid or shape.area <= 0:        # crossing itself, or flat: no block to fill
         return None
     return dict(polygon=pts.tolist(), infill_pct=pct)
 
