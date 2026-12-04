@@ -177,5 +177,104 @@ def test_the_firm_zone_of_our_bambu_project_comes_back_in_the_plates_bed_coordin
         gcode_check.zones_from_project(out, plate=3)
 
 
+def test_the_printer_may_heat_to_the_filaments_top_temperature_to_purge_but_not_while_printing_the_model():
+    """An X1's start sequence heats past the printing temperature to purge; that is held to the filament's top
+    temperature (nozzle_temperature_range_high), the model's own lines to the printing temperature."""
+    settings = SETTINGS + "; nozzle_temperature_range_high = 250\n"
+    purge = ("; FEATURE: Custom", "M109 S250", "G1 X-48.2 Y20 E5 F300")
+    assert gcode_check.check(gcode([lines(100, 100, 20, 2.0, 0.2)], settings=settings, start=purge)).ok
+    too_hot = ("; FEATURE: Custom", "M109 S270", "G1 X-48.2 Y20 E5 F300")
+    r = gcode_check.check(gcode([lines(100, 100, 20, 2.0, 0.2)], settings=settings, start=too_hot))
+    assert any("270 C in the printer's own sequence" in p for p in r.problems)
+    body = lines(100, 100, 20, 2.0, 0.2)
+    model_hot = [body[:1] + ["M104 S250"] + body[1:]]
+    r = gcode_check.check(gcode(model_hot, settings=settings, start=purge))
+    assert any("250 C while printing the model" in p for p in r.problems)
+
+
+@pytest.mark.parametrize("key", ["printable_area", "nozzle_temperature", "hot_plate_temp",
+                                 "filament_max_volumetric_speed"])
+def test_a_limit_the_file_does_not_give_is_a_problem_not_a_pass(key):
+    settings = "\n".join(line for line in SETTINGS.splitlines() if not line.startswith(f"; {key}"))
+    if key == "nozzle_temperature":
+        settings = "\n".join(line for line in settings.splitlines() if "nozzle_temperature" not in line)
+    r = gcode_check.check(gcode([lines(100, 100, 20, 2.0, 0.2)], settings=settings + "\n"))
+    assert not r.ok and any("could not check" in p for p in r.problems)
+
+
+def test_a_flow_limit_given_can_only_lower_the_files_own():
+    fast = gcode([lines(100, 100, 20, 2.0, 0.2, speed=200.0)])
+    assert not gcode_check.check(fast, gcode_check.Limits(max_flow_mm3s=50.0)).ok      # still the file's 3.6
+    slow = gcode([lines(100, 100, 20, 2.0, 0.2, speed=30.0)])                          # 2.7 mm^3/s
+    assert not gcode_check.check(slow, gcode_check.Limits(max_flow_mm3s=2.0)).ok
+    for bad in (0.0, -1.0):
+        with pytest.raises(ValueError, match="above 0"):
+            gcode_check.check(slow, gcode_check.Limits(max_flow_mm3s=bad))
+
+
+def test_tiny_moves_rounded_in_the_file_are_not_flagged_as_too_fast():
+    """A curve cut into 0.02 mm pieces at the limit: the file's rounding alone puts some of them over it."""
+    out = ["; FEATURE: Outer wall", "G1 X100 Y100 Z0.2 F9000"]
+    x = 100.0
+    for _ in range(200):
+        x += 0.0203
+        out.append(f"G1 X{x:.3f} Y100 E{e_for(0.0203):.5f} F{3.6 / (0.45 * 0.2) * 60:.0f}")
+    assert gcode_check.check(gcode([out])).ok
+
+
+def test_a_line_crossing_the_no_print_corner_with_both_ends_outside_it_is_a_problem():
+    crossing = ["; FEATURE: Brim", "G1 X10 Y35 Z0.2 F9000", f"G1 X25 Y5 E{e_for(33.5):.5f} F1800"]
+    r = gcode_check.check(gcode([crossing + lines(100, 100, 20, 2.0, 0.2)]))
+    assert any("no-print corner" in p for p in r.problems)
+
+
+def test_an_arc_bulging_off_the_bed_is_a_problem_though_its_ends_are_on_it():
+    # a half circle from (250, 100) to (250, 120) about (250, 110), counter-clockwise: through x = 260
+    arc = ["; FEATURE: Outer wall", "G1 X250 Y100 Z0.2 F9000", f"G3 X250 Y120 I0 J10 E{e_for(31.4):.5f} F1500"]
+    r = gcode_check.check(gcode([arc]))
+    assert any("off the printable area" in p for p in r.problems)
+
+
+def test_a_thicker_first_layer_is_measured_at_its_own_height():
+    """First layer 0.3 mm, then 0.2: 20% lines on each (the first layer's 1.5x as thick) read 20%, not the 23%
+    that dividing the first layer's plastic by 0.2 mm would give."""
+    layers = [lines(40, 40, 40, 2.25, 0.3)] + [lines(40, 40, 40, 2.25, 0.3 + 0.2 * k) for k in (1, 2)]
+    layers[0] = [ln.replace(f"E{e_for(40):.5f}", f"E{e_for(40, height=0.3):.5f}") for ln in layers[0]]
+    [z] = gcode_check.check(gcode(layers), zones={"z": [[40, 40], [80, 40], [80, 80], [40, 80]]}).zones
+    assert z["infill"] == pytest.approx(0.2, abs=0.02)
+
+
+def test_without_layer_markers_the_infill_is_not_measured_and_the_report_says_why():
+    text = gcode([lines(40, 40, 40, 2.25, 0.2)]).replace("; CHANGE_LAYER\n", "")
+    r = gcode_check.check(text, zones={"z": [[40, 40], [80, 40], [80, 80], [40, 80]]})
+    assert r.zones[0]["infill"] is None and any("no layer markers" in n for n in r.notes)
+
+
+def test_the_command_line_gives_a_one_line_error_for_a_missing_plate_or_an_unsaid_plate(tmp_path, capsys):
+    packed = tmp_path / "x.gcode.3mf"
+    with zipfile.ZipFile(packed, "w") as z:
+        z.writestr("Metadata/plate_1.gcode", gcode([lines(100, 100, 20, 2.0, 0.2)]))
+    assert gcode_check.main([str(packed)]) == 0
+    assert gcode_check.main([str(packed), "--plate", "3"]) == 2
+    assert capsys.readouterr().out.strip().splitlines()[-1].startswith("error: x.gcode.3mf has no Metadata/plate_3")
+    plain = tmp_path / "x.gcode"
+    plain.write_text(gcode([lines(100, 100, 20, 2.0, 0.2)]))
+    assert gcode_check.main([str(plain), "--project", str(tmp_path / "p.3mf")]) == 2
+    assert "say which plate" in capsys.readouterr().out
+
+
+def test_a_firm_zone_covering_the_whole_insole_leaves_no_rest_zone_rather_than_failing(tmp_path, profiles):
+    oval = trimesh.creation.cylinder(radius=1.0, height=8.0, sections=64)
+    oval.apply_scale([60.0, 30.0, 1.0])
+    oval.apply_translation([100.0, 0.0, 4.0])
+    zone = dict(infill_pct=70, polygon=[[30.0, -40.0], [170.0, -40.0], [170.0, 40.0], [30.0, 40.0]])
+    f = tmp_path / "right.3mf"
+    write_3mf(oval, f, title="right", notes="Footscan first-fit insole.", metadata={"footscan:firm_zone": json.dumps(zone)})
+    out = tmp_path / "p.3mf"
+    bambu.tpu_project([f], out, profiles, bed_type="High Temp Plate", **X1C)
+    zones = gcode_check.zones_from_project(out, plate=1)
+    assert list(zones) == ["firm arch zone"]
+
+
 # the Bambu profile stand-in and printer names, as in test_bambu.py
 from test_bambu import X1C, profiles  # noqa: F401

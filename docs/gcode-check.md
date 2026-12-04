@@ -11,13 +11,16 @@ slicer wrote, before it goes to the printer, and measures how firm each zone was
 What it checks, on every extruding move of the model (the printer's own start and end sequences, such as the
 X1's purge into the chute at negative x, are left out):
 
-- inside the bed's printable area and height, and outside the no-print corner (`bed_exclude_area`);
+- inside the bed's printable area and height, and outside the no-print corner (`bed_exclude_area`), checked at
+  points 1 mm apart along every line and arc, not only at their ends;
 - not at or below the bed;
-- no nozzle or bed temperature above what the file's own filament settings say;
+- no nozzle or bed temperature above what the file's own filament settings say (the printer's own purge may heat to
+  the filament's top temperature, `nozzle_temperature_range_high`);
 - no move pushing plastic faster than the filament's flow limit (`filament_max_volumetric_speed`; soft TPU
   buckles in the extruder when pushed harder).
 
-The limits come from the settings block the slicer writes into the file, so they are the slicer's own.
+The limits come from the settings block the slicer writes into the file, so they are the slicer's own; one the file
+doesn't give is reported as a problem, never passed unchecked. `--max-flow` can only lower the flow limit.
 
 What it measures, per zone (`--project`: our project's firm arch zone and the rest of the insole, on that
 plate's bed; `--zones`: any plan outlines as JSON):

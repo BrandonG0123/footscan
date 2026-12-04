@@ -8,7 +8,9 @@ questions:
    outside the printer's no-print corner; no nozzle or bed temperature is set above what the file's own filament
    settings say; no move pushes plastic faster than the filament's flow limit (soft TPU buckles in the extruder
    when pushed too hard). The printer's own start and end sequences (wipe, purge into the chute at negative x,
-   calibration) are left out of the bounds check: they are the printer maker's, not ours.
+   calibration) are left out of the bounds check: they are the printer maker's, not ours. Their temperatures are
+   held to the filament's top temperature (``nozzle_temperature_range_high``), since an X1 heats past the printing
+   temperature to purge. A limit the file doesn't give is a problem, not a pass: unchecked is not safe.
 2. Did the firm arch zone really print firmer? For each zone given (a plan polygon, mm, in bed coordinates),
    the plastic laid as infill inside it is divided by the area that infill covered, layer by layer, which gives
    the fill fraction the slicer actually printed there. That is a check on the modifier in our Bambu project
@@ -16,7 +18,7 @@ questions:
 
 The fill fraction is measured from the toolpaths on a grid of ``cell_mm`` squares: a square counts as covered
 on a layer if any infill line passes through it, so squares cut by the zone's edge or by a wall count in full
-and the figure reads a little low. It is a comparison between zones of the same file, not a lab number.
+and the figure reads low in narrow zones. It is a comparison between zones of the same file, not a lab number.
 """
 from __future__ import annotations
 
@@ -46,10 +48,16 @@ _LAYER = re.compile(r";\s*(?:LAYER_CHANGE|CHANGE_LAYER)\b", re.IGNORECASE)
 # printer maker's (wipe, purge into the chute), not the model, whatever feature label came last.
 _MACHINE_END = re.compile(r";\s*MACHINE_END_GCODE_START\b", re.IGNORECASE)
 
+# Flow is judged only on moves at least this long: on shorter ones the rounding of X, Y (3 decimals) and E
+# (5 decimals) in the file alone can move the figure by more than the tolerance, and slicers run TPU at its limit.
+MIN_FLOW_MOVE_MM = 0.5
+BOUNDS_STEP_MM = 1.0       # moves are checked against the bed and the no-print corner at points this far apart
+
 
 @dataclass
 class Move:
-    """One extruding move: start and end (mm), filament pushed (mm of filament), speed (mm/s), and its feature."""
+    """One extruding move: start and end (mm), filament pushed (mm of filament), path length (mm), speed (mm/s),
+    its feature and layer, and for an arc (G2/G3) its centre and direction."""
     x0: float
     y0: float
     x1: float
@@ -60,16 +68,17 @@ class Move:
     speed: float
     feature: str
     layer: int
+    arc: tuple[float, float, bool] | None = None      # (centre x, centre y, clockwise)
 
 
 @dataclass
 class Parsed:
     moves: list[Move] = field(default_factory=list)
-    nozzle_temps: list[tuple[int, float]] = field(default_factory=list)    # (line number, degrees C)
-    bed_temps: list[tuple[int, float]] = field(default_factory=list)
+    # (line number, degrees C, set during the printer's own sequences?)
+    nozzle_temps: list[tuple[int, float, bool]] = field(default_factory=list)
+    bed_temps: list[tuple[int, float, bool]] = field(default_factory=list)
     settings: dict[str, str] = field(default_factory=dict)
-    max_z: float = 0.0
-    layer_heights: dict[int, float] = field(default_factory=dict)          # layer index -> its z
+    layer_z: dict[int, float] = field(default_factory=dict)    # layer index -> z of its first extruding move
 
 
 def read_gcode(path: Path, plate: int = 1) -> str:
@@ -86,17 +95,20 @@ def read_gcode(path: Path, plate: int = 1) -> str:
     return path.read_text(encoding="utf-8", errors="replace")
 
 
-def _arc_length(x0, y0, x1, y1, i, j, clockwise: bool) -> float:
-    """Length of a G2 (clockwise) or G3 arc from (x0, y0) to (x1, y1) about (x0 + i, y0 + j)."""
-    cx, cy = x0 + i, y0 + j
-    r = math.hypot(i, j)
+def _sweep(x0, y0, x1, y1, cx, cy, clockwise: bool) -> tuple[float, float]:
+    """An arc's start angle and signed sweep (radians) about (cx, cy); same start and end is a full circle."""
     a0 = math.atan2(y0 - cy, x0 - cx)
     a1 = math.atan2(y1 - cy, x1 - cx)
-    sweep = (a0 - a1) if clockwise else (a1 - a0)
-    sweep %= 2 * math.pi
+    sweep = ((a0 - a1) if clockwise else (a1 - a0)) % (2 * math.pi)
     if sweep == 0.0:
-        sweep = 2 * math.pi                  # same start and end: a full circle
-    return r * sweep
+        sweep = 2 * math.pi
+    return a0, (-sweep if clockwise else sweep)
+
+
+def _arc_length(x0, y0, x1, y1, i, j, clockwise: bool) -> float:
+    """Length of a G2 (clockwise) or G3 arc from (x0, y0) to (x1, y1) about (x0 + i, y0 + j)."""
+    _, sweep = _sweep(x0, y0, x1, y1, x0 + i, y0 + j, clockwise)
+    return math.hypot(i, j) * abs(sweep)
 
 
 def parse(text: str) -> Parsed:
@@ -129,6 +141,7 @@ def parse(text: str) -> Parsed:
         code, _, _comment = line.partition(";")
         words = {k.upper(): float(v) for k, v in _WORD.findall(code)}
         cmd = code.split()[0].upper() if code.split() else ""
+        machine = feature in MACHINE_FEATURES
         if cmd in ("G0", "G1", "G2", "G3"):
             nx = (words["X"] if abs_xyz else x + words["X"]) if "X" in words else x
             ny = (words["Y"] if abs_xyz else y + words["Y"]) if "Y" in words else y
@@ -139,16 +152,18 @@ def parse(text: str) -> Parsed:
             if "E" in words:
                 de = words["E"] - e if abs_e else words["E"]
                 e = words["E"] if abs_e else e + words["E"]
+            arc = None
             if cmd in ("G2", "G3"):
-                length = _arc_length(x, y, nx, ny, words.get("I", 0.0), words.get("J", 0.0), cmd == "G2")
+                i, j = words.get("I", 0.0), words.get("J", 0.0)
+                length = _arc_length(x, y, nx, ny, i, j, cmd == "G2")
+                arc = (x + i, y + j, cmd == "G2")
             else:
                 length = math.hypot(nx - x, ny - y)
             if de > 0 and length > 0:
-                if layer >= 0 and layer not in out.layer_heights:
-                    out.layer_heights[layer] = nz
-                out.moves.append(Move(x, y, nx, ny, nz, de, length, f / 60.0, feature, layer))
+                if layer >= 0 and layer not in out.layer_z and not machine:
+                    out.layer_z[layer] = nz
+                out.moves.append(Move(x, y, nx, ny, nz, de, length, f / 60.0, feature, layer, arc))
             x, y, z = nx, ny, nz
-            out.max_z = max(out.max_z, z)
         elif cmd == "G90":
             abs_xyz = True
         elif cmd == "G91":
@@ -160,9 +175,9 @@ def parse(text: str) -> Parsed:
         elif cmd == "G92" and "E" in words:
             e = words["E"]
         elif cmd in ("M104", "M109") and "S" in words:
-            out.nozzle_temps.append((n, words["S"]))
+            out.nozzle_temps.append((n, words["S"], machine))
         elif cmd in ("M140", "M190") and "S" in words:
-            out.bed_temps.append((n, words["S"]))
+            out.bed_temps.append((n, words["S"], machine))
     return out
 
 
@@ -182,10 +197,10 @@ def _area_points(value: str | None) -> list[tuple[float, float]]:
 def _rings(zone) -> list[list[tuple[float, float]]]:
     """A zone as given: one ring of points ``[[x, y], ...]``, or several rings ``[[[x, y], ...], ...]`` (outlines
     and holes alike: a point is in the zone when it is inside an odd number of them)."""
-    zone = list(zone)
+    zone = [r for r in zone if len(r)]
     if zone and isinstance(zone[0][0], (list, tuple)):
-        return [[(float(x), float(y)) for x, y, *_ in ring] for ring in zone]
-    return [[(float(x), float(y)) for x, y, *_ in zone]]
+        return [[(float(x), float(y)) for x, y, *_ in ring] for ring in zone if len(ring) >= 3]
+    return [[(float(x), float(y)) for x, y, *_ in zone]] if len(zone) >= 3 else []
 
 
 def _inside(zone, px, py) -> np.ndarray:
@@ -201,13 +216,44 @@ def _inside(zone, px, py) -> np.ndarray:
     return inside
 
 
+def _pieces(moves: list[Move], step: float):
+    """Every move cut into pieces no longer than ``step`` (along the arc, for an arc): each piece's middle (x, y)
+    and the index of its move. -> (x, y, index)."""
+    if not moves:
+        return np.zeros(0), np.zeros(0), np.zeros(0, int)
+    xs, ys, idx = [], [], []
+    lines = [k for k, m in enumerate(moves) if m.arc is None]
+    if lines:
+        a = np.array([(moves[k].x0, moves[k].y0, moves[k].x1, moves[k].y1, moves[k].length) for k in lines])
+        n = np.maximum(1, np.ceil(a[:, 4] / step)).astype(int)
+        which = np.repeat(np.arange(len(a)), n)
+        t = (np.arange(n.sum()) - np.repeat(np.cumsum(n) - n, n) + 0.5) / n[which]
+        xs.append(a[which, 0] + (a[which, 2] - a[which, 0]) * t)
+        ys.append(a[which, 1] + (a[which, 3] - a[which, 1]) * t)
+        idx.append(np.asarray(lines)[which])
+    for k, m in enumerate(moves):
+        if m.arc is None:
+            continue
+        cx, cy, cw = m.arc
+        a0, sweep = _sweep(m.x0, m.y0, m.x1, m.y1, cx, cy, cw)
+        r = math.hypot(m.x0 - cx, m.y0 - cy)
+        n = max(1, math.ceil(m.length / step))
+        ang = a0 + sweep * (np.arange(n) + 0.5) / n
+        xs.append(cx + r * np.cos(ang))
+        ys.append(cy + r * np.sin(ang))
+        idx.append(np.full(n, k))
+    return np.concatenate(xs), np.concatenate(ys), np.concatenate(idx)
+
+
 @dataclass
 class Limits:
-    """What the moves are held to. Unset values are read from the file's own settings."""
+    """What the moves are held to. Unset values are read from the file's own settings; a flow limit given here
+    can only lower the file's, never raise it."""
     printable_area: list[tuple[float, float]] | None = None
     exclude_area: list[tuple[float, float]] | None = None
     printable_height: float | None = None
     max_nozzle_c: float | None = None
+    max_machine_nozzle_c: float | None = None   # during the printer's own sequences (purge, wipe)
     max_bed_c: float | None = None
     max_flow_mm3s: float | None = None
     flow_tolerance: float = 1.05      # slicers round speeds; a move up to 5% over the limit is not flagged
@@ -218,6 +264,8 @@ def limits_from(settings: dict[str, str], given: Limits | None = None) -> Limits
     """The checks' limits: those given, else the slicer's own settings written in the file (Bambu/Orca names
     first, then PrusaSlicer's)."""
     g = given or Limits()
+    if g.max_flow_mm3s is not None and not g.max_flow_mm3s > 0:
+        raise ValueError(f"a flow limit of {g.max_flow_mm3s:g} mm^3/s: it must be above 0")
     area = g.printable_area or _area_points(settings.get("printable_area") or settings.get("bed_shape"))
     excl = g.exclude_area or _area_points(settings.get("bed_exclude_area"))
     height = g.printable_height or (_numbers(settings.get("printable_height") or settings.get("max_print_height"))
@@ -225,15 +273,17 @@ def limits_from(settings: dict[str, str], given: Limits | None = None) -> Limits
     nozzle = g.max_nozzle_c or max(_numbers(settings.get("nozzle_temperature") or settings.get("temperature"))
                                    + _numbers(settings.get("nozzle_temperature_initial_layer")
                                               or settings.get("first_layer_temperature")), default=None)
+    machine = g.max_machine_nozzle_c or max(_numbers(settings.get("nozzle_temperature_range_high")) + [nozzle or 0],
+                                            default=None) or None
     bed_keys = ("hot_plate_temp", "hot_plate_temp_initial_layer", "textured_plate_temp",
                 "textured_plate_temp_initial_layer", "cool_plate_temp", "cool_plate_temp_initial_layer",
                 "eng_plate_temp", "eng_plate_temp_initial_layer", "bed_temperature", "first_layer_bed_temperature")
     bed = g.max_bed_c or max((v for k in bed_keys for v in _numbers(settings.get(k))), default=None)
-    flow = g.max_flow_mm3s or (_numbers(settings.get("filament_max_volumetric_speed")
-                                        or settings.get("max_volumetric_speed")) or [None])[0]
-    if flow == 0:
-        flow = None                   # PrusaSlicer: 0 means no limit
-    return Limits(area or None, excl or None, height, nozzle, bed, flow, g.flow_tolerance, g.bounds_margin_mm)
+    own = (_numbers(settings.get("filament_max_volumetric_speed") or settings.get("max_volumetric_speed"))
+           or [None])[0] or None          # PrusaSlicer: 0 means no limit
+    flow = min(v for v in (own, g.max_flow_mm3s) if v) if (own or g.max_flow_mm3s) else None
+    return Limits(area or None, excl or None, height, nozzle, machine, bed, flow, g.flow_tolerance,
+                  g.bounds_margin_mm)
 
 
 @dataclass
@@ -248,25 +298,30 @@ class Report:
         return not self.problems
 
 
+def _layer_heights(layer_z: dict[int, float]) -> dict[int, float]:
+    """Each layer's own height: its z less the layer below's (the first layer: its z), so a thicker first layer
+    or variable layer heights are measured as printed."""
+    out, below = {}, 0.0
+    for k in sorted(layer_z):
+        out[k] = layer_z[k] - below
+        below = layer_z[k]
+    return out
+
+
 def _samples(moves: list[Move], cell_mm: float) -> dict:
     """Every model move cut into pieces no longer than half a cell: each piece's middle (x, y), its layer and z, the
-    filament it carries (mm), and whether it is infill. So a long line counts in every square it crosses. Arcs are
-    taken as their chord here: close enough for squares this size."""
+    filament it carries (mm), and whether it is infill. So a long line counts in every square it crosses."""
+    x, y, idx = _pieces([m for m in moves if m.length > 0], cell_mm / 2)
     sel = [m for m in moves if m.length > 0]
     if not sel:
-        return dict(x=np.zeros(0), y=np.zeros(0), layer=np.zeros(0, int), z=np.zeros(0), e=np.zeros(0),
-                    infill=np.zeros(0, bool))
-    a = np.array([(m.x0, m.y0, m.x1, m.y1, m.e, m.length, m.layer, m.z) for m in sel])
+        return dict(x=x, y=y, layer=np.zeros(0, int), z=np.zeros(0), e=np.zeros(0), infill=np.zeros(0, bool))
+    a = np.array([(m.e, m.layer, m.z) for m in sel])
     fill = np.array([m.feature in INFILL_FEATURES for m in sel])
-    k = np.maximum(1, np.ceil(a[:, 5] / (cell_mm / 2))).astype(int)
-    idx = np.repeat(np.arange(len(a)), k)
-    start = np.repeat(np.cumsum(k) - k, k)
-    t = (np.arange(k.sum()) - start + 0.5) / k[idx]
-    return dict(x=a[idx, 0] + (a[idx, 2] - a[idx, 0]) * t, y=a[idx, 1] + (a[idx, 3] - a[idx, 1]) * t,
-                layer=a[idx, 6].astype(int), z=a[idx, 7], e=a[idx, 4] / k[idx], infill=fill[idx])
+    share = np.bincount(idx, minlength=len(sel))
+    return dict(x=x, y=y, layer=a[idx, 1].astype(int), z=a[idx, 2], e=a[idx, 0] / share[idx], infill=fill[idx])
 
 
-def zone_fill(samples: dict, zone, layer_height: float, top_layers: int, bottom_layers: int,
+def zone_fill(samples: dict, zone, layer_heights: dict[int, float], top_layers: int, bottom_layers: int,
               cell_mm: float = 4.0) -> dict:
     """How much plastic was laid inside ``zone`` (plan rings, bed mm; see _rings), two ways:
 
@@ -274,7 +329,8 @@ def zone_fill(samples: dict, zone, layer_height: float, top_layers: int, bottom_
     layers between the bottom shell and the top shell count (``bottom_layers`` from the bed, ``top_layers`` under
     each square's own top, since an insole's top is curved), because the solid layers just under and over the
     infill are printed solid whatever the setting says. It is the plastic laid as infill there over the area
-    that infill covered (``cell_mm`` squares an infill line passes through, layer by layer) times the layer height.
+    that infill covered (``cell_mm`` squares an infill line passes through, layer by layer) times each layer's
+    own height (``layer_heights``).
 
     ``solid``: all the plastic in the zone, shells and walls included, over the zone's volume (each square's
     area times the height of the highest line laid in it). This is closer to what the foot feels: where the
@@ -296,13 +352,15 @@ def zone_fill(samples: dict, zone, layer_height: float, top_layers: int, bottom_
     top_z = np.zeros(len(cell))
     np.maximum.at(top_z, inv, z)
     solid = float(e.sum()) * a_fil / float((top_z * cell_mm * cell_mm).sum())
-    interior = fill & (layer >= bottom_layers) & (layer <= top_layer[inv] - top_layers)
+    known = np.array([k in layer_heights for k in layer], bool)
+    interior = fill & known & (layer >= bottom_layers) & (layer <= top_layer[inv] - top_layers)
     infill = None
     layers = 0
     if interior.any():
         covered = np.unique(np.column_stack([layer[interior], inv[interior]]), axis=0)
         layers = len(np.unique(covered[:, 0]))
-        infill = round(float(e[interior].sum()) * a_fil / (len(covered) * cell_mm * cell_mm * layer_height), 3)
+        volume_mm3 = sum(layer_heights[int(k)] for k in covered[:, 0]) * cell_mm * cell_mm
+        infill = round(float(e[interior].sum()) * a_fil / volume_mm3, 3)
     return dict(infill=infill, solid=round(solid, 3), layers=layers)
 
 
@@ -310,8 +368,8 @@ def zones_from_project(project: Path, plate: int = 1, rest_clear_mm: float = 6.0
     """The zones to measure in G-code sliced from one of our Bambu projects (bambu.write_project), in that plate's
     bed coordinates: ``firm arch zone`` (the modifier's plan: the union of its triangles seen from above) and
     ``rest of the insole`` (the insole's plan away from the firm zone by ``rest_clear_mm``, so the walls and the
-    zone's edge don't blur the two). No firm zone in the project: only the second, as ``insole``.
-    ``plate`` counts from 1, as Bambu Studio does."""
+    zone's edge don't blur the two). No firm zone in the project: only the second, as ``insole``. A zone with
+    nothing left in it is left out. ``plate`` counts from 1, as Bambu Studio does."""
     import shapely
     from shapely.ops import unary_union
 
@@ -329,21 +387,25 @@ def zones_from_project(project: Path, plate: int = 1, rest_clear_mm: float = 6.0
         return unary_union([t for t in tris if t.area > 1e-9]).buffer(0)
 
     def rings(g):
-        polys = [g] if g.geom_type == "Polygon" else list(g.geoms)
+        polys = [p_ for p_ in shapely.get_parts(g) if p_.geom_type == "Polygon" and not p_.is_empty]
         return [[list(map(float, pt)) for pt in ring.coords] for p_ in polys for ring in (p_.exterior, *p_.interiors)]
 
     whole = plan(part["vertices"], part["faces"])
     if not part["modifiers"]:
-        return {"insole": rings(whole)}
-    firm = unary_union([plan(m["vertices"], m["faces"]) for m in part["modifiers"]])
-    rest = whole.difference(firm.buffer(rest_clear_mm))
-    return {"firm arch zone": rings(firm.intersection(whole)), "rest of the insole": rings(rest)}
+        zones = {"insole": rings(whole)}
+    else:
+        firm = unary_union([plan(m["vertices"], m["faces"]) for m in part["modifiers"]])
+        zones = {"firm arch zone": rings(firm.intersection(whole)),
+                 "rest of the insole": rings(whole.difference(firm.buffer(rest_clear_mm)))}
+    return {k: v for k, v in zones.items() if v}
 
 
 def check(text: str, limits: Limits | None = None, zones: dict[str, list] | None = None,
           cell_mm: float = 4.0) -> Report:
     """Check G-code text against ``limits`` (defaults: the file's own settings) and measure each named zone's
     infill fill fraction. -> Report (``ok`` when there are no problems)."""
+    import shapely
+
     p = parse(text)
     lim = limits_from(p.settings, limits)
     problems, notes = [], []
@@ -351,26 +413,29 @@ def check(text: str, limits: Limits | None = None, zones: dict[str, list] | None
     if not model:
         problems.append("no extruding moves labelled as part of the model (no '; FEATURE:' or ';TYPE:' labels): "
                         "is this sliced G-code?")
+    px, py, _ = _pieces(model, BOUNDS_STEP_MM)
+    xs = np.concatenate([px] + [np.array([c for m in model for c in (m.x0, m.x1)])]) if model else px
+    ys = np.concatenate([py] + [np.array([c for m in model for c in (m.y0, m.y1)])]) if model else py
     if lim.printable_area:
-        xs = np.array([[m.x0, m.x1] for m in model]).ravel() if model else np.zeros(0)
-        ys = np.array([[m.y0, m.y1] for m in model]).ravel() if model else np.zeros(0)
-        area = np.array(lim.printable_area)
-        lo, hi = area.min(axis=0) - lim.bounds_margin_mm, area.max(axis=0) + lim.bounds_margin_mm
-        out = (xs < lo[0]) | (xs > hi[0]) | (ys < lo[1]) | (ys > hi[1])
+        bed = shapely.Polygon(lim.printable_area).buffer(lim.bounds_margin_mm)
+        out = ~shapely.contains_xy(bed, xs, ys)
         if out.any():
-            problems.append(f"{int(out.sum())} model move ends lie off the printable area "
+            area = np.array(lim.printable_area)
+            problems.append(f"{int(out.sum())} points along the model's lines lie off the printable area "
                             f"(x {xs.min():.1f}..{xs.max():.1f}, y {ys.min():.1f}..{ys.max():.1f} mm; "
                             f"bed {area[:, 0].min():g}..{area[:, 0].max():g} x {area[:, 1].min():g}..{area[:, 1].max():g})")
-        if lim.exclude_area and xs.size:
-            # the no-print corner, shrunk by the margin so a line merely touching its edge isn't flagged
-            ex = np.array(lim.exclude_area)
-            elo, ehi = ex.min(axis=0) + lim.bounds_margin_mm, ex.max(axis=0) - lim.bounds_margin_mm
-            hit = (xs > elo[0]) & (xs < ehi[0]) & (ys > elo[1]) & (ys < ehi[1])
-            if hit.any():
-                problems.append(f"{int(hit.sum())} model move ends lie in the printer's no-print corner "
-                                f"({ex[:, 0].min():g}..{ex[:, 0].max():g} x {ex[:, 1].min():g}..{ex[:, 1].max():g} mm)")
     else:
-        notes.append("no printable area given or found in the file: bounds not checked")
+        problems.append("no printable area in the file's settings: could not check the moves stay on the bed")
+    if lim.exclude_area and xs.size:
+        # the no-print corner itself (some are L-shaped), shrunk by the margin so a line touching its edge passes
+        corner = shapely.Polygon(lim.exclude_area).buffer(-lim.bounds_margin_mm)
+        if not corner.is_empty:
+            hit = shapely.contains_xy(corner, xs, ys)
+            if hit.any():
+                ex = np.array(lim.exclude_area)
+                problems.append(f"{int(hit.sum())} points along the model's lines lie in the printer's no-print "
+                                f"corner ({ex[:, 0].min():g}..{ex[:, 0].max():g} x "
+                                f"{ex[:, 1].min():g}..{ex[:, 1].max():g} mm)")
     if model:
         zmin = min(m.z for m in model)
         zmax = max(m.z for m in model)
@@ -379,19 +444,24 @@ def check(text: str, limits: Limits | None = None, zones: dict[str, list] | None
         if lim.printable_height and zmax > lim.printable_height:
             problems.append(f"the model reaches z {zmax:.2f} mm, above the printable height {lim.printable_height:g}")
     if lim.max_nozzle_c is not None:
-        hot = [(n, t) for n, t in p.nozzle_temps if t > lim.max_nozzle_c]
-        if hot:
-            problems.append(f"nozzle set to {max(t for _, t in hot):g} C (line {hot[0][0]}), above the filament "
-                            f"setting's {lim.max_nozzle_c:g} C")
+        for machine, cap, what in ((False, lim.max_nozzle_c, "the filament setting's"),
+                                   (True, lim.max_machine_nozzle_c, "the filament's top temperature,")):
+            hot = [(n, t) for n, t, mach in p.nozzle_temps if mach == machine and t > cap]
+            if hot:
+                where = "in the printer's own sequence" if machine else "while printing the model"
+                problems.append(f"nozzle set to {max(t for _, t in hot):g} C {where} (line {hot[0][0]}), above "
+                                f"{what} {cap:g} C")
     else:
-        notes.append("no nozzle temperature found in the file's settings: nozzle temperatures not checked")
+        problems.append("no nozzle temperature in the file's settings: could not check nozzle temperatures")
     if lim.max_bed_c is not None:
-        hot = [(n, t) for n, t in p.bed_temps if t > lim.max_bed_c]
+        hot = [(n, t) for n, t, _ in p.bed_temps if t > lim.max_bed_c]
         if hot:
             problems.append(f"bed set to {max(t for _, t in hot):g} C (line {hot[0][0]}), above the settings' "
                             f"{lim.max_bed_c:g} C")
+    else:
+        problems.append("no bed temperature in the file's settings: could not check bed temperatures")
     a_fil = math.pi * (FILAMENT_DIAMETER_MM / 2) ** 2
-    flows = [(m.e * a_fil * m.speed / m.length, m) for m in model if m.speed > 0]
+    flows = [(m.e * a_fil * m.speed / m.length, m) for m in model if m.speed > 0 and m.length >= MIN_FLOW_MOVE_MM]
     max_flow = max((q for q, _ in flows), default=0.0)
     if lim.max_flow_mm3s:
         over = [(q, m) for q, m in flows if q > lim.max_flow_mm3s * lim.flow_tolerance]
@@ -401,16 +471,20 @@ def check(text: str, limits: Limits | None = None, zones: dict[str, list] | None
                             f"{lim.max_flow_mm3s:g} mm^3/s (fastest {q:.2f}, a {m.feature or 'unlabelled'} move "
                             f"on layer {m.layer + 1})")
     else:
-        notes.append("no flow limit found in the file's settings: flow not checked")
+        problems.append("no flow limit in the file's settings: could not check the flow (soft TPU buckles when "
+                        "pushed too fast)")
     zone_reports = []
     if zones:
-        lh = (_numbers(p.settings.get("layer_height")) or [0.2])[0]
+        if not p.layer_z:
+            notes.append("no layer markers ('; CHANGE_LAYER' or ';LAYER_CHANGE'): infill between the shells "
+                         "can't be told apart, so it isn't measured")
         top = int((_numbers(p.settings.get("top_shell_layers") or p.settings.get("top_solid_layers")) or [0])[0])
         bottom = int((_numbers(p.settings.get("bottom_shell_layers") or p.settings.get("bottom_solid_layers"))
                       or [0])[0])
         samples = _samples(model, cell_mm)
+        heights = _layer_heights(p.layer_z)
         for name, poly in zones.items():
-            r = zone_fill(samples, poly, lh, top, bottom, cell_mm)
+            r = zone_fill(samples, poly, heights, top, bottom, cell_mm)
             zone_reports.append(dict(name=name, **r))
     return Report(problems, notes, round(max_flow, 2), zone_reports)
 
@@ -423,18 +497,29 @@ def main(argv=None) -> int:
                                  description="Check sliced G-code (.gcode or Bambu .gcode.3mf) before printing: "
                                              "bounds, temperatures, flow; and each zone's measured infill.")
     ap.add_argument("gcode")
-    ap.add_argument("--plate", type=int, default=1, help="plate number in a .gcode.3mf (default 1)")
+    ap.add_argument("--plate", type=int, help="plate number in a .gcode.3mf, and of the --project's zones "
+                                              "(default 1 for a .gcode.3mf; required with --project for a .gcode)")
     ap.add_argument("--zones", help='JSON file: {"name": [[x, y], ...], ...} (or a list of rings per name, holes '
                                      'included), plan outlines in bed mm')
     ap.add_argument("--project", help="the Bambu project (ours, from footscan.bambu) the G-code was sliced from: "
                                       "measure its firm arch zone and the rest of the insole")
-    ap.add_argument("--max-flow", type=float, help="flow limit, mm^3/s (default: the file's filament setting)")
+    ap.add_argument("--max-flow", type=float, help="a lower flow limit, mm^3/s, than the file's filament setting")
     args = ap.parse_args(argv)
-    text = read_gcode(Path(args.gcode), args.plate)
-    zones = json.loads(Path(args.zones).read_text()) if args.zones else {}
-    if args.project:
-        zones.update(zones_from_project(Path(args.project), args.plate))
-    r = check(text, Limits(max_flow_mm3s=args.max_flow), zones)
+    try:
+        path = Path(args.gcode)
+        packed = zipfile.is_zipfile(path)
+        if args.project and not packed and args.plate is None:
+            raise ValueError(f"{path.name} is plain G-code: say which plate of the project it was sliced from "
+                             "(--plate)")
+        plate = args.plate or 1
+        text = read_gcode(path, plate)
+        zones = json.loads(Path(args.zones).read_text()) if args.zones else {}
+        if args.project:
+            zones.update(zones_from_project(Path(args.project), plate))
+        r = check(text, Limits(max_flow_mm3s=args.max_flow), zones)
+    except (ValueError, OSError, KeyError, zipfile.BadZipFile) as e:
+        print(f"error: {e}")
+        return 2
     for line in r.problems:
         print("PROBLEM:", line)
     for line in r.notes:
