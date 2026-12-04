@@ -209,7 +209,8 @@ turns the plain 3MF into a Bambu Studio project (`src/footscan/bambu.py`):
 opening it selects the printer (default X1 Carbon 0.4 mm nozzle), Bambu's own
 TPU 95A HF filament profile, the plate type, and a process with 3 walls,
 20% gyroid infill and slow speeds (40 mm/s infill, 25 mm/s outer wall and
-top surface). The shape is copied unchanged at scale 1; it is only turned
+top surface). An insole with a firm arch zone (see "A firm arch zone" below)
+gets a modifier over it at that zone's own infill. The shape is copied unchanged at scale 1; it is only turned
 and moved to lie on the bed clear of the printer's no-print corner. The
 settings are starting points, not yet checked on a printed insole. Use the
 profile folder of the Bambu Studio that will open the file, and
@@ -810,6 +811,71 @@ under it (2.5 mm under on average), so about 2 mm under the skin.
 Nothing with the wall has been printed or worn: SAFETY.md's break-in and
 skin check apply (the sheet says to check the inner arch for pressure
 marks), and a higher arch than the last print is no reason to skip them.
+
+**Closer under the arch's border (4 Dec 2026).** Brandon printed from that
+set and found the arch "still pretty low". Measured on the same scan
+(cloud, 4 Dec 2026): unloaded, the inner border of his arch stands
+16-20 mm above the floor at 35-50% of the foot's length, rising about 1 mm
+per mm toward the foot's edge. There the top stood 2.2-3.5 mm under the
+foot 6-12 mm in from the foot's edge (1 mm of it the relief), 3-8 mm
+under it 3 mm in, and the wall stopped 2 mm short of the foot's edge, its
+4 mm rounded rim under the arch's highest part; the first print was
+1.0-1.5 mm under the foot there. The cause: total contact was held to the
+ceiling's lower envelope (the lowest sole within 3 mm, smoothed), which
+sits well below a sole that rises that steeply. Two changes:
+
+- Under total contact the ceiling is the scan itself, smoothed as the
+  "scan" top is (as round the heel's sides already), never more than
+  0.5 mm above the scanned sole less the relief; the contact top is the
+  scanned sole less the relief, smoothed the same way (so it keeps the
+  whole relief on flat sole too), held under that ceiling. The ridge and
+  the heel cup stay under the lower envelope as before.
+- The wall may reach `ARCH_WALL_PAST_FOOT_MM` (2 mm, the foot outline's
+  own margin) past the foot's scanned edge, so its rounded rim is beside
+  the arch's border, not under it; only where the foot itself reaches past
+  the outline's edge (where it doesn't, there is no wall, as before).
+
+Result, same scan, 280 mm, standard: the top 1.2-1.3 mm under the foot
+from 12 mm in to 3 mm in from its edge at 40-50% (1.2-2.1 mm at 35%),
+1.12 mm under at the closest on the inner half; arch 22.0 mm off the table
+(the first print: 22.4, on a 3.0 mm base against this one's 2.5), rim up
+to 18.5 mm, the wall reaching 15.9 mm past the outline's edge; 280.0 x
+100.0 x 21.6 mm; bottom 98.5 mm wide and heel cup rim 12.0/11.8/10.3 mm,
+unchanged; roughness past the heel 0.050, steepest slope 0.96 mm per mm.
+On the wall the top is everywhere at least 0.09 mm under the scanned sole
+less the relief (0.7 mm on average). This is the unloaded arch's own
+height, not above it: standing, the arch comes down
+onto it, and pushing it higher than the scan would be a correction, which
+a first fit does not make (SAFETY.md).
+
+**A firm arch zone (4 Dec 2026).** Standing on the print from that set
+(18.4 mm arch, TPU, the project's 20% gyroid), Brandon felt no support at
+all on either foot. The shape was there; the print gave under his weight. A
+commercial arch support is a firm shell under a soft cover, so the arch is
+now printed firmer than the rest, without changing its shape:
+`InsoleParams.firm_infill_pct` (`footscan insole --firm-infill PERCENT`,
+default 100; 0 for one density everywhere) sets the infill of the inner
+half of the midfoot, from `FIRM_ZONE_FROM` (22% of the foot's length, past
+the heel cup's middle) to the ball (`forefoot_from`), from the outline's
+middle line out over the inner edge, the arch wall included (`_firm_zone`).
+The insole 3MF carries that zone as a note (`footscan:firm_zone`), and
+`python -m footscan.bambu` turns it into a Bambu Studio modifier: a block
+straight up through the insole over the zone, with its own
+`sparse_infill_density`, so the slicer fills it denser and prints the rest
+at the project's 20%. Another slicer ignores the note and prints the insole
+uniform, and so does the plain file opened in Bambu Studio itself; the
+print notes and the sheet say so. The infill must be above the project's
+20% (or 0): a zone softer than the print round it would not be firm. The
+zone starts at 22% so that it takes in the whole arch wall (from 24%); that
+also takes in the heel cup's inner rim where it runs into the arch (to
+34%), which the sheet names as a place to check. On scan 2349 (right, 280 mm, standard;
+cloud, 4 Dec 2026) the zone runs 54.0-150.5 mm from the heel and covers
+45.7 cm². How firm is right is not known: nothing printed this way has
+been stood on yet, so the first prints should compare two settings (for
+example `--firm-infill 60` and the default 100) by pressing and standing. It
+is the same shape at the same height, not a higher arch, so it is not a
+correction (SAFETY.md); being the firmest part, the inner arch is the place
+to check the skin during the break-in.
 
 The rest of this section describes the scan top and what all three share
 (caps, outline, heel cup wall, base, edges).

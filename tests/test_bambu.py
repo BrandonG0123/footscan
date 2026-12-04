@@ -469,3 +469,65 @@ def test_the_same_insole_makes_the_same_project_file_whatever_the_clock_says(tmp
         monkeypatch.setattr(time, "time", lambda at=at: at)
         bambu.tpu_project(src, tmp_path / name, profiles, bed_type="High Temp Plate", **X1C)
     assert (tmp_path / "a.3mf").read_bytes() == (tmp_path / "b.3mf").read_bytes()
+
+
+def test_an_insoles_firm_arch_zone_becomes_a_modifier_at_its_own_infill_and_the_insole_is_unchanged(tmp_path, profiles):
+    """The insole 3MF carries its firm zone (insole.firm_metadata); the project gets the insole unchanged plus a
+    modifier volume (Bambu's own layout: a second component, a <part subtype="modifier_part"> with the setting it
+    overrides) through the whole insole over that zone. The rest prints at the project's own 20%."""
+    import shapely
+
+    oval = _insole_like()
+    zone = dict(infill_pct=70, polygon=[[60.0, 0.0], [160.0, 0.0], [160.0, 50.0], [60.0, 50.0]])
+    src = tmp_path / "right.3mf"
+    write_3mf(oval, src, title="right", notes="Footscan first-fit insole (right foot).",
+              metadata={"footscan:firm_zone": json.dumps(zone)})
+    out = tmp_path / "p.3mf"
+    info = bambu.tpu_project([src], out, profiles, bed_type="High Temp Plate", **X1C)
+    r = bambu.read_project(out)
+    assert info["plates"][0]["firm_infill_pct"] == 70
+    part = r["parts"][0]
+    assert len(part["vertices"]) == len(oval.vertices)          # the insole alone, as given
+    [mod] = part["modifiers"]
+    mv = mod["vertices"]
+    assert trimesh.Trimesh(mv, mod["faces"]).is_watertight
+    assert shapely.MultiPoint(mv[:, :2]).convex_hull.equals_exact(shapely.Polygon(zone["polygon"]), 1e-3) or \
+        np.allclose([mv[:, 0].min(), mv[:, 1].min(), mv[:, 0].max(), mv[:, 1].max()], [60, 0, 160, 50], atol=1e-3)
+    assert mv[:, 2].min() < 0 and mv[:, 2].max() > oval.vertices[:, 2].max()   # straight up through it all
+    settings = r["model_settings"]
+    assert 'subtype="modifier_part"' in settings and '<metadata key="sparse_infill_density" value="70%"/>' in settings
+    assert r["config"]["sparse_infill_density"] == "20%"
+
+
+def test_an_insole_without_a_firm_zone_prints_at_one_infill(tmp_path, profiles):
+    src = tmp_path / "right.3mf"
+    write_3mf(_insole_like(), src, title="right", notes="Footscan first-fit insole (right foot).")
+    out = tmp_path / "p.3mf"
+    info = bambu.tpu_project([src], out, profiles, bed_type="High Temp Plate", **X1C)
+    r = bambu.read_project(out)
+    assert info["plates"][0]["firm_infill_pct"] is None
+    assert r["parts"][0]["modifiers"] == [] and "modifier_part" not in r["model_settings"]
+
+
+def test_a_firm_zone_that_cant_be_read_is_left_off_rather_than_guessed():
+    assert bambu._firm('{"polygon": [[0, 0], [1, 0]], "infill_pct": 70}') is None      # not a shape
+    assert bambu._firm('{"polygon": [[0, 0], [1, 0], [1, 1]], "infill_pct": 0}') is None
+    assert bambu._firm("not json") is None
+    assert bambu._firm({"polygon": [[0, 0], [1, 0], [1, 1]], "infill_pct": 100})["infill_pct"] == 100
+
+
+def test_a_firm_zone_with_bad_numbers_or_a_crossed_outline_is_left_off():
+    tri = [[0, 0], [10, 0], [10, 10]]
+    assert bambu._firm({"polygon": [[0, 0], [float("nan"), 0], [10, 10]], "infill_pct": 70}) is None
+    assert bambu._firm({"polygon": [[0, 0], [10, 10], [10, 0], [0, 10]], "infill_pct": 70}) is None   # a bow tie
+    assert bambu._firm({"polygon": [[0, 0], [5, 0], [10, 0]], "infill_pct": 70}) is None              # flat
+    assert bambu._firm({"polygon": tri, "infill_pct": 70.9}) is None                                   # not whole
+    assert bambu._firm({"polygon": tri, "infill_pct": True}) is None
+    assert bambu._firm({"polygon": tri, "infill_pct": 70.0})["infill_pct"] == 70
+
+
+def test_a_firm_zone_whose_infill_is_not_a_finite_number_is_left_off_not_an_error():
+    tri = [[0, 0], [10, 0], [10, 10]]
+    assert bambu._firm('{"polygon": [[0, 0], [10, 0], [10, 10]], "infill_pct": 1e309}') is None    # JSON infinity
+    assert bambu._firm({"polygon": tri, "infill_pct": float("nan")}) is None
+    assert bambu._firm({"polygon": tri, "infill_pct": float("-inf")}) is None

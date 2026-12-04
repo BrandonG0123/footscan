@@ -2,6 +2,8 @@
 past the outline's inner edge (insole._arch_wall, InsoleParams.arch_wall), with the bottom on the bed still the
 outline. SYNTHETIC feet only (tests/synth.py); no number here is from a person."""
 
+import xml.etree.ElementTree as ET
+import zipfile
 from pathlib import Path
 
 import numpy as np
@@ -9,7 +11,7 @@ import pytest
 import shapely
 
 import synth
-from footscan import insole
+from footscan import bambu, insole
 
 
 @pytest.fixture(scope="module")
@@ -260,3 +262,119 @@ def test_the_written_print_notes_follow_the_arch_wall(tmp_path):
                            insole.with_build(insole.InsoleParams(surface="designed", target_length_mm=275.0), "standard"))
     files = insole.write_outputs(ins, tmp_path, "right-insole", "test", synthetic=True)
     assert "long dashes" in Path(files["notes"]).read_text()
+
+
+def test_the_top_stays_close_under_the_arch_where_its_inner_border_rises_steeply(made):
+    """Held to the lower envelope, the top ran 1.3-1.7 mm further under the steep inner border of the arch than the
+    relief (SYNTHETIC curved foot; 2.2-3.5 mm on the real scan LIDAR_nwb_relaxed_R_20261027-151404-2349,
+    2026-12-04): it follows the scan there, as the first print did."""
+    walled, _, _ = made
+    S = walled.surface
+    X, Y = np.meshgrid(S["xs"], S["ys"])
+    x0, x1 = walled.report["base_taper_x_mm"]
+    s = (X - x0) / (x1 - x0)
+    gy, gx = np.gradient(S["sole"], insole.GRID_MM)
+    steep = (S["seen_sole"] & np.isfinite(S["rise"]) & (s > 0.3) & (s < 0.5) & (np.hypot(gx, gy) > 0.5)
+             & (Y > np.median(Y[S["under_foot"]])))
+    assert steep.sum() > 200
+    assert float((S["sole"] - S["fill"])[steep].max()) <= 0.6
+
+
+def test_the_arch_walls_rim_reaches_the_foots_scanned_edge_and_no_further_than_its_margin(made):
+    """The wall stopped 1.5-3 mm inside the foot's edge (SYNTHETIC curved foot), so its rounded rim, and the arch's
+    highest part, were left without support: it now reaches the edge, at most ARCH_WALL_PAST_FOOT_MM past it."""
+    walled, _, _ = made
+    S = walled.surface
+    xs, ys = S["xs"], S["ys"]
+    x0, x1 = walled.report["base_taper_x_mm"]
+    for share in (0.35, 0.40, 0.45):
+        j = int(np.argmin(np.abs(xs - (x0 + share * (x1 - x0)))))
+        foot_edge = ys[S["under_foot"][:, j]].max()
+        rim = ys[shapely.contains_xy(S["footprint"], np.full(len(ys), xs[j]), ys)].max()
+        assert foot_edge - 0.6 <= rim <= foot_edge + insole.ARCH_WALL_PAST_FOOT_MM + 0.5
+
+
+def test_a_foot_that_does_not_reach_past_the_inner_edge_gets_no_wall():
+    """Where the foot's inner border stays inside the outline there is nothing to hold up past it: no wall, even
+    though a wall may run on ARCH_WALL_PAST_FOOT_MM past the foot's edge where the foot does reach past."""
+    ins = insole.from_scan(synth.shaped_foot("right"), "right",
+                           insole.InsoleParams(surface="designed", target_length_mm=290.0))
+    assert ins.report["arch_wall"] is None
+    assert ins.surface["footprint"].equals(ins.surface["outline"])
+
+
+def test_total_contact_keeps_the_whole_relief_under_the_inner_midfoot(made):
+    """Total contact follows the scan closely, but past the heel cup it stands no more than SMOOTH_MAY_RAISE_MM above
+    the scanned sole less the relief, the allowance every top has (SYNTHETIC curved foot: 0.4 mm at most)."""
+    walled, _, _ = made
+    S = walled.surface
+    X, Y = np.meshgrid(S["xs"], S["ys"])
+    x0, x1 = walled.report["base_taper_x_mm"]
+    s = (X - x0) / (x1 - x0)
+    zone = (S["seen_sole"] & np.isfinite(S["rise"]) & (s > 0.3) & (s < 0.55)
+            & (Y > np.median(Y[S["under_foot"]])))
+    assert float((S["fill"] - S["sole"])[zone].max()) <= insole.SMOOTH_MAY_RAISE_MM
+
+
+def test_the_firm_zone_is_the_inner_half_of_the_midfoot_with_the_arch_wall_and_the_mirror_flips_it(made):
+    """The firm arch zone (InsoleParams.firm_infill_pct): from FIRM_ZONE_FROM of the foot's length to the ball, from
+    the outline's middle line out over the inner edge and the whole arch wall; the left's is the right's mirrored."""
+    walled, _, left = made
+    z = walled.report["firm_zone"]
+    assert z["infill_pct"] == insole.InsoleParams().firm_infill_pct == 100
+    zone = shapely.Polygon(z["polygon"])
+    S = walled.surface
+    wall = S["footprint"].difference(S["outline"])
+    assert zone.buffer(0.6).contains(wall.intersection(shapely.box(*zone.bounds)))   # the wall, along the zone
+    assert zone.bounds[1] > -5.0                     # the inner (left, +y) half of a right insole only
+    assert z["from_mm"] < walled.report["arch_wall"]["from_mm"] and z["to_mm"] > walled.report["arch_wall"]["to_mm"]
+    lz = shapely.Polygon(left.report["firm_zone"]["polygon"])
+    assert lz.bounds[3] < 5.0                        # a left insole's inner side is -y
+    m = shapely.Polygon(insole.mirrored(walled).report["firm_zone"]["polygon"])
+    assert m.equals_exact(shapely.affinity.scale(zone, 1.0, -1.0, origin=(0, 0)), 1e-6)
+
+
+def test_no_firm_zone_when_asked_for_one_infill_and_the_sheet_says_which(made, tmp_path):
+    walled, _, _ = made
+    plain = insole.from_scan(synth.curved_foot("right", leg=False), "right",
+                             insole.InsoleParams(surface="designed", target_length_mm=275.0, firm_infill_pct=0))
+    assert plain.report["firm_zone"] is None
+    assert "Uniform: one infill" in insole.summary_html(plain, "test", synthetic=True)
+    sheet = insole.summary_html(walled, "test", synthetic=True)
+    assert "Firm arch zone" in sheet and "100% infill" in sheet
+    files = insole.write_outputs(walled, tmp_path, "right-insole", "test", synthetic=True)
+    assert "Firm arch zone" in Path(files["notes"]).read_text()
+    assert "footscan:firm_zone" in insole.read_3mf(files["threemf"])["metadata"]
+
+
+def test_a_firm_zone_no_firmer_than_the_print_round_it_is_refused():
+    """The zone is above the Bambu project's own infill or not at all: at or below it, it would be a soft zone the
+    sheet calls firm."""
+    assert insole.FIRM_ABOVE_PCT == int(bambu.TPU_INSOLE_PROCESS["sparse_infill_density"].rstrip("%"))
+    for pct in (insole.FIRM_ABOVE_PCT, 10, 101):
+        with pytest.raises(insole.InsoleError, match="firm_infill_pct"):
+            insole.from_scan(synth.curved_foot("right", leg=False), "right",
+                             insole.InsoleParams(surface="designed", target_length_mm=275.0, firm_infill_pct=pct))
+
+
+def test_the_insole_3mf_declares_the_prefix_of_its_firm_zone_note_and_the_sheet_says_where_it_applies(made, tmp_path):
+    """A 3MF metadata name with a prefix needs that prefix declared on the model (3MF core spec); a file without the
+    note is as before. The sheet says the zone is only in the Bambu project, so a plain-file print isn't signed off
+    as firm."""
+    walled, _, _ = made
+    files = insole.write_outputs(walled, tmp_path, "right-insole", "test", synthetic=True)
+    with zipfile.ZipFile(files["threemf"]) as z:
+        model = z.read("3D/3dmodel.model").decode()
+    assert f'xmlns:footscan="{insole.FOOTSCAN_3MF_NS}"' in model and 'name="footscan:firm_zone"' in model
+    ET.fromstring(model)
+    plain = tmp_path / "plain.3mf"
+    insole.write_3mf(walled.mesh, plain, title="t", notes="n")
+    with zipfile.ZipFile(plain) as z:
+        assert "xmlns:footscan" not in z.read("3D/3dmodel.model").decode()
+    sheet = insole.summary_html(walled, "test", synthetic=True)
+    assert "Only the Bambu project made by python -m footscan.bambu carries it" in sheet
+    assert "inner heel cup rim" in sheet
+    assert "one uniform stiffness" not in sheet           # the sheet doesn't say both
+    plain = insole.from_scan(synth.curved_foot("right", leg=False), "right",
+                             insole.InsoleParams(surface="designed", target_length_mm=275.0, firm_infill_pct=0))
+    assert "one uniform stiffness" in insole.summary_html(plain, "test", synthetic=True)
