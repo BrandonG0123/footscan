@@ -17,9 +17,10 @@ X1's purge into the chute at negative x, are left out):
 - no nozzle or bed temperature above what the file's own filament settings say (the printer's own purge may heat to
   the filament's top temperature, `nozzle_temperature_range_high`, but the model is never printed at it; the bed
   is held to the plate in use, `curr_bed_type`);
-- no run of moves pushing plastic faster than the filament's flow limit (`filament_max_volumetric_speed`; soft TPU
-  buckles in the extruder when pushed harder), judged over at least 0.5 mm of path so the file's rounding on tiny
-  moves isn't mistaken for speed.
+- no move pushing plastic faster than the filament's flow limit (`filament_max_volumetric_speed`; soft TPU
+  buckles in the extruder when pushed harder), speed and flow overrides (M220, M221) included. Each move is given the
+  benefit of the file's rounding (X and Y to 3 decimals, E to 5), so a tiny rounded move isn't mistaken for speed;
+- prime and wipe towers are held to all of these like the model, and left out of the zone measures.
 
 The limits come from the settings block the slicer writes into the file, so they are the slicer's own; one the file
 doesn't give is reported as a problem, never passed unchecked. `--max-flow` can only lower the flow limit.
@@ -32,7 +33,8 @@ plate's bed; `--zones`: any plan outlines as JSON):
   thin (forefoot, heel), shells are most of it and the infill setting changes little.
 
 Both come from the toolpaths on a 4 mm grid: the infill over the space between the shells, less the squares walls run
-through on each layer. On the SYNTHETIC curved-foot insole sliced by PrusaSlicer 2.7.2 in the cloud, the firm zone set
+through on each layer. A shell counts as at least its layer count and its minimum thickness
+(`top_shell_thickness`), as the slicer makes it. On the SYNTHETIC curved-foot insole sliced by PrusaSlicer 2.7.2 in the cloud, the firm zone set
 to 100% read 87%, 6 mm rings set to 70, 50 and 35% read 57, 49 and 36%, and the rest at 20% read 21%. Use the
 figures to compare zones of one file, not as lab numbers.
 

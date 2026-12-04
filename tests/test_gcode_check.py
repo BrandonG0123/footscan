@@ -333,5 +333,63 @@ def test_squares_a_wall_runs_through_are_not_counted_as_infill_space():
     assert z["infill"] == pytest.approx(0.2, abs=0.02)
 
 
+def test_a_short_fast_move_is_not_hidden_by_a_long_slow_one_after_it():
+    """0.4 mm at 18 mm^3/s, then 100 mm at 0.9: the fast piece's window is judged on its own plastic and time."""
+    out = ["; FEATURE: Outer wall", "G1 X100 Y100 Z0.2 F9000",
+           f"G1 X100.4 Y100 E{e_for(0.4):.5f} F12000",               # 0.45 x 0.2 at 200 mm/s = 18 mm^3/s
+           f"G1 X200.4 Y100 E{e_for(100):.5f} F600"]                 # at 10 mm/s = 0.9 mm^3/s
+    r = gcode_check.check(gcode([out]))
+    assert any("faster than the filament's limit" in p for p in r.problems)
+
+
+def test_a_rounded_tiny_tail_joins_the_stretch_before_it_rather_than_being_judged_alone():
+    """A 0.001 mm tail whose E is rounded up reads 3.85 mm^3/s alone; joined to the 2 mm before it, it doesn't."""
+    out = ["; FEATURE: Outer wall", "G1 X100 Y100 Z0.2 F9000",
+           f"G1 X102 Y100 E{e_for(2):.5f} F2400",                    # 0.45 x 0.2 at 40 mm/s = 3.6 mm^3/s
+           "G1 X102.001 Y100 E0.00004 F2400"]
+    assert gcode_check.check(gcode([out])).ok
+
+
+def test_a_shell_is_as_thick_as_its_minimum_thickness_not_only_its_layer_count():
+    """0.08 mm layers, top_shell_layers 2 but top_shell_thickness 0.4: five solid layers on top, all left out, so
+    the 20% lines below still read 20%."""
+    z = [0.08 * (k + 1) for k in range(10)]
+    layers = [lines(40, 40, 40, 2.25, zk) for zk in z[:5]]
+    layers += [lines(40, 40, 40, 0.45, zk, feature="Internal solid infill") for zk in z[5:]]
+    for k, layer in enumerate(layers):                       # these lines are 0.08 mm thick
+        layers[k] = [ln.replace(f"E{e_for(40):.5f}", f"E{e_for(40, height=0.08):.5f}") for ln in layer]
+    settings = SETTINGS.replace("; top_shell_layers = 0", "; top_shell_layers = 2\n; top_shell_thickness = 0.4")
+    [zr] = gcode_check.check(gcode(layers, settings=settings),
+                             zones={"z": [[40, 40], [80, 40], [80, 80], [40, 80]]}).zones
+    assert zr["infill"] == pytest.approx(0.2, abs=0.02)
+    assert zr["layers"] == 5
+
+
+def test_a_prime_tower_is_held_to_the_bed_and_flow_like_the_model_but_kept_out_of_zones():
+    tower_off = ["; FEATURE: Prime tower", "G1 X250 Y100 Z0.2 F9000", f"G1 X262 Y100 E{e_for(12):.5f} F1500"]
+    assert any("off the printable area" in p
+               for p in gcode_check.check(gcode([lines(100, 100, 20, 2.0, 0.2) + tower_off])).problems)
+    tower_in = ["; FEATURE: Prime tower", "G1 X50 Y50 Z0.2 F9000", f"G1 X70 Y50 E{e_for(20):.5f} F1500"]
+    [z] = gcode_check.check(gcode([lines(100, 100, 20, 2.0, 0.2) + tower_in]),
+                            zones={"z": [[40, 40], [80, 40], [80, 80], [40, 80]]}).zones
+    assert z["solid"] is None
+
+
+@pytest.mark.parametrize("override", ["M220 S200", "M221 S200"])
+def test_a_speed_or_flow_override_counts_in_the_flow(override):
+    """2.7 mm^3/s as written; doubled by the override it is 5.4, over the 3.6 limit."""
+    body = lines(100, 100, 20, 2.0, 0.2, speed=30.0)
+    r = gcode_check.check(gcode([body[:1] + [override] + body[1:]]))
+    assert any("faster than the filament's limit" in p for p in r.problems)
+
+
+def test_r_form_temperature_waits_are_held_to_the_limits_too():
+    body = lines(100, 100, 20, 2.0, 0.2)
+    r = gcode_check.check(gcode([body[:1] + ["M109 R270"] + body[1:]]))
+    assert any("270" in p for p in r.problems)
+    r = gcode_check.check(gcode([body]).replace("M140 S35", "M190 R90"))
+    assert any("bed set to 90" in p for p in r.problems)
+
+
 # the Bambu profile stand-in and printer names, as in test_bambu.py
 from test_bambu import X1C, profiles  # noqa: F401

@@ -35,7 +35,9 @@ FILAMENT_DIAMETER_MM = 1.75
 
 # Feature labels: Bambu Studio and OrcaSlicer write "; FEATURE: Sparse infill", PrusaSlicer ";TYPE:Internal infill".
 # Moves under these labels are the printer's own sequences, not the model.
-MACHINE_FEATURES = {"custom", "prime tower", "wipe tower", "purge", ""}
+MACHINE_FEATURES = {"custom", "purge", ""}
+# Towers are sliced on the plate like the model: held to every safety check, but kept out of the zone measures.
+TOWER_FEATURES = {"prime tower", "wipe tower"}
 INFILL_FEATURES = {"sparse infill", "internal infill", "internal solid infill", "solid infill"}
 SURFACE_FEATURES = {"top surface", "bottom surface", "top solid infill", "ironing"}
 
@@ -48,10 +50,11 @@ _LAYER = re.compile(r";\s*(?:LAYER_CHANGE|CHANGE_LAYER)\b", re.IGNORECASE)
 # printer maker's (wipe, purge into the chute), not the model, whatever feature label came last.
 _MACHINE_END = re.compile(r";\s*MACHINE_END_GCODE_START\b", re.IGNORECASE)
 
-# Flow is judged over runs of consecutive model moves at least this long: on a single tiny move the rounding of X, Y
-# (3 decimals) and E (5 decimals) in the file alone can move the figure past the tolerance, and slicers run TPU right
-# at its limit. Summed over 0.5 mm the rounding is a fraction of a percent, and no move is left out.
-MIN_FLOW_MOVE_MM = 0.5
+# Slicers write X and Y to 3 decimals and E to 5, and run TPU right at its flow limit, so on a tiny move the rounding
+# alone can read as too fast. Each move is judged with its plastic as small and its path as long as those digits
+# allow: E less half its last digit, the path plus the most two rounded end points can add (sqrt(2) x 0.0005).
+ROUND_E_MM = 0.000005
+ROUND_XY_MM = 0.00071
 BOUNDS_STEP_MM = 1.0
 # Bambu Studio's plate types (curr_bed_type) -> the settings key holding that plate's bed temperature
 BED_TEMP_KEYS = {"Cool Plate": "cool_plate_temp", "Engineering Plate": "eng_plate_temp",
@@ -129,6 +132,7 @@ def parse(text: str) -> Parsed:
     feature = ""
     layer = -1
     target: tuple[int, float] | None = None      # the nozzle target last set: (line, degrees C)
+    speed_factor = flow_factor = 1.0             # M220 (feed rate override) and M221 (flow override), as fractions
     for n, raw in enumerate(io.StringIO(text), 1):
         line = raw.strip()
         if not line:
@@ -170,7 +174,8 @@ def parse(text: str) -> Parsed:
             if de > 0 and length > 0:
                 if layer >= 0 and layer not in out.layer_z and not machine:
                     out.layer_z[layer] = nz
-                out.moves.append(Move(x, y, nx, ny, nz, de, length, f / 60.0, feature, layer, arc))
+                out.moves.append(Move(x, y, nx, ny, nz, de * flow_factor, length, f / 60.0 * speed_factor, feature,
+                                      layer, arc))
                 if not machine and target is not None and target not in out.model_nozzle_targets:
                     out.model_nozzle_targets.append(target)
             x, y, z = nx, ny, nz
@@ -184,11 +189,16 @@ def parse(text: str) -> Parsed:
             abs_e = False
         elif cmd == "G92" and "E" in words:
             e = words["E"]
-        elif cmd in ("M104", "M109") and "S" in words:
-            out.nozzle_temps.append((n, words["S"], machine))
-            target = (n, words["S"])
-        elif cmd in ("M140", "M190") and "S" in words:
-            out.bed_temps.append((n, words["S"], machine))
+        elif cmd in ("M104", "M109") and ("S" in words or "R" in words):
+            t = words.get("S", words.get("R"))      # M109 R: wait for this temperature, heating or cooling
+            out.nozzle_temps.append((n, t, machine))
+            target = (n, t)
+        elif cmd in ("M140", "M190") and ("S" in words or "R" in words):
+            out.bed_temps.append((n, words.get("S", words.get("R")), machine))
+        elif cmd == "M220" and "S" in words:
+            speed_factor = words["S"] / 100.0
+        elif cmd == "M221" and "S" in words:
+            flow_factor = words["S"] / 100.0
     return out
 
 
@@ -342,7 +352,8 @@ def _samples(moves: list[Move], cell_mm: float) -> dict:
 
 
 def zone_fill(samples: dict, zone, layer_heights: dict[int, float], top_layers: int, bottom_layers: int,
-              cell_mm: float = 4.0) -> dict:
+              cell_mm: float = 4.0, *, top_mm: float = 0.0, bottom_mm: float = 0.0,
+              layer_z: dict[int, float] | None = None) -> dict:
     """How much plastic was laid inside ``zone`` (plan rings, bed mm; see _rings), two ways, on a grid of
     ``cell_mm`` squares. A square belongs to the zone when its middle does, and to the insole when anything was
     printed in it on any layer (the solid bottom and top shells cover every square of a sliced part, so a square
@@ -353,7 +364,9 @@ def zone_fill(samples: dict, zone, layer_heights: dict[int, float], top_layers: 
     is measured over is every square of the zone, on every layer between the bottom shell (``bottom_layers`` from
     the bed) and the top shell (``top_layers`` under that square's own top, since an insole's top is curved),
     whether a line crossed it or not, less the squares a wall runs through on that layer; each layer at its own
-    height (``layer_heights``). The plastic is the infill laid in that space.
+    height (``layer_heights``). A shell is at least its count of layers AND at least its minimum thickness
+    (``top_mm``, ``bottom_mm``: slicers add solid layers until both hold, so thin layers mean more of them).
+    The plastic is the infill laid in that space.
 
     ``solid``: all the plastic in the zone's squares, shells and walls included, over their volume (area times
     the square's top). This is closer to what the foot feels: where the insole is thin, the shells are most of it
@@ -388,8 +401,16 @@ def zone_fill(samples: dict, zone, layer_heights: dict[int, float], top_layers: 
     solid = float(e.sum()) * a_fil / float((top_z * area).sum())
     # the space: (layer, square) pairs between the shells, less those a wall runs through
     walled = set(zip(layer[wall].tolist(), c[wall].tolist()))
-    space = [(L, j) for L in sorted(layer_heights) if L >= bottom_layers
-             for j in np.flatnonzero(top_layer - top_layers >= L).tolist() if (L, j) not in walled]
+    lz = layer_z or {}
+    eps = 1e-6
+    top_z_of = np.array([lz.get(int(T), top_z[j]) for j, T in enumerate(top_layer)])
+    space = []
+    for L in sorted(layer_heights):
+        z_L = lz.get(L, 0.0)
+        if L < bottom_layers or z_L - layer_heights[L] < bottom_mm - eps:
+            continue                                   # inside the bottom shell
+        under_top = (top_layer - L >= top_layers) & (top_z_of - z_L >= top_mm - eps)
+        space += [(L, j) for j in np.flatnonzero(under_top).tolist() if (L, j) not in walled]
     infill, layers = None, 0
     if space:
         sp = np.array(space)
@@ -437,27 +458,16 @@ def zones_from_project(project: Path, plate: int = 1, rest_clear_mm: float = 6.0
     return {k: v for k, v in zones.items() if v}
 
 
-def _flow_runs(moves: list[Move], a_fil: float) -> list[tuple[float, Move]]:
-    """Flow (mm^3/s) over runs of consecutive moves of one feature and layer, each run at least MIN_FLOW_MOVE_MM
-    long (a shorter run at the end of a feature counts on its own): plastic over the time the run takes.
-    -> [(flow, the run's first move)]."""
-    out, run = [], []
-
-    def close():
-        if run:
-            t = sum(m.length / m.speed for m in run)
-            out.append((sum(m.e for m in run) * a_fil / t, run[0]))
-            run.clear()
-
+def _flows(moves: list[Move], a_fil: float) -> list[tuple[float, Move]]:
+    """Each extruding move's flow (mm^3/s), giving it the benefit of the file's rounding: its plastic as small and
+    its path as long as the written digits allow (ROUND_E_MM, ROUND_XY_MM). A tiny move whose
+    figure is only rounding is not flagged, and no move, however short, is left out. -> [(flow, move)]."""
+    out = []
     for m in moves:
-        if m.speed <= 0:
+        if m.speed <= 0 or m.length <= 0:
             continue
-        if run and (m.feature != run[0].feature or m.layer != run[0].layer):
-            close()
-        run.append(m)
-        if sum(r.length for r in run) >= MIN_FLOW_MOVE_MM:
-            close()
-    close()
+        e = max(m.e - ROUND_E_MM, 0.0)
+        out.append((e * a_fil * m.speed / (m.length + ROUND_XY_MM), m))
     return out
 
 
@@ -528,7 +538,7 @@ def check(text: str, limits: Limits | None = None, zones: dict[str, list] | None
     else:
         problems.append("no bed temperature in the file's settings: could not check bed temperatures")
     a_fil = math.pi * (FILAMENT_DIAMETER_MM / 2) ** 2
-    flows = _flow_runs(model, a_fil)
+    flows = _flows(model, a_fil)
     max_flow = max((q for q, _ in flows), default=0.0)
     if lim.max_flow_mm3s:
         over = [(q, m) for q, m in flows if q > lim.max_flow_mm3s * lim.flow_tolerance]
@@ -548,10 +558,15 @@ def check(text: str, limits: Limits | None = None, zones: dict[str, list] | None
         top = int((_numbers(p.settings.get("top_shell_layers") or p.settings.get("top_solid_layers")) or [0])[0])
         bottom = int((_numbers(p.settings.get("bottom_shell_layers") or p.settings.get("bottom_solid_layers"))
                       or [0])[0])
-        samples = _samples(model, cell_mm)
+        top_mm = (_numbers(p.settings.get("top_shell_thickness") or p.settings.get("top_solid_min_thickness"))
+                  or [0.0])[0]
+        bottom_mm = (_numbers(p.settings.get("bottom_shell_thickness")
+                              or p.settings.get("bottom_solid_min_thickness")) or [0.0])[0]
+        samples = _samples([m for m in model if m.feature not in TOWER_FEATURES], cell_mm)
         heights = _layer_heights(p.layer_z)
         for name, poly in zones.items():
-            r = zone_fill(samples, poly, heights, top, bottom, cell_mm)
+            r = zone_fill(samples, poly, heights, top, bottom, cell_mm, top_mm=top_mm, bottom_mm=bottom_mm,
+                          layer_z=p.layer_z)
             zone_reports.append(dict(name=name, **r))
     return Report(problems, notes, round(max_flow, 2), zone_reports)
 
@@ -591,7 +606,7 @@ def main(argv=None) -> int:
         print("PROBLEM:", line)
     for line in r.notes:
         print("note:", line)
-    print(f"fastest flow: {r.max_flow_mm3s} mm^3/s")
+    print(f"fastest flow (allowing for the file's rounding): {r.max_flow_mm3s} mm^3/s")
     for z in r.zones:
         fill = "no infill between the shells" if z["infill"] is None else f"infill {z['infill'] * 100:.0f}%"
         solid = "" if z["solid"] is None else f", all plastic {z['solid'] * 100:.0f}% of its volume"
