@@ -171,8 +171,11 @@ def test_the_packet_gives_the_arch_support_as_printed(data):
     packet = json.loads((p / "review.json").read_text())
     a = packet["insole"]["arch_fill"]
     assert a and 0.30 <= a["share"] <= 0.62
+    assert a["off_table_mm"] > a["max_mm"]
     assert (f"Arch support as printed: {a['max_mm']} mm above the base at most, {a['side']} side, "
-            f"{a['share']:.0%} of the foot's length from the heel.") in (p / "packet.md").read_text()
+            f"{a['share']:.0%} of the foot's length from the heel; {a['off_table_mm']} mm off the table at its highest "
+            "on the inner side (published commercial figures, not our runs: most 14-36 mm, docs/insole.md).") \
+        in (p / "packet.md").read_text()
 
 
 def test_pictures_are_real_pngs_at_half_a_millimetre_per_pixel(data):

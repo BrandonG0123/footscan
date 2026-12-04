@@ -81,14 +81,16 @@ def test_a_scan_moved_on_the_mat_makes_the_same_insole(sole_up_file, made):
 
 
 def test_two_different_feet_are_not_called_the_same(made, tmp_path):
-    """A foot with a different arch: the arch support and the top are told apart, beyond the 1 mm target."""
+    """A foot with a different arch: the top is told apart beyond the 1 mm target, and the arch peaks elsewhere. Their
+    highest arch support alone can land close: on these SYNTHETIC feet the arch wall lifts the curved foot's to
+    11.48 mm against the other's 10.9 (2026-12-04 run), so that alone does not tell them apart."""
     scan, a = made
     other = tmp_path / "curved.obj"
     synth.sole_up_capture(synth.curved_foot("right")).export(other)
     b = rep.make(rep.scan_from(other, foot="right"), 270.0)
     r = rep.compare(a, b)
     assert not r["within_target"]
-    assert abs(r["arch_support_mm"]["difference"]) > rep.TARGET_MM
+    assert abs(r["arch_peak_share"]["difference"]) >= 0.05
     assert r["top_mm"]["p95"] > rep.TARGET_MM
     assert "Not within the 1 mm target" in rep.verdict(r)
 
