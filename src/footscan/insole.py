@@ -1661,18 +1661,24 @@ Take the shoe's own insole out first: this insole replaces it. Never wear it on 
 """
 
 
-def cover_notes(p: "InsoleParams") -> str:
-    """The print notes' lines on the top cover: what to buy, how to cut and fit it (none for a bare shell)."""
+def cover_notes(p: "InsoleParams", walled: bool = False) -> str:
+    """The print notes' lines on the top cover: what to buy, how to cut and fit it (none for a bare shell). ``walled``:
+    the insole has an arch wall (report["arch_wall"]), so along the arch the cover is cut to the template's long
+    dashes, past the shell's bottom edge, to cover the wall's top too."""
     if not p.cover_mm:
         return ("\nNo top cover: the printed shell is the whole insole (build \"bare\"). Commercial insoles all have a soft "
                 "cover; make it again with a cover to compare.\n")
     return (f"\nTop cover ({p.cover_mm:g} mm, build \"{p.build}\"). The printed shell is only part of this insole: it is "
             f"drawn {p.cover_mm:g} mm lower than the finished top, for a soft cover on top, as commercial insoles have.\n"
             f"- Material: a {p.cover_mm:g} mm sheet of EVA foam, poron or a foam-backed insole top fabric.\n"
-            f"- Cut it to the paper template's outline (the same outline as the shell), then glue it over the whole top,\n"
-            f"  heel cup and arch included, with contact cement or a spray adhesive; press it into the heel cup and\n"
-            f"  along the arch while it sets.\n"
-            f"- Without the cover the foot sits {p.cover_mm:g} mm lower and on bare TPU: don't wear the shell alone.\n")
+            + (f"- Cut it to the paper template's solid line, except along the arch: there follow the long dashes (the\n"
+               f"  arch wall, which leans out past the shell's bottom edge), so the cover reaches over the wall's top.\n"
+               f"  Glue it over the whole top, heel cup and arch wall included, with contact cement or a spray adhesive;\n"
+               f"  press it into the heel cup and over the arch wall while it sets.\n" if walled else
+               f"- Cut it to the paper template's outline (the same outline as the shell), then glue it over the whole top,\n"
+               f"  heel cup and arch included, with contact cement or a spray adhesive; press it into the heel cup and\n"
+               f"  along the arch while it sets.\n")
+            + f"- Without the cover the foot sits {p.cover_mm:g} mm lower and on bare TPU: don't wear the shell alone.\n")
 
 
 # ---------------------------------------------------------------------------
@@ -2115,7 +2121,7 @@ def write_outputs(insole: Insole, out_dir: Path, name: str, scan_label: str, syn
         insole.report["template"] = dict(paper=paper, error=f"{type(e).__name__}: {e}" if not isinstance(e, ValueError)
                                          else str(e))
     files["summary"].write_text(summary_html(insole, scan_label, synthetic), encoding="utf-8")
-    files["notes"].write_text(PRINT_NOTES + cover_notes(insole.params), encoding="utf-8")
+    files["notes"].write_text(PRINT_NOTES + cover_notes(insole.params, insole.report.get("arch_wall") is not None), encoding="utf-8")
     files["json"].write_text(json.dumps(dict(synthetic=synthetic, params=asdict(insole.params), **insole.report), indent=2), encoding="utf-8")
     out_files = {k: str(v) for k, v in files.items()}
     out_files.update({f"preview_{k}": v for k, v in write_preview(insole, out, name).items()})

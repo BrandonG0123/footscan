@@ -2,6 +2,8 @@
 past the outline's inner edge (insole._arch_wall, InsoleParams.arch_wall), with the bottom on the bed still the
 outline. SYNTHETIC feet only (tests/synth.py); no number here is from a person."""
 
+from pathlib import Path
+
 import numpy as np
 import pytest
 import shapely
@@ -241,3 +243,20 @@ def test_a_thin_edge_asked_for_is_kept_inside_the_outline_whether_or_not_there_i
     on_edge = shapely.distance(ins.surface["outline"].exterior, shapely.points(v[:, 0], v[:, 1])) < 1e-3
     thinnest = float(v[on_edge, 2].min())
     assert thinnest == pytest.approx(0.6, abs=0.05)
+
+
+def test_the_print_notes_say_to_cut_the_cover_along_the_long_dashes_where_there_is_an_arch_wall(made):
+    """Cut to the shell's outline, the cover left the arch wall's top bare; along the arch it follows the long dashes."""
+    walled, plain, _ = made
+    covered = insole.with_build(walled.params, "standard")
+    notes = insole.cover_notes(covered, walled.report["arch_wall"] is not None)
+    assert "long dashes" in notes and "arch wall" in notes and "same outline as the shell" not in notes
+    notes = insole.cover_notes(covered, plain.report["arch_wall"] is not None)
+    assert "long dashes" not in notes and "same outline as the shell" in notes
+
+
+def test_the_written_print_notes_follow_the_arch_wall(tmp_path):
+    ins = insole.from_scan(synth.curved_foot("right", leg=False), "right",
+                           insole.with_build(insole.InsoleParams(surface="designed", target_length_mm=275.0), "standard"))
+    files = insole.write_outputs(ins, tmp_path, "right-insole", "test", synthetic=True)
+    assert "long dashes" in Path(files["notes"]).read_text()
