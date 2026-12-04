@@ -893,11 +893,12 @@ def _designed_surface(raw, fill, in_sil, in_out, d_in, X, Y, x0, length, foot, p
     # envelope: held only to the scan, it climbed the foot's steep outer side to a 13-15 mm lip at the
     # foot's edge, and with the "scan" top's own edge a 6 mm step down to a groove before the outline's (right sole-up
     # scan LIDAR_nwb_relaxed_R_20261027-151404-2349, 280 mm, standard, 4 Dec 2026). Under the lower envelope and
-    # carried flat to the outline: 0.6-0.8 mm under the foot along the outer midfoot on average (3.5 mm without)
-    # The outer term weighs (1 - the inner term's share across), so the inner side is exactly as without it, and
-    # its lower envelope is built without the heel's weight (round the heel's sides that is the scan itself, steep).
-    top = np.maximum(_soft_min(top, ceiling, SOFT_MIN_MM),   # past the outline too: the edge is sampled across it
-                     _soft_min(contact_w * contact, close, SOFT_MIN_MM))
+    # carried flat to the outline: 0.4-0.7 mm under the foot along the outer midfoot on average (3.5 mm without)
+    # The outer term weighs (1 - the inner term's share across) and is added to the inner one, a blend across the
+    # middle (taken as the larger of the two, at a quarter of the way out from the middle both weighed half: a trough
+    # at half the height; Codex review). Where the inner term is whole the sum is the inner term alone, under the same
+    # ceiling (heel weight max(heel_w, contact_w) = along there), so the inner side is exactly as without it. Its lower
+    # envelope is built without the heel's weight (round the heel's sides that is the scan itself, steep)
     if p.contact_outer:
         along = _contact_weight(s, v, p, outer=True)
         outer_w = along - contact_w                      # along * (1 - the inner term's share across)
@@ -905,8 +906,12 @@ def _designed_surface(raw, fill, in_sil, in_out, d_in, X, Y, x0, length, foot, p
         held = np.clip(np.minimum(contact, lower), 0.0, p.max_arch_fill_mm)
         if in_sil.any():   # carried on flat past the foot's edge to the outline's (no groove between the two)
             held = np.where(in_sil, held, held[iy, ix])
-        close_outer = _ceiling(raw, in_sil, slope, heel=np.maximum(heel_w, along), seen_sil=seen_sil)
-        top = np.maximum(top, _soft_min(outer_w * held, close_outer, SOFT_MIN_MM))
+        close = _ceiling(raw, in_sil, slope, heel=np.maximum(heel_w, along), seen_sil=seen_sil)
+        contact_top = contact_w * contact + outer_w * held
+    else:
+        contact_top = contact_w * contact
+    top = np.maximum(_soft_min(top, ceiling, SOFT_MIN_MM),   # past the outline too: the edge is sampled across it
+                     _soft_min(contact_top, close, SOFT_MIN_MM))
     return np.maximum(top, 0.0), dict(arch_height_mm=round(height, 2), arch_fitted_mm=round(fitted, 2),
                                       arch_room_mm=round(room, 2), arch_peak_share=round(peak, 3))
 

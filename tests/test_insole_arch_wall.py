@@ -433,3 +433,22 @@ def test_the_arch_support_reported_is_on_the_inner_half_even_where_the_outer_edg
     assert a["side"] == "inner" and a["max_mm"] == 9.0
     a = insole.arch_support(printed, on, X, Y, 60.0, 150.0, 0.0, 200.0, outline, "left")   # inner is -y
     assert a["side"] == "inner" and a["max_mm"] == 14.0
+
+
+def test_no_trough_where_the_outer_contact_meets_the_inner_across_the_middle():
+    """Across the middle (a quarter of the way out from the middle line, both totals weighed about half) the two are
+    added, not the larger taken: on a SYNTHETIC foot whose sole stands raised right across its outer half, the larger
+    of the two left the top 0.86 mm under the sole on average there (up to 1.66), the sum 0.35 (up to 0.43)."""
+    ins = insole.from_scan(synth.curved_foot("right", leg=False, outer_curl=10.0, curl_width=90.0), "right",
+                           insole.InsoleParams(surface="designed", target_length_mm=275.0))
+    S = ins.surface
+    x0, x1 = ins.report["base_taper_x_mm"]
+    X = np.broadcast_to(S["xs"][None, :], S["fill"].shape)
+    Y = np.broadcast_to(S["ys"][:, None], S["fill"].shape)
+    s = (X - x0) / (x1 - x0)
+    in_out = shapely.contains_xy(S["outline"], X, Y)
+    v = insole._across(in_out, Y, "right")
+    zone = S["seen_sole"] & in_out & (s > 0.3) & (s < 0.5) & (v > -0.35) & (v < -0.05)
+    assert zone.sum() > 500 and S["sole"][zone].mean() > 2.0      # raised there
+    gap = (S["sole"] - np.nan_to_num(S["rise"]))[zone]
+    assert gap.mean() < 0.5 and gap.max() < 0.8 and gap.min() >= 0.0

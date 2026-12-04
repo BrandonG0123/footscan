@@ -894,12 +894,14 @@ So `InsoleParams.contact_outer` (default on) carries total contact across
 the whole width from the heel's bowl to the ball. On the outer side it is
 held under the lower envelope (built without the heel cup's weight), not
 the scan itself, and it only adds to the inner side's total contact, which
-is exactly as before: held to the scan, it
+is exactly as before (the two are added across the middle, where each
+weighs part: taking the larger of the two left a trough there, Codex
+review): held to the scan, it
 climbed the foot's steep outer side to a 13-15 mm lip at the foot's edge,
 with a groove between that and the outline's edge. It is carried flat from
-the foot's edge to the outline's. Result, same scan: 0.8 mm under the
-foot on the outer side at 20-35% and 0.6 at 35-60% (on average; 90% within
-1.4 mm); the inner side, the arch wall (22.0 mm off the table),
+the foot's edge to the outline's. Result, same scan: 0.7 mm under the
+foot on the outer side at 20-35% and 0.4 at 35-60% (on average; 90% within
+1.2 and 0.6 mm), 0.3 mm across the middle; the inner side, the arch wall (22.0 mm off the table),
 the heel cup rim (12.0/11.8/10.3 mm), the size (280.0 x 100.0 x 21.6 mm)
 and the bottom (98.5 mm wide) unchanged. The outer side now stands up to
 10.5 mm above the base at 20-35% and 9.8 mm at 35-60%, as on the first
