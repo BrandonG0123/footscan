@@ -424,5 +424,21 @@ def test_the_files_own_filament_diameter_sets_the_plastic():
     assert any("different diameters" in p for p in r.problems)
 
 
+def test_the_bed_is_held_to_the_strictest_filaments_temperature_too():
+    settings = SETTINGS.replace("hot_plate_temp = 35", "hot_plate_temp = 35;80")
+    g = gcode([lines(100, 100, 20, 2.0, 0.2)], settings=settings).replace("M140 S35", "M140 S80")
+    assert any("bed set to 80" in p for p in gcode_check.check(g).problems)
+
+
+def test_commands_written_without_spaces_are_read_like_any_other():
+    """'G1X300Y100E1F600' is a move to x 300, off the bed; 'E1' is the E word, not an exponent."""
+    moves = ["; FEATURE: Outer wall", "G1 X100 Y100 Z0.2 F600", f"G1X110Y100E{e_for(10):.5f}",
+             f"G1X300Y100E{e_for(190):.5f}F600"]
+    r = gcode_check.check(gcode([moves]))
+    assert any("off the printable area" in p for p in r.problems)
+    p = gcode_check.parse("M83\n; FEATURE: Outer wall\nG1X1E2F600\n")
+    assert p.moves[0].x1 == 1 and p.moves[0].e == 2
+
+
 # the Bambu profile stand-in and printer names, as in test_bambu.py
 from test_bambu import X1C, profiles  # noqa: F401

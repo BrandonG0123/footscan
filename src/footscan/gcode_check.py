@@ -44,7 +44,9 @@ SURFACE_FEATURES = {"top surface", "bottom surface", "top solid infill", "ironin
 # Bambu: "; FEATURE: x"; Prusa: ";TYPE:x"
 _FEATURE = re.compile(r";\s*(?:FEATURE|TYPE)\s*:\s*(.*)$", re.IGNORECASE)
 _SETTING = re.compile(r"^;\s*([A-Za-z_][\w]*)\s*=\s*(.*)$")
-_WORD = re.compile(r"([A-Za-z])\s*(-?\d*\.?\d+(?:[eE][-+]?\d+)?)")
+# A letter and its number; spaces between words are optional ("G1X300Y100E1"), and G-code has no exponent
+# notation, so "E1" is always the E word.
+_WORD = re.compile(r"([A-Za-z])\s*([-+]?\d*\.?\d+)")
 _LAYER = re.compile(r";\s*(?:LAYER_CHANGE|CHANGE_LAYER)\b", re.IGNORECASE)
 # Bambu Studio and OrcaSlicer mark where the printer's own end sequence starts; everything after it is the
 # printer maker's (wipe, purge into the chute), not the model, whatever feature label came last.
@@ -155,7 +157,10 @@ def parse(text: str) -> Parsed:
             continue
         code, _, _comment = line.partition(";")
         words = {k.upper(): float(v) for k, v in _WORD.findall(code)}
-        cmd = code.split()[0].upper() if code.split() else ""
+        first = _WORD.match(code.strip())
+        cmd = f"{first.group(1).upper()}{float(first.group(2)):g}" if first else ""
+        if cmd:
+            words.pop(cmd[0], None)                  # the command's own letter is not a parameter
         machine = feature in MACHINE_FEATURES
         if cmd in ("G0", "G1", "G2", "G3"):
             nx = (words["X"] + off["X"] if abs_xyz else x + words["X"]) if "X" in words else x
@@ -321,7 +326,10 @@ def limits_from(settings: dict[str, str], given: Limits | None = None) -> Limits
         bed_keys = ()
     else:
         bed_keys = ("bed_temperature", "first_layer_bed_temperature")      # PrusaSlicer
-    bed = g.max_bed_c or max((v for k in bed_keys for v in _numbers(settings.get(k))), default=None)
+    # per filament: the higher of its first-layer and later bed temperatures; then the strictest filament's
+    per_filament = [max(vals) for vals in zip(*(v for v in (_numbers(settings.get(k)) for k in bed_keys) if v))] \
+        if bed_keys else []
+    bed = g.max_bed_c or min(per_filament, default=None)
     own = min([v for v in _numbers(settings.get("filament_max_volumetric_speed")
                                    or settings.get("max_volumetric_speed")) if v > 0],
               default=None)                 # PrusaSlicer: 0 means no limit
