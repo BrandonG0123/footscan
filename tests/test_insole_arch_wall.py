@@ -1,0 +1,243 @@
+"""The designed top's arch support: total contact under the inner midfoot (insole._contact_weight) and the arch wall
+past the outline's inner edge (insole._arch_wall, InsoleParams.arch_wall), with the bottom on the bed still the
+outline. SYNTHETIC feet only (tests/synth.py); no number here is from a person."""
+
+import numpy as np
+import pytest
+import shapely
+
+import synth
+from footscan import insole
+
+
+@pytest.fixture(scope="module")
+def made():
+    """The curved foot (its arch reaches past the generic outline's inner edge at 275 mm), designed, with and without
+    the arch wall, and the left foot's own."""
+    foot = synth.curved_foot("right", leg=False)
+    p = insole.InsoleParams(surface="designed", target_length_mm=275.0)
+    walled = insole.from_scan(foot, "right", p)
+    plain = insole.from_scan(foot, "right", insole.InsoleParams(surface="designed", target_length_mm=275.0,
+                                                                arch_wall=False))
+    left = insole.from_scan(synth.curved_foot("left", leg=False), "left", p)
+    return walled, plain, left
+
+
+def test_the_arch_wall_reaches_past_the_inner_edge_and_stands_the_arch_higher(made):
+    walled, plain, _ = made
+    w = walled.report["arch_wall"]
+    assert w is not None and w["reach_mm"] > 3.0
+    x0, x1 = walled.report["base_taper_x_mm"]
+    length = x1 - x0
+    # along the midfoot only: past the heel cup, before the ball
+    assert w["from_mm"] >= insole.ARCH_WALL_ALONG[0] * length - 1.0
+    assert w["to_mm"] <= walled.params.forefoot_from * length + 1.0
+    assert walled.report["arch_fill"]["off_table_mm"] > plain.report["arch_fill"]["off_table_mm"] + 1.0
+    # on the inner side: +y for a right foot
+    S = walled.surface
+    on_wall = S["on_wall"]
+    Y = np.broadcast_to(S["ys"][:, None], on_wall.shape)
+    assert on_wall.any() and np.all(Y[on_wall] > S["outline"].bounds[3] - 25.0)
+    assert plain.report["arch_wall"] is None and not plain.surface["on_wall"].any()
+
+
+def test_the_bottom_on_the_bed_is_still_the_outline(made):
+    """The insole has to drop into the shoe: what rests on the shoe's footbed is the outline, and only the wall leans
+    out over it, off the bed."""
+    walled, _, _ = made
+    V = np.asarray(walled.mesh.vertices)
+    outline = walled.surface["outline"]
+    on_bed = V[V[:, 2] < 1e-6]
+    assert np.all(shapely.contains_xy(outline.buffer(0.05), on_bed[:, 0], on_bed[:, 1]))
+    past = ~shapely.contains_xy(outline.buffer(0.05), V[:, 0], V[:, 1])
+    assert past.any() and V[past, 2].min() > 0.04
+    o = outline.bounds
+    assert walled.report["bottom_width_mm"] == pytest.approx(o[3] - o[1], abs=0.05)
+
+
+def test_the_arch_walls_underside_leans_out_no_flatter_than_45_degrees_so_it_prints_without_supports(made):
+    """Except the triangles that cross the outline's edge itself (the solid's bottom is triangulated from its whole
+    plan, so a triangle can reach a little way past the edge onto the wall): they rise less than two triangles' size
+    within two triangles of the edge, a slight chamfer the first layers bridge."""
+    walled, _, _ = made
+    m = walled.mesh
+    centres = m.triangles_center
+    down = (m.face_normals[:, 2] < -1e-6) & (centres[:, 2] > 0.05)   # facing down, off the bed
+    assert down.any()
+    near_edge = np.asarray(shapely.distance(walled.surface["outline"].exterior, shapely.points(centres[:, :2])))
+    crossing = (near_edge < 2 * insole.REFINE_MM) & (m.triangles[:, :, 2].max(axis=1) <= 2 * insole.REFINE_MM * insole.ARCH_WALL_RISE)
+    # a face's slope from horizontal is 90 degrees less its normal's angle from straight down
+    steep = -m.face_normals[:, 2] <= np.cos(np.radians(45.0)) + 0.02
+    assert np.all(steep[down] | crossing[down])
+    assert steep[down & ~crossing].sum() > 50
+
+
+def test_the_arch_walls_top_never_stands_above_the_scanned_sole(made):
+    """No correction: the wall follows the scanned underside of the arch less the relief, as the rest of the designed
+    top does (within the half mm the smooth ceiling may stand above it), and is held to the fill cap."""
+    walled, _, _ = made
+    S = walled.surface
+    on = S["on_wall"] & S["seen_sole"]
+    assert on.sum() > 50
+    over = S["top"][on] - walled.params.base_mm - S["sole"][on]
+    assert float(np.percentile(over, 99)) < 1.0 and float(over.max()) < 1.6
+    assert float(np.nanmax(S["top"][S["on_wall"]])) <= walled.params.base_mm + walled.params.max_arch_fill_mm + 1e-6
+
+
+def test_the_arch_wall_is_at_least_its_least_thickness_everywhere(made):
+    walled, _, _ = made
+    S = walled.surface
+    X, Y = np.meshgrid(S["xs"], S["ys"])
+    on = S["on_wall"]
+    under = insole.ARCH_WALL_RISE * shapely.distance(S["outline"], shapely.points(X[on], Y[on]))
+    assert np.all(S["top"][on] - under >= insole.ARCH_WALL_THINNEST_MM - 1e-6)
+    assert walled.mesh.is_watertight and walled.mesh.volume > 0
+
+
+def test_the_wall_goes_on_from_the_insoles_top_without_a_step(made):
+    """Across the outline's inner edge, where the wall goes on from it, the top neither drops (the edge's bevel and
+    rounding are not applied there) nor jumps."""
+    walled, _, _ = made
+    S = walled.surface
+    top = S["top"]
+    gy, gx = np.gradient(np.nan_to_num(top, nan=0.0), insole.GRID_MM)
+    inside = np.isfinite(top)
+    from scipy import ndimage
+
+    near = ndimage.binary_dilation(S["on_wall"], iterations=3) & ndimage.binary_erosion(inside, iterations=3)
+    assert near.any() and float(np.hypot(gx, gy)[near].max()) < 2.0
+
+
+def test_a_left_foots_arch_wall_is_on_its_own_inner_side(made):
+    walled, _, left = made
+    assert left.report["arch_wall"] is not None
+    S = left.surface
+    Y = np.broadcast_to(S["ys"][:, None], S["on_wall"].shape)
+    assert np.all(Y[S["on_wall"]] < S["outline"].bounds[1] + 25.0)
+    assert left.report["arch_wall"]["reach_mm"] == pytest.approx(walled.report["arch_wall"]["reach_mm"], abs=1.0)
+
+
+def test_the_mirror_images_arch_wall_is_the_mirror_of_the_source(made):
+    walled, _, _ = made
+    m = insole.mirrored(walled)
+    assert m.surface["footprint"].equals_exact(
+        shapely.affinity.scale(walled.surface["footprint"], 1.0, -1.0, origin=(0.0, 0.0)), 1e-6)
+    Y = np.broadcast_to(m.surface["ys"][:, None], m.surface["on_wall"].shape)
+    assert np.all(Y[m.surface["on_wall"]] < 0)
+    assert m.report["arch_fill"]["off_table_at_mm"]["y"] == -walled.report["arch_fill"]["off_table_at_mm"]["y"]
+
+
+def test_only_the_designed_top_has_an_arch_wall():
+    foot = synth.curved_foot("right", leg=False)
+    for surface in ("scan", "smoothed"):
+        ins = insole.from_scan(foot, "right", insole.InsoleParams(surface=surface, target_length_mm=275.0))
+        assert ins.report["arch_wall"] is None
+        assert ins.surface["footprint"].equals(ins.surface["outline"])
+
+
+def test_the_foots_own_outline_already_reaches_the_arch_so_its_wall_is_short_or_none():
+    """With the foot's own outline the arch is on the insole: there is little or nothing of the foot past its edge."""
+    foot = synth.curved_foot("right", leg=False)
+    own = insole.from_scan(foot, "right", insole.InsoleParams(surface="designed", foot_outline=True))
+    generic = insole.from_scan(foot, "right", insole.InsoleParams(surface="designed", target_length_mm=275.0))
+    assert (own.report["arch_wall"] or {}).get("reach_mm", 0.0) < generic.report["arch_wall"]["reach_mm"]
+
+
+def test_the_top_follows_the_scanned_sole_under_the_inner_midfoot(made):
+    """Total contact: over the inner half of the midfoot the designed top is the scanned sole's smooth lower envelope,
+    so it lies close under the sole everywhere there, not only along a fitted ridge."""
+    walled, _, _ = made
+    S = walled.surface
+    x0, x1 = walled.report["base_taper_x_mm"]
+    X = np.broadcast_to(S["xs"][None, :], S["fill"].shape)
+    Y = np.broadcast_to(S["ys"][:, None], S["fill"].shape)
+    v = insole._across(np.isfinite(S["rise"]), Y, "right")
+    band = (S["seen_sole"] & np.isfinite(S["rise"]) & (v > 0.0) & (v < 0.8)
+            & (X > x0 + 0.30 * (x1 - x0)) & (X < x0 + 0.55 * (x1 - x0)))
+    gap = S["sole"][band] - S["fill"][band]
+    assert band.sum() > 200 and float(np.mean(gap)) < 1.0
+
+
+def test_total_contact_leaves_the_outer_side_and_the_heel_and_ball_to_the_designed_shape():
+    """The unloaded foot's outer border, curled up off the floor, is not filled (it would tip the foot outward)."""
+    p = insole.InsoleParams()
+    s = np.array([0.05, 0.40, 0.40, 0.40, 0.80, 0.40, 0.40])
+    v = np.array([1.0, -1.0, 0.0, 1.0, 1.0, -0.5, -0.2])
+    w = insole._contact_weight(s, v, p)
+    assert w[0] == 0.0 and w[1] == 0.0 and w[4] == 0.0
+    assert w[2] == pytest.approx(1.0) and w[3] == pytest.approx(1.0)
+    assert w[5] == 0.0 and 0.0 < w[6] < 1.0   # none on the outer 30% of the width, fading in toward the middle
+
+
+def test_the_sheet_gives_the_arch_off_the_table_and_says_the_wall_leans_over_the_edge(made, tmp_path):
+    walled, plain, _ = made
+    sheet = insole.summary_html(walled, "test", synthetic=True)
+    assert "off the table" in sheet and "arch wall" in sheet
+    assert "arch wall" not in insole.summary_html(plain, "test", synthetic=True)
+
+
+def test_the_paper_template_draws_the_arch_wall_long_dashed_beside_the_outline(made, tmp_path):
+    """The template's solid line is the bottom (cut the paper along it); the wall, off the bed, is drawn long-dashed so
+    the top cover can be cut to reach up over it."""
+    pymupdf = pytest.importorskip("pymupdf")
+    from footscan import template
+
+    walled, plain, _ = made
+    pdf, _ = template.make(walled, "synthetic curved foot", synthetic=True)
+    doc = pymupdf.open(stream=pdf, filetype="pdf")
+    text = "".join(p.get_text() for p in doc)
+    assert "Long dashes: the arch wall" in text and "SYNTHETIC" in text
+    dashed = [d for page in doc for d in page.get_drawings()
+              if d.get("dashes") and "5" in str(d["dashes"]) and abs((d.get("width") or 0) - 0.3 * template.PT_PER_MM) < 0.01]
+    assert dashed
+    pdf, _ = template.make(plain, "synthetic curved foot", synthetic=True)
+    assert "Long dashes" not in "".join(p.get_text() for p in pymupdf.open(stream=pdf, filetype="pdf"))
+
+
+def test_the_arch_off_the_table_is_measured_on_the_inner_side_past_the_heel_cup(made):
+    """Not the heel cup's rim (its inner side reaches on to DESIGN_CUP_TO_INNER) nor the outer side."""
+    walled, _, _ = made
+    a = walled.report["arch_fill"]
+    x0, x1 = walled.report["base_taper_x_mm"]
+    assert a["off_table_at_mm"]["x"] >= x0 + insole.DESIGN_CUP_TO_INNER[1] * (x1 - x0) - 0.5
+    o = walled.surface["outline"].bounds
+    assert a["off_table_at_mm"]["y"] > (o[1] + o[3]) / 2   # the inner half of a right insole
+
+
+def test_the_tallest_edge_is_the_outlines_and_the_walls_rim_is_reported_with_the_wall(made):
+    walled, plain, _ = made
+    e = walled.report["edge_beyond_heel"]
+    assert e is not None
+    import shapely as sh
+
+    assert sh.distance(walled.surface["footprint"].exterior, sh.Point(e["x"], e["y"])) < 0.1
+    assert walled.report["arch_wall"]["rim_mm"] > e["max_mm"] or e["side"] == "outer"
+    assert plain.report["edge_beyond_heel"]["side"] == "inner"
+
+
+def test_the_preview_colours_the_walls_underside_as_no_fill(made, tmp_path):
+    walled, _, _ = made
+    from footscan.recon import viewer_data
+
+    files = insole.write_preview(walled, tmp_path)
+    data = viewer_data.read(files["insole"])
+    V, C = np.asarray(data["vertices"]), np.asarray(data["colors"])[:, :3]
+    under = insole.ARCH_WALL_RISE * shapely.distance(walled.surface["outline"], shapely.points(V[:, :2]))
+    lifted = (under > 1.0) & (np.abs(V[:, 2] - under) < 0.01)   # on the wall's underside, off the bed
+    assert lifted.any()
+    no_fill = insole.fill_colour(np.array([0.0]))[0][:3]
+    assert np.all(np.abs(C[lifted] - no_fill) <= 1)
+
+
+@pytest.mark.parametrize("surface, arch_wall", [("scan", True), ("designed", False), ("designed", True)])
+def test_a_thin_edge_asked_for_is_kept_inside_the_outline_whether_or_not_there_is_a_wall(surface, arch_wall):
+    """The wall's least thickness holds only past the outline: an edge_mm under it is printed as asked elsewhere."""
+    foot = synth.curved_foot("right", leg=False)
+    ins = insole.from_scan(foot, "right", insole.InsoleParams(surface=surface, target_length_mm=275.0,
+                                                              edge_mm=0.6, arch_wall=arch_wall))
+    m = ins.mesh
+    # the top's vertices: those of faces facing up (the side faces stand straight up, the bottom faces down)
+    v = m.vertices[np.unique(m.faces[m.face_normals[:, 2] > 0.05])]
+    on_edge = shapely.distance(ins.surface["outline"].exterior, shapely.points(v[:, 0], v[:, 1])) < 1e-3
+    thinnest = float(v[on_edge, 2].min())
+    assert thinnest == pytest.approx(0.6, abs=0.05)

@@ -559,6 +559,7 @@ def _write_packet(data_dir, folder, meta, made, spec, work, out, read_json) -> N
                     outline_from=report.get("outline_from"), warnings=report.get("warnings", []),
                     heel_cup_rim_mm=report.get("heel_cup_rim_mm"), edge_beyond_heel=report.get("edge_beyond_heel"),
                     arch_fill=report.get("arch_fill"), foot_max_fill_past_edge=report.get("foot_max_fill_past_edge"),
+                    arch_wall=report.get("arch_wall"), bottom_width_mm=report.get("bottom_width_mm"),
                     frame=report.get("frame")),
         other_foot=other_info, other_note=other_note,
         checks=results, flags=[c["name"] for c in results if not c["ok"]],
@@ -624,8 +625,16 @@ def packet_markdown(p: dict) -> str:
                 if i.get("foot_max_fill_past_edge") is not False
                 and (i.get("foot_max_fill_mm") or 0) > i["max_fill_mm"] + insole_mod.FILL_PAST_EDGE_MM else []),
               *([f"- Arch support as printed: {i['arch_fill']['max_mm']} mm above the base at most, "
-                 f"{i['arch_fill']['side']} side, {i['arch_fill']['share']:.0%} of the foot's length from the heel."]
+                 f"{i['arch_fill']['side']} side, {i['arch_fill']['share']:.0%} of the foot's length from the heel"
+                 + (f"; {i['arch_fill']['off_table_mm']} mm off the table at its highest on the inner side (published "
+                    "commercial figures, not our runs: most 14-36 mm, docs/insole.md)"
+                    if i['arch_fill'].get("off_table_mm") is not None else "") + "."]
                 if i.get("arch_fill") else []),
+              *([f"- Arch wall: leans out over the outline's inner edge from {i['arch_wall']['from_mm']} to "
+                 f"{i['arch_wall']['to_mm']} mm from the heel, up to {i['arch_wall']['reach_mm']} mm past it, its rim up "
+                 f"to {i['arch_wall'].get('rim_mm')} mm off the table; the bottom on the bed is {i['bottom_width_mm']} mm "
+                 f"wide (the outline), {i['width_mm']} mm with the wall."]
+                if i.get("arch_wall") else []),
               *([f"- Heel cup rim as printed: {i['heel_cup_rim_mm'].get('inner')} mm inner side, "
                  f"{i['heel_cup_rim_mm'].get('back')} mm back, {i['heel_cup_rim_mm'].get('outer')} mm outer side, above "
                  "the base."] if i.get("heel_cup_rim_mm") else []),
