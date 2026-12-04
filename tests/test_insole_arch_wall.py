@@ -378,3 +378,57 @@ def test_the_insole_3mf_declares_the_prefix_of_its_firm_zone_note_and_the_sheet_
     plain = insole.from_scan(synth.curved_foot("right", leg=False), "right",
                              insole.InsoleParams(surface="designed", target_length_mm=275.0, firm_infill_pct=0))
     assert "one uniform stiffness" in insole.summary_html(plain, "test", synthetic=True)
+
+
+@pytest.fixture(scope="module")
+def curled():
+    """The curved foot with its outer midfoot border curled up 6 mm at the edge, as a foot scanned sole up, unloaded,
+    holds it; designed, following the outer side (the default) and not."""
+    foot = synth.curved_foot("right", leg=False, outer_curl=6.0)
+    follows = insole.from_scan(foot, "right", insole.InsoleParams(surface="designed", target_length_mm=275.0))
+    cut = insole.from_scan(foot, "right", insole.InsoleParams(surface="designed", target_length_mm=275.0,
+                                                              contact_outer=False))
+    return follows, cut
+
+
+def _curl_gap(ins):
+    """Gap (mm) between the scanned sole and the top over the curled outer border of the midfoot, inside the outline
+    and away from its rounded edge."""
+    S = ins.surface
+    x0, x1 = ins.report["base_taper_x_mm"]
+    X = np.broadcast_to(S["xs"][None, :], S["fill"].shape)
+    Y = np.broadcast_to(S["ys"][:, None], S["fill"].shape)
+    s = (X - x0) / (x1 - x0)
+    in_out = shapely.contains_xy(S["outline"], X, Y)
+    d = shapely.distance(S["outline"].exterior, shapely.points(X, Y))
+    zone = (S["seen_sole"] & in_out & (d > 3.0) & (Y < np.median(Y[S["under_foot"]])) & (s > 0.3) & (s < 0.55)
+            & (S["sole"] > 1.5))
+    assert zone.sum() > 200
+    return (S["sole"] - np.nan_to_num(S["rise"]))[zone]
+
+
+def test_the_designed_top_follows_the_outer_border_of_the_midfoot_as_the_first_print_did(curled):
+    """The owner's first print (foot outline, scan top) followed the foot across its whole width; the designed top
+    cut the outer midfoot down (3.5 mm under the foot on average there, on his scan) and he found it flat. It now
+    follows the outer side too, never above the sole."""
+    follows, cut = curled
+    g, g_cut = _curl_gap(follows), _curl_gap(cut)
+    assert g_cut.mean() > 2.0                       # cut down: the curl left hanging
+    assert g.mean() < 1.0 and g.max() < 2.0         # followed, to within the relief and the smoothing
+    assert g.min() >= 0.0                            # under the foot, never pushing into it
+    assert follows.report["length_mm"] == cut.report["length_mm"]
+    assert follows.report["bottom_width_mm"] == cut.report["bottom_width_mm"]   # the outline is the same
+
+
+def test_the_arch_support_reported_is_on_the_inner_half_even_where_the_outer_edge_stands_higher():
+    import shapely as sh
+
+    outline = sh.box(0, -40, 200, 40)
+    xs, ys = np.arange(0, 200, 1.0), np.arange(-40, 40, 1.0)
+    X, Y = np.meshgrid(xs, ys)
+    printed = np.where(Y < -30, 14.0, np.where(Y > 10, 9.0, 1.0))   # the outer border (-y, right foot) higher
+    on = np.ones(X.shape, bool)
+    a = insole.arch_support(printed, on, X, Y, 60.0, 150.0, 0.0, 200.0, outline, "right")
+    assert a["side"] == "inner" and a["max_mm"] == 9.0
+    a = insole.arch_support(printed, on, X, Y, 60.0, 150.0, 0.0, 200.0, outline, "left")   # inner is -y
+    assert a["side"] == "inner" and a["max_mm"] == 14.0
