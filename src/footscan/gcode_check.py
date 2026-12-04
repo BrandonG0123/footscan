@@ -631,7 +631,7 @@ def main(argv=None) -> int:
                              "(--plate)")
         plate = args.plate or 1
         text = read_gcode(path, plate)
-        zones = json.loads(Path(args.zones).read_text()) if args.zones else {}
+        zones = json.loads(Path(args.zones).read_text(encoding="utf-8")) if args.zones else {}
         if args.project:
             zones.update(zones_from_project(Path(args.project), plate))
         r = check(text, Limits(max_flow_mm3s=args.max_flow), zones)
