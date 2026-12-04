@@ -452,3 +452,17 @@ def test_no_trough_where_the_outer_contact_meets_the_inner_across_the_middle():
     assert zone.sum() > 500 and S["sole"][zone].mean() > 2.0      # raised there
     gap = (S["sole"] - np.nan_to_num(S["rise"]))[zone]
     assert gap.mean() < 0.5 and gap.max() < 0.8 and gap.min() >= 0.0
+
+
+def test_the_sheet_says_the_outer_side_is_followed_and_how_high_it_stands(curled):
+    """A sheet a clinician signs describes the shape printed: with the outer side followed it says so, with its
+    highest point past the heel cup, and asks for the outer border to be checked; without, it reads as before."""
+    follows, cut = curled
+    o = follows.report["outer_side"]
+    assert o is not None and o["off_table_mm"] > follows.params.base_mm and o["at_mm"] > 0
+    assert cut.report["outer_side"] is None
+    sheet = insole.summary_html(follows, "test", synthetic=True)
+    assert "the outer side too" in sheet and f"{o['off_table_mm']:g} mm off the table" in sheet
+    assert "check the outer border of the midfoot for pressure marks" in sheet
+    plain = insole.summary_html(cut, "test", synthetic=True)
+    assert "under the inner side of the midfoot it follows the scanned sole itself" in plain

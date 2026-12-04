@@ -909,7 +909,11 @@ print (10.3 and 9.2). The
 sheet's arch support is now read on the inner half only, so the outer
 border isn't reported as the arch. The skin check (SAFETY.md, and the
 sheet's break-in line) now names the outer border of the midfoot.
-`footscan insole --no-outer-contact` makes the earlier shape.
+`footscan insole --no-outer-contact` makes the earlier shape. The report's
+`outer_side` gives the outer side's highest point off the table past the
+heel cup's outer side (24% of the length) and where it is, and the sheet
+says the outer side is followed and how high it stands: 13.22 mm off the
+table 62 mm from the heel on the same scan (cloud, 4 Dec 2026).
 
 The rest of this section describes the scan top and what all three share
 (caps, outline, heel cup wall, base, edges).
