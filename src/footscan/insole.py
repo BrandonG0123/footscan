@@ -457,6 +457,15 @@ def _smooth01(t):
     return t * t * (3 - 2 * t)
 
 
+def _carried(raw, in_sil, seen_sil=None):
+    """The sole (``raw``) with the foot's edge carried outward over the floor beyond it (each point past the foot
+    takes the nearest seen sole's value), so smoothing doesn't pull the sole down along the foot's edge."""
+    from scipy import ndimage
+
+    _, (iy, ix) = ndimage.distance_transform_edt(~(in_sil if seen_sil is None else seen_sil), return_indices=True)
+    return raw[iy, ix]
+
+
 def _ceiling(raw, in_sil, slope=CEILING_SLOPE, heel=None, seen_sil=None):
     """The highest the smoothed or designed top may stand: under the foot, the scanned sole's lower envelope (its
     lowest point within CEILING_SIGMA_MM) smoothed over CEILING_SIGMA_MM, plus SMOOTH_MAY_RAISE_MM. Smoother than the raw sole, so a top held under it stays smooth,
@@ -476,11 +485,10 @@ def _ceiling(raw, in_sil, slope=CEILING_SLOPE, heel=None, seen_sil=None):
     if not in_sil.any():
         return np.full(raw.shape, np.inf)
     d = ndimage.distance_transform_edt(~in_sil)
-    _, (iy, ix) = ndimage.distance_transform_edt(~(in_sil if seen_sil is None else seen_sil), return_indices=True)
     # the lowest sole within CEILING_SIGMA_MM first, then smoothed: smoothing alone spread the foot's steep sides
     # (where the sole curves up at its edge) several mm inward and let the top rise up to 9 mm above the sole
     # there (right sole-up scan LIDAR_nwb_relaxed_R_20261027-151404-2349, generic outline at 280 mm, 2026-11-30)
-    out = raw[iy, ix]
+    out = _carried(raw, in_sil, seen_sil)
     low = ndimage.minimum_filter(out, size=int(round(2 * CEILING_SIGMA_MM / GRID_MM)) | 1)
     c = ndimage.gaussian_filter(low, CEILING_SIGMA_MM / GRID_MM) + SMOOTH_MAY_RAISE_MM
     # and no more than CEILING_OVER_MM above the sole smoothed only as the "scan" top is: where the scan dips
@@ -693,6 +701,8 @@ def _arch_wall(outline, in_out, in_sil, top, X, Y, x0, length, foot, p):
             continue
         past = np.flatnonzero(sign * (Y[:, j] - edge[j]) > 0)   # past the inner edge, outward in order
         past = past if sign > 0 else past[::-1]
+        if not len(past) or not in_sil[past[0], j]:   # the foot doesn't reach past the edge here: no wall
+            continue
         for i in past:
             if (past_foot[i, j] > ARCH_WALL_PAST_FOOT_MM or thick[i, j] < ARCH_WALL_MIN_MM
                     or abs(Y[i, j] - edge[j]) > allowed[j]):
@@ -789,7 +799,8 @@ def _designed_surface(raw, fill, in_sil, in_out, d_in, X, Y, x0, length, foot, p
     # rises about 1 mm per mm. Held to it, the top stood 2.2-3.5 mm under the foot 6-12 mm in from the foot's inner
     # edge at 35-50% of its length (1 mm of it the relief); held to the scan, 1.2-1.3 mm, as close as the owner's
     # first print (1.0-1.5 mm there; right sole-up scan LIDAR_nwb_relaxed_R_20261027-151404-2349, 280 mm, standard,
-    # 2026-12-04). Never more than SMOOTH_MAY_RAISE_MM above the scanned sole less the relief, as the "scan" top
+    # 2026-12-04). Never more than SMOOTH_MAY_RAISE_MM above the scanned sole less the relief, as the "scan" top.
+    # Only total contact is held under it (below); the ridge and the cup stay under the lower envelope
     contact_w = _contact_weight(s, v, p)
     close = _ceiling(raw, in_sil, slope, heel=np.maximum(heel_w, contact_w), seen_sil=seen_sil)
     if hug is not None:   # round the heel's side the cup may stand above the scanned heel (_heel_hug)
@@ -800,18 +811,24 @@ def _designed_surface(raw, fill, in_sil, in_out, d_in, X, Y, x0, length, foot, p
     room = float(np.percentile(room_ceiling[top_part] / shape[top_part], DESIGN_ARCH_ROOM_PCT)) if top_part.any() else 0.0
     height = float(np.clip(min(height, room), 0.0, p.max_arch_fill_mm))
     top = np.maximum(cup, height * shape)
-    # total contact under the arch: up to that ceiling, across the inner side and the middle of the midfoot, and
-    # carried on flat ARCH_WALL_PAST_FOOT_MM past the foot's edge (where the arch wall's rim is rounded off)
+    # total contact under the arch, across the inner side and the middle of the midfoot: the scanned sole less the
+    # relief, smoothed as the "scan" top (never higher than that, nor than the ceiling just above), so it keeps the
+    # whole relief on flat sole and on steep alike. Outside the outline only (where the arch wall can be), carried
+    # on flat ARCH_WALL_PAST_FOOT_MM past the foot's edge, where the wall's rim is rounded off; inside the outline
+    # there is nothing to carry it to, as before
     from scipy import ndimage
 
-    contact = np.clip(close, 0.0, p.max_arch_fill_mm)
     if in_sil.any():
+        scan = ndimage.gaussian_filter(_carried(raw, in_sil, seen_sil), SMOOTH_SIGMA_MM / GRID_MM)
+        contact = np.clip(np.minimum(close, scan), 0.0, p.max_arch_fill_mm)
         out_d, (iy, ix) = ndimage.distance_transform_edt(~in_sil, return_indices=True)
-        contact = np.where(in_sil, contact,
-                           np.where(out_d * GRID_MM <= ARCH_WALL_PAST_FOOT_MM, contact[iy, ix], 0.0))
-    top = np.maximum(top, contact_w * contact)
-    ceiling = np.maximum(ceiling, close)
-    top = _soft_min(top, ceiling, SOFT_MIN_MM)   # past the outline too: the edge is sampled across it
+        beside = ~in_out & (out_d * GRID_MM <= ARCH_WALL_PAST_FOOT_MM)
+        contact = np.where(in_sil, contact, np.where(beside, contact[iy, ix], 0.0))
+    else:
+        contact = np.zeros(raw.shape)
+    # the ridge and the cup held under the ceiling as before, total contact under the scan's own (close)
+    top = np.maximum(_soft_min(top, ceiling, SOFT_MIN_MM),   # past the outline too: the edge is sampled across it
+                     _soft_min(contact_w * contact, close, SOFT_MIN_MM))
     return np.maximum(top, 0.0), dict(arch_height_mm=round(height, 2), arch_fitted_mm=round(fitted, 2),
                                       arch_room_mm=round(room, 2), arch_peak_share=round(peak, 3))
 

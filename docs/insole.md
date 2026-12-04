@@ -825,19 +825,22 @@ sits well below a sole that rises that steeply. Two changes:
 
 - Under total contact the ceiling is the scan itself, smoothed as the
   "scan" top is (as round the heel's sides already), never more than
-  0.5 mm above the scanned sole less the relief; the contact top is that
-  ceiling.
+  0.5 mm above the scanned sole less the relief; the contact top is the
+  scanned sole less the relief, smoothed the same way (so it keeps the
+  whole relief on flat sole too), held under that ceiling. The ridge and
+  the heel cup stay under the lower envelope as before.
 - The wall may reach `ARCH_WALL_PAST_FOOT_MM` (2 mm, the foot outline's
   own margin) past the foot's scanned edge, so its rounded rim is beside
-  the arch's border, not under it.
+  the arch's border, not under it; only where the foot itself reaches past
+  the outline's edge (where it doesn't, there is no wall, as before).
 
 Result, same scan, 280 mm, standard: the top 1.2-1.3 mm under the foot
 from 12 mm in to 3 mm in from its edge at 40-50% (1.2-2.1 mm at 35%),
-1.03 mm under at the closest on the inner half; arch 22.0 mm off the table
+1.12 mm under at the closest on the inner half; arch 22.0 mm off the table
 (the first print: 22.4, on a 3.0 mm base against this one's 2.5), rim up
 to 18.5 mm, the wall reaching 15.9 mm past the outline's edge; 280.0 x
 100.0 x 21.6 mm; bottom 98.5 mm wide and heel cup rim 12.0/11.8/10.3 mm,
-unchanged; roughness past the heel 0.052, steepest slope 0.96 mm per mm.
+unchanged; roughness past the heel 0.050, steepest slope 0.96 mm per mm.
 On the wall the top is everywhere at least 0.09 mm under the scanned sole
 less the relief (0.7 mm on average). This is the unloaded arch's own
 height, not above it: standing, the arch comes down

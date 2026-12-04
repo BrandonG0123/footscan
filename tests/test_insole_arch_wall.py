@@ -264,7 +264,8 @@ def test_the_written_print_notes_follow_the_arch_wall(tmp_path):
 
 def test_the_top_stays_close_under_the_arch_where_its_inner_border_rises_steeply(made):
     """Held to the lower envelope, the top ran 1.3-1.7 mm further under the steep inner border of the arch than the
-    relief (SYNTHETIC curved foot; 2.2-3.5 mm on Brandon's right scan): it follows the scan there, as the first print."""
+    relief (SYNTHETIC curved foot; 2.2-3.5 mm on the real scan LIDAR_nwb_relaxed_R_20261027-151404-2349,
+    2026-12-04): it follows the scan there, as the first print did."""
     walled, _, _ = made
     S = walled.surface
     X, Y = np.meshgrid(S["xs"], S["ys"])
@@ -289,3 +290,25 @@ def test_the_arch_walls_rim_reaches_the_foots_scanned_edge_and_no_further_than_i
         foot_edge = ys[S["under_foot"][:, j]].max()
         rim = ys[shapely.contains_xy(S["footprint"], np.full(len(ys), xs[j]), ys)].max()
         assert foot_edge - 0.6 <= rim <= foot_edge + insole.ARCH_WALL_PAST_FOOT_MM + 0.5
+
+
+def test_a_foot_that_does_not_reach_past_the_inner_edge_gets_no_wall():
+    """Where the foot's inner border stays inside the outline there is nothing to hold up past it: no wall, even
+    though a wall may run on ARCH_WALL_PAST_FOOT_MM past the foot's edge where the foot does reach past."""
+    ins = insole.from_scan(synth.shaped_foot("right"), "right",
+                           insole.InsoleParams(surface="designed", target_length_mm=290.0))
+    assert ins.report["arch_wall"] is None
+    assert ins.surface["footprint"].equals(ins.surface["outline"])
+
+
+def test_total_contact_keeps_the_whole_relief_under_the_inner_midfoot(made):
+    """Total contact follows the scan closely, but past the heel cup it stands no more than SMOOTH_MAY_RAISE_MM above
+    the scanned sole less the relief, the allowance every top has (SYNTHETIC curved foot: 0.4 mm at most)."""
+    walled, _, _ = made
+    S = walled.surface
+    X, Y = np.meshgrid(S["xs"], S["ys"])
+    x0, x1 = walled.report["base_taper_x_mm"]
+    s = (X - x0) / (x1 - x0)
+    zone = (S["seen_sole"] & np.isfinite(S["rise"]) & (s > 0.3) & (s < 0.55)
+            & (Y > np.median(Y[S["under_foot"]])))
+    assert float((S["fill"] - S["sole"])[zone].max()) <= insole.SMOOTH_MAY_RAISE_MM
