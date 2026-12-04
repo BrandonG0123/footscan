@@ -175,6 +175,9 @@ class InsoleParams:
     # "designed" only: along the inner side of the midfoot the top climbs on past the outline's edge, up the inside of
     # the shoe, following the scanned arch (_arch_wall). The bottom stays the outline: only the wall leans out over it
     arch_wall: bool = True
+    # "designed" only: total contact across the whole width of the heel-to-ball, the outer side included (held to the
+    # "scan" top there), as the owner's first print followed it; False: the inner side and the middle only
+    contact_outer: bool = True
     # the firm zone (_firm_zone): the inner half of the midfoot, the arch support and its wall, printed at this
     # infill (percent) while the rest keeps the print's own (bambu.TPU_INSOLE_PROCESS, 20%); 0: no zone, one
     # density everywhere. A Bambu Studio modifier over that zone (bambu.write_project), not a change to the shape
@@ -688,15 +691,25 @@ def _across(in_out, Y, foot):
     return np.clip(v, -1.0, 1.0)   # past the edge too (as at the edge), so the edge is sampled smoothly
 
 
-def _contact_weight(s, v, p):
+def _contact_weight(s, v, p, outer=False):
     """Where the designed top follows the scanned sole itself (total contact), 0 to 1: from DESIGN_CONTACT_ALONG on
     along the foot to the ball (fading out as the forefoot's cap comes in, forefoot_from to forefoot_full_at), and
     across the insole from the inner edge out to the middle, fading to none over DESIGN_CONTACT_SIDE (none on the outer
-    30% of the insole's width). Not the outer side: a foot scanned sole up, unloaded, holds its outer border curled up off the floor (5.6-7.7 mm along the
-    outer midfoot, 20-55% of the length, right sole-up scan LIDAR_nwb_relaxed_R_20261027-151404-2349), and standing
-    that border spreads onto the floor; filled, it would tip the foot outward, a posting a first fit must not have."""
+    30% of the insole's width). ``outer``: across the whole width (InsoleParams.contact_outer), for the outer side,
+    which _designed_surface holds lower (under the lower envelope, not the scan).
+
+    The outer side was left out at first: a foot scanned sole up, unloaded, holds its outer border curled up off the
+    floor (5.6-7.7 mm along the outer midfoot, 20-55% of the length, right sole-up scan
+    LIDAR_nwb_relaxed_R_20261027-151404-2349), and standing that border spreads onto the floor. But cut down, the top
+    stood 3.5 mm under the foot on average along the outer midfoot (up to 8 mm; same scan, 280 mm, standard,
+    4 Dec 2026), and the owner found the print flat but for the arch; his first print, which followed the scan across
+    the whole width (0.2 mm there), was the one he found snug. Following the scan is what a first fit does (no
+    posting: nothing is built above the scanned sole); standing, the outer border settles onto it as the arch does on
+    the inner side, so the break-in's skin check covers the outer border too."""
     along = _smooth01((s - DESIGN_CONTACT_ALONG[0]) / (DESIGN_CONTACT_ALONG[1] - DESIGN_CONTACT_ALONG[0]))
     along = along * (1 - _smooth01((s - p.forefoot_from) / max(p.forefoot_full_at - p.forefoot_from, 1e-6)))
+    if outer:   # InsoleParams.contact_outer: across the whole width
+        return along
     side = _smooth01((np.nan_to_num(v, nan=-1.0) - DESIGN_CONTACT_SIDE[0]) / (DESIGN_CONTACT_SIDE[1] - DESIGN_CONTACT_SIDE[0]))
     return along * side
 
@@ -808,7 +821,8 @@ def _designed_surface(raw, fill, in_sil, in_out, d_in, X, Y, x0, length, foot, p
     - total contact (_contact_weight): over the inner side and the middle of the midfoot, the scanned sole itself
       (less the relief, smoothed as the "scan" top is: steep as the arch's inner border rises), wherever it stands
       above the ridge, so the top lies close under the whole arch and not only along the ridge (capped at
-      max_arch_fill_mm too).
+      max_arch_fill_mm too); with contact_outer (the default) over the outer side as well, held there under the
+      lower envelope (it does not climb the foot's steep outer side) and carried flat to the outline's edge.
 
     The forefoot and toes are flat. Under the foot it is held under _ceiling (never above the scanned sole's
     smoothed height), so it can only be lower than the foot, never pushing into it. Returns (fill, what was
@@ -875,8 +889,29 @@ def _designed_surface(raw, fill, in_sil, in_out, d_in, X, Y, x0, length, foot, p
     else:
         contact = np.zeros(raw.shape)
     # the ridge and the cup held under the ceiling as before, total contact under the scan's own (close)
+    # the outer side follows the scan too (_contact_weight with outer=True; contact_outer), but under the lower
+    # envelope: held only to the scan, it climbed the foot's steep outer side to a 13-15 mm lip at the
+    # foot's edge, and with the "scan" top's own edge a 6 mm step down to a groove before the outline's (right sole-up
+    # scan LIDAR_nwb_relaxed_R_20261027-151404-2349, 280 mm, standard, 4 Dec 2026). Under the lower envelope and
+    # carried flat to the outline: 0.4-0.7 mm under the foot along the outer midfoot on average (3.5 mm without)
+    # The outer term weighs (1 - the inner term's share across) and is added to the inner one, a blend across the
+    # middle (taken as the larger of the two, at a quarter of the way out from the middle both weighed half: a trough
+    # at half the height; Codex review). Where the inner term is whole the sum is the inner term alone, under the same
+    # ceiling (heel weight max(heel_w, contact_w) = along there), so the inner side is exactly as without it. Its lower
+    # envelope is built without the heel's weight (round the heel's sides that is the scan itself, steep)
+    if p.contact_outer:
+        along = _contact_weight(s, v, p, outer=True)
+        outer_w = along - contact_w                      # along * (1 - the inner term's share across)
+        lower = _ceiling(raw, in_sil, slope, seen_sil=seen_sil)
+        held = np.clip(np.minimum(contact, lower), 0.0, p.max_arch_fill_mm)
+        if in_sil.any():   # carried on flat past the foot's edge to the outline's (no groove between the two)
+            held = np.where(in_sil, held, held[iy, ix])
+        close = _ceiling(raw, in_sil, slope, heel=np.maximum(heel_w, along), seen_sil=seen_sil)
+        contact_top = contact_w * contact + outer_w * held
+    else:
+        contact_top = contact_w * contact
     top = np.maximum(_soft_min(top, ceiling, SOFT_MIN_MM),   # past the outline too: the edge is sampled across it
-                     _soft_min(contact_w * contact, close, SOFT_MIN_MM))
+                     _soft_min(contact_top, close, SOFT_MIN_MM))
     return np.maximum(top, 0.0), dict(arch_height_mm=round(height, 2), arch_fitted_mm=round(fitted, 2),
                                       arch_room_mm=round(room, 2), arch_peak_share=round(peak, 3))
 
@@ -1367,8 +1402,16 @@ def arch_support(printed, on, X, Y, from_x: float, to_x: float, x0: float, lengt
     """The arch support as printed: the highest printed fill (mm above the base) on the insole and under the foot
     between ``from_x`` and ``to_x`` (the end of the heel zone and the start of the ball's cap: the midfoot, where the
     arch is), where it is (mm, and as a share of the foot's length from its heel), and on which side of the
-    outline's middle line. None if no part of the insole lies under the foot there."""
+    outline's middle line. Only the inner half: the arch is on the inner side, and a top that follows the scan across
+    the whole width (InsoleParams.contact_outer, the "scan" top) can stand higher at the outer edge, where the
+    unloaded foot's outer border curls up (10.3 mm above the base at 31% on the right sole-up scan
+    LIDAR_nwb_relaxed_R_20261027-151404-2349, 280 mm), which is not the arch support. None if no part of the
+    insole's inner half lies under the foot there."""
     band = on & (X >= from_x) & (X <= to_x)
+    _, y0, _, y1 = outline.bounds
+    for j in np.flatnonzero(band.any(axis=0)):   # the outer half of each column out of the band
+        mid = _middle_at(outline, float(X[0, j]), (y0 + y1) / 2)
+        band[:, j] &= (Y[:, j] > mid) == (foot == "right")
     if not band.any():
         return None
     at = np.unravel_index(np.argmax(np.where(band, printed, -1.0)), printed.shape)
@@ -1995,7 +2038,8 @@ def arch_row(r: dict, p: InsoleParams) -> str | None:
     if not a:
         return None
     text = (f"at most {a['max_mm']} mm above the base, {a['side']} side, {a['share']:.0%} of the foot's length from "
-            f"the heel (highest printed fill from {p.heel_zone:.0%} to {p.forefoot_from:.0%} of the length)")
+            f"the heel (highest printed fill on the inner half from {p.heel_zone:.0%} to {p.forefoot_from:.0%} of the "
+            "length)")
     if a.get("off_table_mm") is not None:
         text += f"; {a['off_table_mm']:g} mm off the table at its highest, base included"
     w = r.get("arch_wall")
@@ -2039,7 +2083,8 @@ def edge_row(r: dict, p: InsoleParams) -> str:
 # The break-in protocol (docs/SAFETY.md, requirement 2), as every summary sheet prints it: the insole's and the
 # printed shoe's (footwear.py) both use this one paragraph.
 BREAK_IN_HTML = """<p>Day 1: 1 h &middot; days 2&ndash;3: 2 h &middot; days 4&ndash;5: 3 h &middot; days 6&ndash;7: 4 h &middot; days 8&ndash;10: 6 h &middot;
-days 11&ndash;14: all day. Check both feet after every session.
+days 11&ndash;14: all day. Check both feet after every session: the arch's edge, the heel cup's rim, the outer border of
+the midfoot and under the ball.
 <b>Stop at once</b> and don't resume until reviewed if anything new hurts (foot, ankle, shin, knee, hip or back),
 a skin mark is still there the next day, a foot feels numb, tingly or burning, or an existing pain gets worse.</p>"""
 

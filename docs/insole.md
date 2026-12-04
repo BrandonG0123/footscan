@@ -877,6 +877,40 @@ is the same shape at the same height, not a higher arch, so it is not a
 correction (SAFETY.md); being the firmest part, the inner arch is the place
 to check the skin during the break-in.
 
+**The outer side too (4 Dec 2026).** Brandon looked at the firm set's
+models and found them "completely flat other than the hump under the
+arch". Measured on the same scan at 280 mm, standard (cloud, 4 Dec 2026),
+as the gap between the scanned sole and the top: along the outer half of
+the midfoot (20-60% of the foot's length) it was 3.5 mm on average (90%
+within 6.6-7.8 mm), against about 0.2 mm on his first print, which
+followed the scan across the whole width. Total contact had been kept off
+the outer side on purpose: unloaded, the foot's outer border curls up off
+the floor (4.4-4.8 mm on average there, more at the very edge), and
+standing it spreads onto the floor. But that is the same as the arch on
+the inner side, which comes down onto its support standing, and following
+the scanned sole is what a first fit does; nothing is built above it.
+
+So `InsoleParams.contact_outer` (default on) carries total contact across
+the whole width from the heel's bowl to the ball. On the outer side it is
+held under the lower envelope (built without the heel cup's weight), not
+the scan itself, and it only adds to the inner side's total contact, which
+is exactly as before (the two are added across the middle, where each
+weighs part: taking the larger of the two left a trough there, Codex
+review): held to the scan, it
+climbed the foot's steep outer side to a 13-15 mm lip at the foot's edge,
+with a groove between that and the outline's edge. It is carried flat from
+the foot's edge to the outline's. Result, same scan: 0.7 mm under the
+foot on the outer side at 20-35% and 0.4 at 35-60% (on average; 90% within
+1.2 and 0.6 mm), 0.3 mm across the middle; the inner side, the arch wall (22.0 mm off the table),
+the heel cup rim (12.0/11.8/10.3 mm), the size (280.0 x 100.0 x 21.6 mm)
+and the bottom (98.5 mm wide) unchanged. The outer side now stands up to
+10.5 mm above the base at 20-35% and 9.8 mm at 35-60%, as on the first
+print (10.3 and 9.2). The
+sheet's arch support is now read on the inner half only, so the outer
+border isn't reported as the arch. The skin check (SAFETY.md, and the
+sheet's break-in line) now names the outer border of the midfoot.
+`footscan insole --no-outer-contact` makes the earlier shape.
+
 The rest of this section describes the scan top and what all three share
 (caps, outline, heel cup wall, base, edges).
 
