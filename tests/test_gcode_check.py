@@ -16,6 +16,7 @@ SETTINGS = """; printable_area = 0x0,256x0,256x256,0x256
 ; printable_height = 250
 ; nozzle_temperature = 230
 ; nozzle_temperature_initial_layer = 230
+; curr_bed_type = High Temp Plate
 ; hot_plate_temp = 35
 ; filament_max_volumetric_speed = 3.6
 ; layer_height = 0.2
@@ -181,7 +182,7 @@ def test_the_printer_may_heat_to_the_filaments_top_temperature_to_purge_but_not_
     """An X1's start sequence heats past the printing temperature to purge; that is held to the filament's top
     temperature (nozzle_temperature_range_high), the model's own lines to the printing temperature."""
     settings = SETTINGS + "; nozzle_temperature_range_high = 250\n"
-    purge = ("; FEATURE: Custom", "M109 S250", "G1 X-48.2 Y20 E5 F300")
+    purge = ("; FEATURE: Custom", "M109 S250", "G1 X-48.2 Y20 E5 F300", "M109 S230")
     assert gcode_check.check(gcode([lines(100, 100, 20, 2.0, 0.2)], settings=settings, start=purge)).ok
     too_hot = ("; FEATURE: Custom", "M109 S270", "G1 X-48.2 Y20 E5 F300")
     r = gcode_check.check(gcode([lines(100, 100, 20, 2.0, 0.2)], settings=settings, start=too_hot))
@@ -274,6 +275,62 @@ def test_a_firm_zone_covering_the_whole_insole_leaves_no_rest_zone_rather_than_f
     bambu.tpu_project([f], out, profiles, bed_type="High Temp Plate", **X1C)
     zones = gcode_check.zones_from_project(out, plate=1)
     assert list(zones) == ["firm arch zone"]
+
+
+def test_a_purge_temperature_never_lowered_before_the_model_is_a_problem():
+    """The start sequence may heat to 250 to purge, but the model's lines must not be laid at it."""
+    settings = SETTINGS + "; nozzle_temperature_range_high = 250\n"
+    purge = ("; FEATURE: Custom", "M109 S250", "G1 X-48.2 Y20 E5 F300")
+    r = gcode_check.check(gcode([lines(100, 100, 20, 2.0, 0.2)], settings=settings, start=purge))
+    assert any("printed with the nozzle at 250 C" in p for p in r.problems)
+
+
+def test_many_short_moves_pushed_too_fast_are_still_caught():
+    """0.4 mm pieces of a 0.45 x 0.2 bead at 200 mm/s: 18 mm^3/s against 3.6, though each piece is short."""
+    out = ["; FEATURE: Outer wall", "G1 X100 Y100 Z0.2 F9000"]
+    for k in range(1, 51):
+        out.append(f"G1 X{100 + 0.4 * k:.3f} Y100 E{e_for(0.4):.5f} F12000")
+    r = gcode_check.check(gcode([out]))
+    assert any("faster than the filament's limit" in p for p in r.problems)
+    assert r.max_flow_mm3s == pytest.approx(18.0, rel=0.02)
+
+
+def test_a_missing_printable_height_is_a_problem():
+    settings = SETTINGS.replace("; printable_height = 250\n", "")
+    r = gcode_check.check(gcode([lines(100, 100, 20, 2.0, 0.2)], settings=settings))
+    assert any("no printable height" in p for p in r.problems)
+
+
+def test_the_bed_is_held_to_the_plate_in_use_not_a_hotter_unused_plates_setting():
+    settings = SETTINGS + "; textured_plate_temp = 60\n"
+    g = gcode([lines(100, 100, 20, 2.0, 0.2)], settings=settings).replace("M140 S35", "M140 S60")
+    assert any("bed set to 60" in p for p in gcode_check.check(g).problems)
+    unnamed = settings.replace("; curr_bed_type = High Temp Plate\n", "")
+    r = gcode_check.check(gcode([lines(100, 100, 20, 2.0, 0.2)], settings=unnamed))
+    assert any("could not check bed temperatures" in p for p in r.problems)
+
+
+@pytest.mark.parametrize("spacing, expected", [(8.0, 0.45 / 8.0), (4.0, 0.45 / 4.0), (10.0, 0.45 / 10.0)])
+def test_sparse_lines_wider_apart_than_the_grid_read_their_own_fill(spacing, expected):
+    """Lines further apart than a grid square: the empty squares between them still count as space. A solid
+    bottom and top layer, as every sliced part has, mark every square as part of the insole."""
+    solid = lambda z: lines(40, 40, 40, 0.45, z, feature="Bottom surface" if z < 0.3 else "Top surface")  # noqa: E731
+    layers = [solid(0.2)] + [lines(40, 40, 40, spacing, 0.2 * (k + 2)) for k in range(3)] + [solid(1.0)]
+    shells = SETTINGS.replace("; top_shell_layers = 0", "; top_shell_layers = 1").replace(
+        "; bottom_shell_layers = 0", "; bottom_shell_layers = 1")
+    [z] = gcode_check.check(gcode(layers, settings=shells),
+                            zones={"z": [[40, 40], [80, 40], [80, 80], [40, 80]]}).zones
+    assert z["layers"] == 3
+    assert z["infill"] == pytest.approx(expected, rel=0.1)
+
+
+def test_squares_a_wall_runs_through_are_not_counted_as_infill_space():
+    """A 20% square with a wall round its edge: still reads 20%, not less for the wall's squares."""
+    wall = ["; FEATURE: Outer wall", "G1 X40 Y40 Z0.2 F9000"] + [
+        f"G1 X{x} Y{y} E{e_for(40):.5f} F1500" for x, y in ((80, 40), (80, 80), (40, 80), (40, 40))]
+    layers = [lines(44, 44, 32, 2.25, 0.2) + wall]
+    [z] = gcode_check.check(gcode(layers), zones={"z": [[40, 40], [80, 40], [80, 80], [40, 80]]}).zones
+    assert z["infill"] == pytest.approx(0.2, abs=0.02)
 
 
 # the Bambu profile stand-in and printer names, as in test_bambu.py

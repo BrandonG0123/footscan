@@ -16,9 +16,9 @@ questions:
    the fill fraction the slicer actually printed there. That is a check on the modifier in our Bambu project
    (bambu.write_project), which until now was only ever looked at in Bambu Studio's preview.
 
-The fill fraction is measured from the toolpaths on a grid of ``cell_mm`` squares: a square counts as covered
-on a layer if any infill line passes through it, so squares cut by the zone's edge or by a wall count in full
-and the figure reads low in narrow zones. It is a comparison between zones of the same file, not a lab number.
+The fill fraction is measured on a grid of ``cell_mm`` squares (zone_fill): the infill laid over the space between
+the shells, less the squares walls run through. A square half filled by a wall's edge still counts as space, so a
+narrow zone next to walls reads a little low. It is a comparison between zones of the same file, not a lab number.
 """
 from __future__ import annotations
 
@@ -48,10 +48,15 @@ _LAYER = re.compile(r";\s*(?:LAYER_CHANGE|CHANGE_LAYER)\b", re.IGNORECASE)
 # printer maker's (wipe, purge into the chute), not the model, whatever feature label came last.
 _MACHINE_END = re.compile(r";\s*MACHINE_END_GCODE_START\b", re.IGNORECASE)
 
-# Flow is judged only on moves at least this long: on shorter ones the rounding of X, Y (3 decimals) and E
-# (5 decimals) in the file alone can move the figure by more than the tolerance, and slicers run TPU at its limit.
+# Flow is judged over runs of consecutive model moves at least this long: on a single tiny move the rounding of X, Y
+# (3 decimals) and E (5 decimals) in the file alone can move the figure past the tolerance, and slicers run TPU right
+# at its limit. Summed over 0.5 mm the rounding is a fraction of a percent, and no move is left out.
 MIN_FLOW_MOVE_MM = 0.5
-BOUNDS_STEP_MM = 1.0       # moves are checked against the bed and the no-print corner at points this far apart
+BOUNDS_STEP_MM = 1.0
+# Bambu Studio's plate types (curr_bed_type) -> the settings key holding that plate's bed temperature
+BED_TEMP_KEYS = {"Cool Plate": "cool_plate_temp", "Engineering Plate": "eng_plate_temp",
+                 "High Temp Plate": "hot_plate_temp", "Textured PEI Plate": "textured_plate_temp",
+                 "Smooth PEI Plate": "hot_plate_temp", "Supertack Plate": "supertack_plate_temp"}       # moves are checked against the bed and the no-print corner at points this far apart
 
 
 @dataclass
@@ -79,6 +84,8 @@ class Parsed:
     bed_temps: list[tuple[int, float, bool]] = field(default_factory=list)
     settings: dict[str, str] = field(default_factory=dict)
     layer_z: dict[int, float] = field(default_factory=dict)    # layer index -> z of its first extruding move
+    # the nozzle target in force whenever the model's own lines were laid: (line it was set on, degrees C), once each
+    model_nozzle_targets: list[tuple[int, float]] = field(default_factory=list)
 
 
 def read_gcode(path: Path, plate: int = 1) -> str:
@@ -121,6 +128,7 @@ def parse(text: str) -> Parsed:
     abs_xyz, abs_e = True, True
     feature = ""
     layer = -1
+    target: tuple[int, float] | None = None      # the nozzle target last set: (line, degrees C)
     for n, raw in enumerate(io.StringIO(text), 1):
         line = raw.strip()
         if not line:
@@ -163,6 +171,8 @@ def parse(text: str) -> Parsed:
                 if layer >= 0 and layer not in out.layer_z and not machine:
                     out.layer_z[layer] = nz
                 out.moves.append(Move(x, y, nx, ny, nz, de, length, f / 60.0, feature, layer, arc))
+                if not machine and target is not None and target not in out.model_nozzle_targets:
+                    out.model_nozzle_targets.append(target)
             x, y, z = nx, ny, nz
         elif cmd == "G90":
             abs_xyz = True
@@ -176,6 +186,7 @@ def parse(text: str) -> Parsed:
             e = words["E"]
         elif cmd in ("M104", "M109") and "S" in words:
             out.nozzle_temps.append((n, words["S"], machine))
+            target = (n, words["S"])
         elif cmd in ("M140", "M190") and "S" in words:
             out.bed_temps.append((n, words["S"], machine))
     return out
@@ -275,9 +286,15 @@ def limits_from(settings: dict[str, str], given: Limits | None = None) -> Limits
                                               or settings.get("first_layer_temperature")), default=None)
     machine = g.max_machine_nozzle_c or max(_numbers(settings.get("nozzle_temperature_range_high")) + [nozzle or 0],
                                             default=None) or None
-    bed_keys = ("hot_plate_temp", "hot_plate_temp_initial_layer", "textured_plate_temp",
-                "textured_plate_temp_initial_layer", "cool_plate_temp", "cool_plate_temp_initial_layer",
-                "eng_plate_temp", "eng_plate_temp_initial_layer", "bed_temperature", "first_layer_bed_temperature")
+    # Bambu/Orca keep a temperature per plate type and name the plate in use (curr_bed_type): only that plate's
+    # count, or an unused plate's hotter setting would pass. Without a plate named, there is no bed limit.
+    plate = BED_TEMP_KEYS.get((settings.get("curr_bed_type") or "").strip())
+    if plate:
+        bed_keys = (plate, plate + "_initial_layer")
+    elif any(k in settings for k in BED_TEMP_KEYS.values()):
+        bed_keys = ()
+    else:
+        bed_keys = ("bed_temperature", "first_layer_bed_temperature")      # PrusaSlicer
     bed = g.max_bed_c or max((v for k in bed_keys for v in _numbers(settings.get(k))), default=None)
     own = (_numbers(settings.get("filament_max_volumetric_speed") or settings.get("max_volumetric_speed"))
            or [None])[0] or None          # PrusaSlicer: 0 means no limit
@@ -310,57 +327,77 @@ def _layer_heights(layer_z: dict[int, float]) -> dict[int, float]:
 
 def _samples(moves: list[Move], cell_mm: float) -> dict:
     """Every model move cut into pieces no longer than half a cell: each piece's middle (x, y), its layer and z, the
-    filament it carries (mm), and whether it is infill. So a long line counts in every square it crosses."""
-    x, y, idx = _pieces([m for m in moves if m.length > 0], cell_mm / 2)
+    filament it carries (mm), and whether it is infill or a wall. So a long line counts in every square it crosses."""
     sel = [m for m in moves if m.length > 0]
+    x, y, idx = _pieces(sel, cell_mm / 2)
     if not sel:
-        return dict(x=x, y=y, layer=np.zeros(0, int), z=np.zeros(0), e=np.zeros(0), infill=np.zeros(0, bool))
+        return dict(x=x, y=y, layer=np.zeros(0, int), z=np.zeros(0), e=np.zeros(0), infill=np.zeros(0, bool),
+                    wall=np.zeros(0, bool))
     a = np.array([(m.e, m.layer, m.z) for m in sel])
     fill = np.array([m.feature in INFILL_FEATURES for m in sel])
+    wall = np.array([("wall" in m.feature) or ("perimeter" in m.feature) for m in sel])
     share = np.bincount(idx, minlength=len(sel))
-    return dict(x=x, y=y, layer=a[idx, 1].astype(int), z=a[idx, 2], e=a[idx, 0] / share[idx], infill=fill[idx])
+    return dict(x=x, y=y, layer=a[idx, 1].astype(int), z=a[idx, 2], e=a[idx, 0] / share[idx], infill=fill[idx],
+                wall=wall[idx])
 
 
 def zone_fill(samples: dict, zone, layer_heights: dict[int, float], top_layers: int, bottom_layers: int,
               cell_mm: float = 4.0) -> dict:
-    """How much plastic was laid inside ``zone`` (plan rings, bed mm; see _rings), two ways:
+    """How much plastic was laid inside ``zone`` (plan rings, bed mm; see _rings), two ways, on a grid of
+    ``cell_mm`` squares. A square belongs to the zone when its middle does, and to the insole when anything was
+    printed in it on any layer (the solid bottom and top shells cover every square of a sliced part, so a square
+    sparse lines skip is still counted); its top is the highest layer printed there (an insole is a height field:
+    no overhangs).
 
-    ``infill``: the infill's own fill fraction, the number to set beside the slicer's infill setting. Only the
-    layers between the bottom shell and the top shell count (``bottom_layers`` from the bed, ``top_layers`` under
-    each square's own top, since an insole's top is curved), because the solid layers just under and over the
-    infill are printed solid whatever the setting says. It is the plastic laid as infill there over the area
-    that infill covered (``cell_mm`` squares an infill line passes through, layer by layer) times each layer's
-    own height (``layer_heights``).
+    ``infill``: the infill's own fill fraction, the number to set beside the slicer's infill setting. The space it
+    is measured over is every square of the zone, on every layer between the bottom shell (``bottom_layers`` from
+    the bed) and the top shell (``top_layers`` under that square's own top, since an insole's top is curved),
+    whether a line crossed it or not, less the squares a wall runs through on that layer; each layer at its own
+    height (``layer_heights``). The plastic is the infill laid in that space.
 
-    ``solid``: all the plastic in the zone, shells and walls included, over the zone's volume (each square's
-    area times the height of the highest line laid in it). This is closer to what the foot feels: where the
-    insole is thin, the shells are most of it and the infill setting changes little.
+    ``solid``: all the plastic in the zone's squares, shells and walls included, over their volume (area times
+    the square's top). This is closer to what the foot feels: where the insole is thin, the shells are most of it
+    and the infill setting changes little.
 
     -> dict(infill, solid, layers) (fractions 0-1, or None when nothing was laid there)."""
     x, y = samples["x"], samples["y"]
-    inside = _inside(zone, x, y) if x.size else np.zeros(0, bool)
-    if not inside.any():
+    if not x.size:
         return dict(infill=None, solid=None, layers=0)
-    a_fil = math.pi * (FILAMENT_DIAMETER_MM / 2) ** 2
-    cx = np.floor(x[inside] / cell_mm).astype(np.int64)
-    cy = np.floor(y[inside] / cell_mm).astype(np.int64)
-    cell, inv = np.unique(np.column_stack([cx, cy]), axis=0, return_inverse=True)
+    cx = np.floor(x / cell_mm).astype(np.int64)
+    cy = np.floor(y / cell_mm).astype(np.int64)
+    cells, inv = np.unique(np.column_stack([cx, cy]), axis=0, return_inverse=True)
     inv = inv.ravel()
-    layer, z, e, fill = samples["layer"][inside], samples["z"][inside], samples["e"][inside], samples["infill"][inside]
-    top_layer = np.full(len(cell), -1)
-    np.maximum.at(top_layer, inv, layer)
-    top_z = np.zeros(len(cell))
-    np.maximum.at(top_z, inv, z)
-    solid = float(e.sum()) * a_fil / float((top_z * cell_mm * cell_mm).sum())
-    known = np.array([k in layer_heights for k in layer], bool)
-    interior = fill & known & (layer >= bottom_layers) & (layer <= top_layer[inv] - top_layers)
-    infill = None
-    layers = 0
-    if interior.any():
-        covered = np.unique(np.column_stack([layer[interior], inv[interior]]), axis=0)
-        layers = len(np.unique(covered[:, 0]))
-        volume_mm3 = sum(layer_heights[int(k)] for k in covered[:, 0]) * cell_mm * cell_mm
-        infill = round(float(e[interior].sum()) * a_fil / volume_mm3, 3)
+    in_zone = _inside(zone, (cells[:, 0] + 0.5) * cell_mm, (cells[:, 1] + 0.5) * cell_mm)
+    keep = in_zone[inv]
+    if not keep.any():
+        return dict(infill=None, solid=None, layers=0)
+    # renumber the zone's squares 0..k-1
+    zone_ids = np.flatnonzero(in_zone)
+    remap = np.full(len(cells), -1)
+    remap[zone_ids] = np.arange(len(zone_ids))
+    c = remap[inv[keep]]
+    layer, z, e = samples["layer"][keep], samples["z"][keep], samples["e"][keep]
+    fill, wall = samples["infill"][keep], samples["wall"][keep]
+    k = len(zone_ids)
+    top_layer = np.full(k, -1)
+    np.maximum.at(top_layer, c, layer)
+    top_z = np.zeros(k)
+    np.maximum.at(top_z, c, z)
+    a_fil = math.pi * (FILAMENT_DIAMETER_MM / 2) ** 2
+    area = cell_mm * cell_mm
+    solid = float(e.sum()) * a_fil / float((top_z * area).sum())
+    # the space: (layer, square) pairs between the shells, less those a wall runs through
+    walled = set(zip(layer[wall].tolist(), c[wall].tolist()))
+    space = [(L, j) for L in sorted(layer_heights) if L >= bottom_layers
+             for j in np.flatnonzero(top_layer - top_layers >= L).tolist() if (L, j) not in walled]
+    infill, layers = None, 0
+    if space:
+        sp = np.array(space)
+        volume_mm3 = float(sum(layer_heights[L] for L in sp[:, 0].tolist())) * area
+        key = layer.astype(np.int64) * (k + 1) + c
+        ok = np.isin(key, sp[:, 0].astype(np.int64) * (k + 1) + sp[:, 1]) & fill
+        infill = round(float(e[ok].sum()) * a_fil / volume_mm3, 3)
+        layers = len(np.unique(sp[:, 0]))
     return dict(infill=infill, solid=round(solid, 3), layers=layers)
 
 
@@ -398,6 +435,30 @@ def zones_from_project(project: Path, plate: int = 1, rest_clear_mm: float = 6.0
         zones = {"firm arch zone": rings(firm.intersection(whole)),
                  "rest of the insole": rings(whole.difference(firm.buffer(rest_clear_mm)))}
     return {k: v for k, v in zones.items() if v}
+
+
+def _flow_runs(moves: list[Move], a_fil: float) -> list[tuple[float, Move]]:
+    """Flow (mm^3/s) over runs of consecutive moves of one feature and layer, each run at least MIN_FLOW_MOVE_MM
+    long (a shorter run at the end of a feature counts on its own): plastic over the time the run takes.
+    -> [(flow, the run's first move)]."""
+    out, run = [], []
+
+    def close():
+        if run:
+            t = sum(m.length / m.speed for m in run)
+            out.append((sum(m.e for m in run) * a_fil / t, run[0]))
+            run.clear()
+
+    for m in moves:
+        if m.speed <= 0:
+            continue
+        if run and (m.feature != run[0].feature or m.layer != run[0].layer):
+            close()
+        run.append(m)
+        if sum(r.length for r in run) >= MIN_FLOW_MOVE_MM:
+            close()
+    close()
+    return out
 
 
 def check(text: str, limits: Limits | None = None, zones: dict[str, list] | None = None,
@@ -441,7 +502,9 @@ def check(text: str, limits: Limits | None = None, zones: dict[str, list] | None
         zmax = max(m.z for m in model)
         if zmin <= 0:
             problems.append(f"a model move extrudes at z {zmin:.3f} mm: at or below the bed")
-        if lim.printable_height and zmax > lim.printable_height:
+        if not lim.printable_height:
+            problems.append("no printable height in the file's settings: could not check the model's height")
+        elif zmax > lim.printable_height:
             problems.append(f"the model reaches z {zmax:.2f} mm, above the printable height {lim.printable_height:g}")
     if lim.max_nozzle_c is not None:
         for machine, cap, what in ((False, lim.max_nozzle_c, "the filament setting's"),
@@ -451,6 +514,10 @@ def check(text: str, limits: Limits | None = None, zones: dict[str, list] | None
                 where = "in the printer's own sequence" if machine else "while printing the model"
                 problems.append(f"nozzle set to {max(t for _, t in hot):g} C {where} (line {hot[0][0]}), above "
                                 f"{what} {cap:g} C")
+        hot = [(n, t) for n, t in p.model_nozzle_targets if t > lim.max_nozzle_c]
+        if hot:
+            problems.append(f"the model is printed with the nozzle at {max(t for _, t in hot):g} C (set on line "
+                            f"{hot[0][0]} and not lowered), above the filament setting's {lim.max_nozzle_c:g} C")
     else:
         problems.append("no nozzle temperature in the file's settings: could not check nozzle temperatures")
     if lim.max_bed_c is not None:
@@ -461,7 +528,7 @@ def check(text: str, limits: Limits | None = None, zones: dict[str, list] | None
     else:
         problems.append("no bed temperature in the file's settings: could not check bed temperatures")
     a_fil = math.pi * (FILAMENT_DIAMETER_MM / 2) ** 2
-    flows = [(m.e * a_fil * m.speed / m.length, m) for m in model if m.speed > 0 and m.length >= MIN_FLOW_MOVE_MM]
+    flows = _flow_runs(model, a_fil)
     max_flow = max((q for q, _ in flows), default=0.0)
     if lim.max_flow_mm3s:
         over = [(q, m) for q, m in flows if q > lim.max_flow_mm3s * lim.flow_tolerance]
