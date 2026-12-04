@@ -77,6 +77,9 @@ cd ios/FootscanCapture && xcodebuild test -project FootscanCapture.xcodeproj -sc
   the cushioning picked, one fit roomier or snugger. It never changes the footbed to how it felt, and once any record
   says something hurt it suggests nothing for any shoe of that capture again (the stop rule instead; nothing lifts
   it): safety requirements, don't narrow them. Tests: `tests/test_footwear_fit.py`.
+- `src/footscan/gcode_check.py`: checks sliced G-code (a Bambu `.gcode.3mf` exported from the app, or any `.gcode`)
+  before printing: bounds, no-print corner, temperatures and TPU flow against the file's own settings, and the infill
+  each zone really got (`--project`: our firm arch zone). Writes no G-code. docs/gcode-check.md. Tests: `tests/test_gcode_check.py`.
 - `src/footscan/recon/foot_prep.py`: turns an Object Capture model (metres, Y up) into a foot on a flat floor, per
   scan kind (`foot`, `sole_up`, `sole_hanging`, `impression`), plus the plausibility warnings.
 - `src/footscan/second_look.py`: Claude's look at a sole scan that passed the studio's arrival checks (`footscan serve
