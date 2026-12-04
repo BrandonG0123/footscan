@@ -209,7 +209,8 @@ turns the plain 3MF into a Bambu Studio project (`src/footscan/bambu.py`):
 opening it selects the printer (default X1 Carbon 0.4 mm nozzle), Bambu's own
 TPU 95A HF filament profile, the plate type, and a process with 3 walls,
 20% gyroid infill and slow speeds (40 mm/s infill, 25 mm/s outer wall and
-top surface). The shape is copied unchanged at scale 1; it is only turned
+top surface). An insole with a firm arch zone (see "A firm arch zone" below)
+gets a modifier over it at that zone's own infill. The shape is copied unchanged at scale 1; it is only turned
 and moved to lie on the bed clear of the printer's no-print corner. The
 settings are starting points, not yet checked on a printed insole. Use the
 profile folder of the Bambu Studio that will open the file, and
@@ -846,6 +847,29 @@ less the relief (0.7 mm on average). This is the unloaded arch's own
 height, not above it: standing, the arch comes down
 onto it, and pushing it higher than the scan would be a correction, which
 a first fit does not make (SAFETY.md).
+
+**A firm arch zone (4 Dec 2026).** Standing on the print from that set
+(18.4 mm arch, TPU, the project's 20% gyroid), Brandon felt no support at
+all on either foot. The shape was there; the print gave under his weight. A
+commercial arch support is a firm shell under a soft cover, so the arch is
+now printed firmer than the rest, without changing its shape:
+`InsoleParams.firm_infill_pct` (`footscan insole --firm-infill PERCENT`,
+default 100; 0 for one density everywhere) sets the infill of the inner
+half of the midfoot, from `FIRM_ZONE_FROM` (22% of the foot's length, past
+the heel cup's middle) to the ball (`forefoot_from`), from the outline's
+middle line out over the inner edge, the arch wall included (`_firm_zone`).
+The insole 3MF carries that zone as a note (`footscan:firm_zone`), and
+`python -m footscan.bambu` turns it into a Bambu Studio modifier: a block
+straight up through the insole over the zone, with its own
+`sparse_infill_density`, so the slicer fills it denser and prints the rest
+at the project's 20%. Another slicer ignores the note and prints the insole
+uniform; the print notes say so. On scan 2349 (right, 280 mm, standard;
+cloud, 4 Dec 2026) the zone runs 54.0-150.5 mm from the heel and covers
+45.7 cm². How firm is right is not known: nothing printed this way has
+been stood on yet, which is why the trial pairs come at 60% and 100%. It
+is the same shape at the same height, not a higher arch, so it is not a
+correction (SAFETY.md); being the firmest part, the inner arch is the place
+to check the skin during the break-in.
 
 The rest of this section describes the scan top and what all three share
 (caps, outline, heel cup wall, base, edges).

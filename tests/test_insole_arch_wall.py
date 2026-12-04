@@ -312,3 +312,34 @@ def test_total_contact_keeps_the_whole_relief_under_the_inner_midfoot(made):
     zone = (S["seen_sole"] & np.isfinite(S["rise"]) & (s > 0.3) & (s < 0.55)
             & (Y > np.median(Y[S["under_foot"]])))
     assert float((S["fill"] - S["sole"])[zone].max()) <= insole.SMOOTH_MAY_RAISE_MM
+
+
+def test_the_firm_zone_is_the_inner_half_of_the_midfoot_with_the_arch_wall_and_the_mirror_flips_it(made):
+    """The firm arch zone (InsoleParams.firm_infill_pct): from FIRM_ZONE_FROM of the foot's length to the ball, from
+    the outline's middle line out over the inner edge and the whole arch wall; the left's is the right's mirrored."""
+    walled, _, left = made
+    z = walled.report["firm_zone"]
+    assert z["infill_pct"] == insole.InsoleParams().firm_infill_pct == 100
+    zone = shapely.Polygon(z["polygon"])
+    S = walled.surface
+    wall = S["footprint"].difference(S["outline"])
+    assert zone.buffer(0.6).contains(wall.intersection(shapely.box(*zone.bounds)))   # the wall, along the zone
+    assert zone.bounds[1] > -5.0                     # the inner (left, +y) half of a right insole only
+    assert z["from_mm"] < walled.report["arch_wall"]["from_mm"] and z["to_mm"] > walled.report["arch_wall"]["to_mm"]
+    lz = shapely.Polygon(left.report["firm_zone"]["polygon"])
+    assert lz.bounds[3] < 5.0                        # a left insole's inner side is -y
+    m = shapely.Polygon(insole.mirrored(walled).report["firm_zone"]["polygon"])
+    assert m.equals_exact(shapely.affinity.scale(zone, 1.0, -1.0, origin=(0, 0)), 1e-6)
+
+
+def test_no_firm_zone_when_asked_for_one_infill_and_the_sheet_says_which(made, tmp_path):
+    walled, _, _ = made
+    plain = insole.from_scan(synth.curved_foot("right", leg=False), "right",
+                             insole.InsoleParams(surface="designed", target_length_mm=275.0, firm_infill_pct=0))
+    assert plain.report["firm_zone"] is None
+    assert "Uniform: one infill" in insole.summary_html(plain, "test", synthetic=True)
+    sheet = insole.summary_html(walled, "test", synthetic=True)
+    assert "Firm arch zone" in sheet and "100% infill" in sheet
+    files = insole.write_outputs(walled, tmp_path, "right-insole", "test", synthetic=True)
+    assert "Firm arch zone" in Path(files["notes"]).read_text()
+    assert "footscan:firm_zone" in insole.read_3mf(files["threemf"])["metadata"]

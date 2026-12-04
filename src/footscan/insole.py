@@ -2,10 +2,13 @@
 
 Not a medical device. A first-fit insole follows the scanned sole and adds
 nothing else: **no posting** (no deliberate tilt of heel or forefoot), no
-correction, no lattice zones. It is for checking fit and for walking-only
-break-in; posting and stiffness choices wait for the Phase 0 repeatability
-study and the Phase 5 material tests, and anything worn for sport needs the
-clinician sign-off sheet (written next to the model, see ``summary_html``).
+correction. Its one stiffness choice is the firm arch zone (``_firm_zone``):
+the same shape, printed at a denser infill under the arch, listed on the
+sheet's Stiffness row; it never makes the arch higher. It is for checking fit
+and for walking-only break-in; posting waits for the Phase 0 repeatability
+study, how firm is right for the Phase 5 material tests, and anything worn for
+sport needs the clinician sign-off sheet (written next to the model, see
+``summary_html``).
 
 The bottom of the foot is the input that matters
 ------------------------------------------------
@@ -172,6 +175,10 @@ class InsoleParams:
     # "designed" only: along the inner side of the midfoot the top climbs on past the outline's edge, up the inside of
     # the shoe, following the scanned arch (_arch_wall). The bottom stays the outline: only the wall leans out over it
     arch_wall: bool = True
+    # the firm zone (_firm_zone): the inner half of the midfoot, the arch support and its wall, printed at this
+    # infill (percent) while the rest keeps the print's own (bambu.TPU_INSOLE_PROCESS, 20%); 0: no zone, one
+    # density everywhere. A Bambu Studio modifier over that zone (bambu.write_project), not a change to the shape
+    firm_infill_pct: int = 100
     # the soft top cover that goes on the printed shell (not printed: cut from the paper template), and which build
     # (BUILDS) set it with the shell's base; 0 and None: a bare shell, as before the cover
     cover_mm: float = 0.0
@@ -436,6 +443,8 @@ ARCH_WALL_RISE = 1.0        # its underside rises this many mm per mm out from t
 ARCH_WALL_MIN_MM = 3.0      # it ends where it would be thinner than this, top to underside straight up (2.1 mm
                             # square to its 45-degree underside)
 ARCH_WALL_LEAST_MM = 1.0    # a wall reaching less far than this past the edge is left off (a sliver)
+FIRM_ZONE_FROM = 0.22   # the firm zone runs from this share of the foot's length (past the heel cup's middle) to the
+                        # ball (forefoot_from): the arch support's band, its wall included. A JUDGMENT
 ARCH_WALL_PAST_FOOT_MM = 2.0  # it may reach this far past the foot's scanned edge (the foot outline's own margin_mm),
                               # so its rounded rim is beside the arch's border, not under it
 ARCH_WALL_THINNEST_MM = 1.0  # past the outline, the wall's top stays at least this far above its underside (only its
@@ -444,6 +453,38 @@ ARCH_WALL_THINNEST_MM = 1.0  # past the outline, the wall's top stays at least t
 ARCH_WALL_SMOOTH_MM = 6.0   # its reach is smoothed along the foot over this
 ARCH_WALL_RIM_MM = 4.0      # the top's corner at its rim is rounded to this radius (edge_roll_mm's)...
 ARCH_WALL_BLEND_MM = 6.0    # ...blending from the outline's edge_roll_mm where the wall reaches less than this
+
+
+def _firm_zone(footprint, in_out, X, Y, x0, length, foot, p):
+    """Where the insole is printed firmer (InsoleParams.firm_infill_pct): the inner half of the midfoot, from
+    FIRM_ZONE_FROM of the foot's length to the ball (forefoot_from), from the outline's middle line out over the
+    inner edge, the arch wall included. Its shape is unchanged; only the slicer fills it denser (a modifier in
+    the Bambu project). Why: TPU at the print's own 20% infill gave under the arch: Brandon stood on the
+    2026-12-04 print and felt no support at all, though its arch stood 18.4 mm off the table. A commercial arch
+    support is a firm shell under a soft cover. -> a Polygon (mm, the insole's own frame), or None."""
+    import shapely
+
+    if not p.firm_infill_pct:
+        return None
+    xs = X[0]
+    s = (xs - x0) / length
+    mids = []
+    for j in np.flatnonzero((s >= FIRM_ZONE_FROM) & (s <= p.forefoot_from)):
+        col = in_out[:, j]
+        if col.any():
+            ys_in = Y[col, j]
+            mids.append((float(xs[j]), float((ys_in.min() + ys_in.max()) / 2)))
+    if len(mids) < 2:
+        return None
+    sign = 1.0 if foot == "right" else -1.0     # the inner side is the foot's left (+y) for a right foot
+    out = sign * 1000.0
+    half = shapely.Polygon(mids + [(x, m + out) for x, m in reversed(mids)])
+    zone = half.intersection(footprint.buffer(1.0))
+    if zone.is_empty:
+        return None
+    if zone.geom_type != "Polygon":
+        zone = max(zone.geoms, key=lambda g: g.area)
+    return zone.simplify(0.25)
 
 
 def _soft_min(a, b, k):
@@ -1155,6 +1196,11 @@ def build(foot_mesh, foot: str, params: InsoleParams | None = None) -> Insole:
             arch_fill["off_table_mm"] = round(float(top[at]), 2)
             arch_fill["off_table_at_mm"] = dict(x=round(float(X[at]), 1), y=round(float(Y[at]), 1))
             arch_fill["off_table_from_share"] = round(from_s, 2)
+    firm = _firm_zone(footprint, in_out, X, Y, x0, length, foot, p)
+    firm_report = None if firm is None else dict(
+        infill_pct=int(p.firm_infill_pct), from_mm=round(float(firm.bounds[0] - x0), 1),
+        to_mm=round(float(firm.bounds[2] - x0), 1),
+        polygon=[[round(float(a), 2), round(float(b), 2)] for a, b in np.asarray(firm.exterior.coords)[:-1]])
     wall_report = None
     if arch_wall is not None:
         reached = arch_wall["xs"][arch_wall["reach"] > 0]
@@ -1223,6 +1269,9 @@ def build(foot_mesh, foot: str, params: InsoleParams | None = None) -> Insole:
         # along the foot (mm from the back of the heel) and its highest top off the table; None without one. The
         # bottom on the bed is the outline alone (bottom_width_mm); width_mm includes the wall leaning out over it
         arch_wall=wall_report,
+        # the firm zone (_firm_zone): its infill, from where to where along the foot (mm from the back of the heel)
+        # and its plan (the insole's own frame); the Bambu project prints it at that infill. None: one density
+        firm_zone=firm_report,
         bottom_width_mm=round(float(outline.bounds[3] - outline.bounds[1]), 1),
         shoe_name=p.shoe_name if outline_from == "shoe" else None,
         warnings=warnings,
@@ -1415,6 +1464,8 @@ def mirrored(insole: Insole) -> Insole:
             r[k]["y"] = -r[k]["y"]  # the inner side stays the inner side: the edge's "side" is unchanged
     if (r.get("arch_fill") or {}).get("off_table_at_mm"):
         r["arch_fill"]["off_table_at_mm"]["y"] = -r["arch_fill"]["off_table_at_mm"]["y"]
+    if r.get("firm_zone"):   # its plan, mirrored
+        r["firm_zone"]["polygon"] = [[x, -y] for x, y in r["firm_zone"]["polygon"]]
     if r.get("shoe_fit"):  # the outline, placed as the source's mirrored: turned and slid the other way
         from .recon import shoe as shoe_mod
 
@@ -1569,7 +1620,7 @@ BIG_MM = 1e6   # a bed far bigger than any footprint: _room_on_bed then measures
 
 
 def write_3mf(mesh, path: Path, title: str, notes: str, bed_mm: float = 256.0, exclude=None,
-              placement: dict | None = None, angle_deg: float | None = None) -> None:
+              placement: dict | None = None, angle_deg: float | None = None, metadata: dict | None = None) -> None:
     """A plain 3MF (core spec): one object, millimetres, placed in the middle of the bed.
 
     Slicers (Bambu Studio, Orca, Prusa) open this as geometry; it carries no
@@ -1584,6 +1635,8 @@ def write_3mf(mesh, path: Path, title: str, notes: str, bed_mm: float = 256.0, e
     the search isn't run again.
     ``angle_deg``: turn it by this instead and centre it (a piece printed the way a larger one
     is, e.g. the arch trial at its insole's angle).
+    ``metadata``: more named notes for the file (``footscan:firm_zone``: the firm zone, as JSON, in the mesh's own
+    coordinates, for bambu.py).
     """
     import zipfile
     from xml.sax.saxutils import escape
@@ -1616,7 +1669,8 @@ def write_3mf(mesh, path: Path, title: str, notes: str, bed_mm: float = 256.0, e
         f'<metadata name="Title">{escape(title)}</metadata>'
         '<metadata name="Application">footscan</metadata>'
         f'<metadata name="Description">{escape(notes)}</metadata>'
-        '<resources><object id="1" type="model" name="' + escape(title) + '"><mesh>'
+        + "".join(f'<metadata name="{escape(k)}">{escape(v)}</metadata>' for k, v in (metadata or {}).items())
+        + '<resources><object id="1" type="model" name="' + escape(title) + '"><mesh>'
         f"<vertices>{verts}</vertices><triangles>{tris}</triangles>"
         "</mesh></object></resources>"
         f'<build><item objectid="1" transform="{transform}"/></build></model>'
@@ -1690,11 +1744,39 @@ Starting points only. None of these settings has been tested on this design yet 
 - Material: TPU (95A is the usual starting point for insoles).
 - Bottom face down on the bed, as the file is placed.
 - Walls / top / bottom layers: enough that the top surface is closed and smooth (try 3 walls, 4 top layers).
-- Infill: one density for the whole insole (first fit has no zones). Gyroid is a common choice for TPU.
+- Infill: gyroid is a common choice for TPU; one density, unless a firm arch zone is given below.
 - Print slowly, as TPU needs; dry the filament first.
 After printing: compare it with your shoe's own insole, trim the toe end if needed, and start the break-in.
 Take the shoe's own insole out first: this insole replaces it. Never wear it on top of the shoe's insole.
 """
+
+
+def firm_metadata(insole: "Insole") -> dict:
+    """The 3MF's note of the firm zone (report["firm_zone"]) for bambu.py, which makes it a modifier; none without."""
+    zone = insole.report.get("firm_zone")
+    return {"footscan:firm_zone": json.dumps(zone, separators=(",", ":"))} if zone else {}
+
+
+def firm_text(r: dict) -> str:
+    """The firm zone in words (the sheet's Stiffness row and the print notes), or the uniform print without one."""
+    z = r.get("firm_zone")
+    if not z:
+        return "Uniform: one infill for the whole insole (no firm zone)."
+    return (f"Firm arch zone: the inner half from {z['from_mm']} to {z['to_mm']} mm from the heel (the arch support, "
+            f"its wall included) printed at {z['infill_pct']}% infill, the rest at the print's own; a modifier in "
+            "the Bambu project, the shape unchanged. Firmer under the arch than anywhere else: check the inner arch "
+            "for pressure marks.")
+
+
+def firm_notes(r: dict) -> str:
+    """The print notes' lines on the firm zone (none without one)."""
+    z = r.get("firm_zone")
+    if not z:
+        return ""
+    return ("\nFirm arch zone. The Bambu project made from this file (python -m footscan.bambu) carries a modifier\n"
+            f"over the inner half from {z['from_mm']} to {z['to_mm']} mm from the heel: that part prints at "
+            f"{z['infill_pct']}% infill,\n"
+            "the rest at the project's own. In another slicer, add a modifier there by hand, or it prints uniform.\n")
 
 
 def cover_notes(p: "InsoleParams", walled: bool = False) -> str:
@@ -2030,7 +2112,7 @@ anything and is not equivalent to, or a substitute for, a prescribed orthotic. N
 <tr><th>Top cover</th><td colspan="3">{cover_row(r, p)}</td></tr>
 {f'<tr><th>Arch support as printed</th><td colspan="3">{arch_row(r, p)}</td></tr>' if arch_row(r, p) else ''}
 <tr><th>Edge</th><td colspan="3">{edge_row(r, p)}</td></tr>
-<tr><th>Stiffness</th><td colspan="3">Uniform (no lattice zones). Material and infill as printed: record below.</td></tr>
+<tr><th>Stiffness</th><td colspan="3">{escape(firm_text(r))} Material and infill as printed: record below.</td></tr>
 <tr><th>Size</th><td colspan="3">{r['length_mm']} &times; {r['width_mm']} mm, {r['height_mm']} mm tall</td></tr>
 {f'<tr><th>Under the ball</th><td colspan="3">the top no more than {p.forefoot_cap_mm:g} mm above the base from {p.forefoot_full_at:.0%} of the foot\'s length (drawn down to it from {p.forefoot_from:.0%}): no lip where the ball spreads standing</td></tr>' if p.forefoot_cap_mm is not None else ''}
 {f'<tr><th>Under the toes</th><td colspan="3">no fill from {p.toes_flat_from:.0%} of the length (the toes lie flat when standing)</td></tr>' if p.toes_flat_from is not None else ''}
@@ -2144,7 +2226,8 @@ def write_outputs(insole: Insole, out_dir: Path, name: str, scan_label: str, syn
     files = dict(threemf=out / f"{name}.3mf", stl=out / f"{name}.stl", summary=out / f"{name}-summary.html",
                  notes=out / "print-notes.txt", json=out / f"{name}.json")
     write_3mf(insole.mesh, files["threemf"], title=f"{tag}{name}", notes=notes, bed_mm=insole.params.bed_mm,
-              exclude=insole.params.bed_exclude, placement=insole.report.get("bed_fit"))
+              exclude=insole.params.bed_exclude, placement=insole.report.get("bed_fit"),
+              metadata=firm_metadata(insole))
     insole.mesh.export(files["stl"])
     from . import template
 
@@ -2157,7 +2240,7 @@ def write_outputs(insole: Insole, out_dir: Path, name: str, scan_label: str, syn
         insole.report["template"] = dict(paper=paper, error=f"{type(e).__name__}: {e}" if not isinstance(e, ValueError)
                                          else str(e))
     files["summary"].write_text(summary_html(insole, scan_label, synthetic), encoding="utf-8")
-    files["notes"].write_text(PRINT_NOTES + cover_notes(insole.params, insole.report.get("arch_wall") is not None), encoding="utf-8")
+    files["notes"].write_text(PRINT_NOTES + firm_notes(insole.report) + cover_notes(insole.params, insole.report.get("arch_wall") is not None), encoding="utf-8")
     files["json"].write_text(json.dumps(dict(synthetic=synthetic, params=asdict(insole.params), **insole.report), indent=2), encoding="utf-8")
     out_files = {k: str(v) for k, v in files.items()}
     out_files.update({f"preview_{k}": v for k, v in write_preview(insole, out, name).items()})
@@ -2185,7 +2268,7 @@ def write_arch_trial(insole: Insole, out_dir: Path, name: str, synthetic: bool =
     write_3mf(mesh, files["trial_3mf"], title=f"{tag}{name} arch trial",
               notes=f"{tag}Footscan arch trial ({insole.foot} insole's midfoot). NOT A MEDICAL DEVICE and not an "
                     "insole: a test piece, never stood or walked on.", bed_mm=insole.params.bed_mm,
-              angle_deg=rep["angle_deg"])
+              angle_deg=rep["angle_deg"], metadata=firm_metadata(insole))
     mesh.export(files["trial_stl"])
     arch = (f"Its arch support stands {rep['arch_fill_mm']} mm above the base at its highest, as on the insole."
             if rep["arch_fill_mm"] is not None else

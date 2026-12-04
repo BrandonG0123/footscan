@@ -64,8 +64,10 @@ TPU_INSOLE_PROCESS: dict[str, str] = {
     # (fewer retractions, less stringing), and it bends about the same in every
     # direction, unlike grid, which makes stiff ribs along two directions.
     "sparse_infill_pattern": "gyroid",
-    # One density for the whole insole (a first fit has no zones). 20% is a
-    # middle starting point; higher is firmer underfoot, lower softer.
+    # 20% is a middle starting point; higher is firmer underfoot, lower softer.
+    # The insole's firm arch zone (insole.InsoleParams.firm_infill_pct), if it
+    # has one, is a modifier over the arch at its own, higher infill
+    # (write_project); everywhere else prints at this.
     "sparse_infill_density": "20%",
     # Slow: TPU is soft filament, pushed too fast it buckles in the extruder.
     # Bambu's TPU 95A data sheet says under 80 mm/s. At 0.2 mm layers and
@@ -294,10 +296,30 @@ def plate_offset(printable_area, plate: int) -> tuple[float, float]:
     return plate * w * 1.2, 0.0
 
 
+FIRM_MODIFIER_NAME = "firm arch zone ({pct}% infill)"
+
+
+def modifier_mesh(polygon, z0: float, z1: float):
+    """A closed prism: ``polygon`` (a list of [x, y]) from z0 up to z1 -> (vertices, faces)."""
+    import manifold3d as m3
+    import shapely
+
+    ring = shapely.Polygon(polygon)
+    ring = shapely.geometry.polygon.orient(ring, 1.0)
+    cs = m3.CrossSection([np.asarray(ring.exterior.coords)[:-1]], m3.FillRule.Positive)
+    m = m3.Manifold.extrude(cs, z1 - z0).translate([0.0, 0.0, z0]).to_mesh()
+    return np.asarray(m.vert_properties)[:, :3], np.asarray(m.tri_verts)
+
+
 def write_project(parts: list[dict], path: Path, config: dict, *, title: str, description: str) -> Path:
     """Write the Bambu Studio project: each part's mesh unchanged, on its own plate, with ``config``.
 
-    A part is ``dict(vertices, faces, name, placement)``; part k goes on plate k + 1.
+    A part is ``dict(vertices, faces, name, placement)``; part k goes on plate k + 1. With ``firm`` (the insole's
+    report["firm_zone"]: its plan in the mesh's own coordinates and its infill), the object gets a second volume:
+    a modifier, that plan straight up through the whole insole, whose own sparse_infill_density is the zone's.
+    Bambu Studio writes a modifier the same way (bbs_3mf.cpp, _add_model_config_file_to_archive): each volume its
+    own object in the object's model file, one component each, and a <part subtype="modifier_part"> in
+    model_settings.config carrying the settings it overrides.
     """
     if not 1 <= len(parts) <= MAX_PARTS:
         raise ValueError(f"one to {MAX_PARTS} insoles (plates in one row), not {len(parts)}")
@@ -316,19 +338,28 @@ def write_project(parts: list[dict], path: Path, config: dict, *, title: str, de
         T[9] += dx
         T[10] += dy
         t = " ".join(_fmt(x) for x in T)
-        verts = "\n".join(f'     <vertex x="{x:.4f}" y="{y:.4f}" z="{z:.4f}"/>' for x, y, z in V)
-        tris = "\n".join(f'     <triangle v1="{a}" v2="{b}" v3="{d}"/>' for a, b, d in F)
         mesh_file = f"3D/Objects/object_{mesh_id}.model"
-        files[mesh_file] = (
-            head + ' <metadata name="BambuStudio:3mfVersion">1</metadata>\n <resources>\n'
-            f'  <object id="{mesh_id}" p:UUID="000{k + 1}0000-81cb-4c03-9d28-80fed5dfa1dc" type="model">\n   <mesh>\n'
-            f"    <vertices>\n{verts}\n    </vertices>\n    <triangles>\n{tris}\n    </triangles>\n"
-            "   </mesh>\n  </object>\n </resources>\n <build/>\n</model>\n")
+        volumes = [(mesh_id, V, F, "000{k}0000-81cb-4c03-9d28-80fed5dfa1dc", "000{k}0000-b206-40ff-9872-83e8017abed1")]
+        firm = part.get("firm")
+        if firm:
+            mod_id = 2 * MAX_PARTS + k + 1   # past every insole's own ids
+            MV, MF = modifier_mesh(firm["polygon"], float(V[:, 2].min()) - 1.0, float(V[:, 2].max()) + 1.0)
+            volumes.append((mod_id, MV, MF, "000{k}0001-81cb-4c03-9d28-80fed5dfa1dc",
+                            "000{k}0001-b206-40ff-9872-83e8017abed1"))
+        body = []
+        for vid, VV, FF, uuid, _ in volumes:
+            verts = "\n".join(f'     <vertex x="{x:.4f}" y="{y:.4f}" z="{z:.4f}"/>' for x, y, z in VV)
+            tris = "\n".join(f'     <triangle v1="{a}" v2="{b}" v3="{d}"/>' for a, b, d in FF)
+            body.append(f'  <object id="{vid}" p:UUID="{uuid.format(k=k + 1)}" type="model">\n   <mesh>\n'
+                        f"    <vertices>\n{verts}\n    </vertices>\n    <triangles>\n{tris}\n    </triangles>\n"
+                        "   </mesh>\n  </object>\n")
+        files[mesh_file] = (head + ' <metadata name="BambuStudio:3mfVersion">1</metadata>\n <resources>\n'
+                            + "".join(body) + " </resources>\n <build/>\n</model>\n")
         objects.append(
             f'  <object id="{obj_id}" p:UUID="0000000{k + 1}-61cb-4c03-9d28-80fed5dfa1dc" type="model">\n   <components>\n'
-            f'    <component p:path="/{mesh_file}" objectid="{mesh_id}" '
-            f'p:UUID="000{k + 1}0000-b206-40ff-9872-83e8017abed1" transform="1 0 0 0 1 0 0 0 1 0 0 0"/>\n'
-            "   </components>\n  </object>\n")
+            + "".join(f'    <component p:path="/{mesh_file}" objectid="{vid}" p:UUID="{cuuid.format(k=k + 1)}" '
+                      'transform="1 0 0 0 1 0 0 0 1 0 0 0"/>\n' for vid, _, _, _, cuuid in volumes)
+            + "   </components>\n  </object>\n")
         items.append(f'  <item objectid="{obj_id}" p:UUID="0000000{k + 1}-b1ec-4553-aec9-835e5b724bb4" '
                      f'transform="{t}" printable="1"/>\n')
         rels.append(f' <Relationship Target="/{mesh_file}" Id="rel-{k + 1}" Type="{_REL_MODEL}"/>\n')
@@ -339,7 +370,16 @@ def write_project(parts: list[dict], path: Path, config: dict, *, title: str, de
             f'    <metadata face_count="{len(F)}"/>\n    <part id="{mesh_id}" subtype="normal_part">\n'
             f'      <metadata key="name" value={name}/>\n      <metadata key="matrix" value="{ident}"/>\n'
             f'      <mesh_stat face_count="{len(F)}" edges_fixed="0" degenerate_facets="0" facets_removed="0" '
-            'facets_reversed="0" backwards_edges="0"/>\n    </part>\n  </object>\n')
+            'facets_reversed="0" backwards_edges="0"/>\n    </part>\n'
+            + "".join(
+                f'    <part id="{vid}" subtype="modifier_part">\n'
+                f'      <metadata key="name" value={quoteattr(FIRM_MODIFIER_NAME.format(pct=firm["infill_pct"]))}/>\n'
+                f'      <metadata key="matrix" value="{ident}"/>\n'
+                f'      <metadata key="sparse_infill_density" value="{int(firm["infill_pct"])}%"/>\n'
+                f'      <mesh_stat face_count="{len(FF)}" edges_fixed="0" degenerate_facets="0" facets_removed="0" '
+                'facets_reversed="0" backwards_edges="0"/>\n    </part>\n'
+                for vid, _, FF, _, _ in volumes[1:])
+            + '  </object>\n')
         plates.append(
             f'  <plate>\n    <metadata key="plater_id" value="{k + 1}"/>\n'
             f'    <metadata key="plater_name" value={name}/>\n'
@@ -402,13 +442,20 @@ def read_project(path: Path) -> dict:
         main = ET.fromstring(z.read("3D/3dmodel.model"))
         config = json.loads(z.read("Metadata/project_settings.config"))
         settings = z.read("Metadata/model_settings.config").decode()
-        comps = {o.get("id"): o.find(".//m:component", ns) for o in main.iterfind(".//m:resources/m:object", ns)}
+        comps = {o.get("id"): o.findall(".//m:component", ns) for o in main.iterfind(".//m:resources/m:object", ns)}
+
+        def volume(comp):
+            model = ET.fromstring(z.read(comp.get(f"{{{_PROD}}}path").lstrip("/")))
+            obj = next(o for o in model.iterfind(".//m:resources/m:object", ns) if o.get("id") == comp.get("objectid"))
+            V = np.array([[float(v.get(k)) for k in "xyz"] for v in obj.iterfind(".//m:vertex", ns)])
+            F = np.array([[int(t.get(k)) for k in ("v1", "v2", "v3")] for t in obj.iterfind(".//m:triangle", ns)])
+            return V, F
+
         for item in main.iterfind(".//m:build/m:item", ns):
-            comp = comps[item.get("objectid")]
-            mesh = ET.fromstring(z.read(comp.get(f"{{{_PROD}}}path").lstrip("/")))
-            V = np.array([[float(v.get(k)) for k in "xyz"] for v in mesh.iterfind(".//m:vertex", ns)])
-            F = np.array([[int(t.get(k)) for k in ("v1", "v2", "v3")] for t in mesh.iterfind(".//m:triangle", ns)])
-            parts.append(dict(vertices=V, faces=F, transform=[float(x) for x in item.get("transform").split()]))
+            first, *more = comps[item.get("objectid")]   # the insole itself, then any modifier (write_project)
+            V, F = volume(first)
+            parts.append(dict(vertices=V, faces=F, transform=[float(x) for x in item.get("transform").split()],
+                              modifiers=[dict(zip(("vertices", "faces"), volume(c))) for c in more]))
     return dict(names=names, parts=parts, config=config, model_settings=settings,
                 metadata={m.get("name"): m.text for m in main.iterfind("m:metadata", ns)}, **parts[0])
 
@@ -424,8 +471,29 @@ SAFETY_NOTE = ("NOT A MEDICAL DEVICE. No posting. Walking-only break-in; no spor
                "the summary sheet.")
 
 
+def _firm(zone):
+    """The insole's firm zone as given (a dict, or its JSON in a 3MF's note) -> dict(polygon, infill_pct), or None
+    for none or one this can't use (then the whole insole prints at one infill, as before)."""
+    if isinstance(zone, str):
+        try:
+            zone = json.loads(zone)
+        except ValueError:
+            return None
+    if not isinstance(zone, dict):
+        return None
+    poly, pct = zone.get("polygon"), zone.get("infill_pct")
+    try:
+        pts = np.asarray(poly, float)
+        pct = int(pct)
+    except (TypeError, ValueError):
+        return None
+    if pts.ndim != 2 or pts.shape[1] != 2 or len(pts) < 3 or not 0 < pct <= 100:
+        return None
+    return dict(polygon=pts.tolist(), infill_pct=pct)
+
+
 def _load_insole(mesh_path: Path):
-    """An insole file -> (vertices, faces, name, notes). A 3MF must be the plain one ``footscan insole``
+    """An insole file -> (vertices, faces, name, notes, firm zone or None). A 3MF must be the plain one ``footscan insole``
     writes: one object with its own mesh, placed by a turn about z (no mirror, no scale). Any other 3MF
     (a Bambu project, several objects) is refused, since reading only its vertices would be wrong."""
     import xml.etree.ElementTree as ET
@@ -451,7 +519,8 @@ def _load_insole(mesh_path: Path):
         M = np.asarray(r["transform"] or [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0], float).reshape(4, 3)[:3]
         if not (np.allclose(M @ M.T, np.eye(3), atol=1e-4) and np.linalg.det(M) > 0 and abs(M[2, 2] - 1) < 1e-4):
             raise refuse("its placement mirrors, scales or tilts it")
-        return r["vertices"], r["faces"], r["metadata"].get("Title") or mesh_path.stem, r["metadata"].get("Description") or ""
+        return (r["vertices"], r["faces"], r["metadata"].get("Title") or mesh_path.stem,
+                r["metadata"].get("Description") or "", _firm(r["metadata"].get("footscan:firm_zone")))
     import trimesh
 
     m = trimesh.load(mesh_path, force="mesh")
@@ -467,7 +536,8 @@ def _load_insole(mesh_path: Path):
         foot = report.get("foot") if report.get("foot") in ("left", "right") else None
         notes = tag + (f"Footscan first-fit insole ({foot} foot)." if foot else "")
         name = tag + name
-    return np.asarray(m.vertices), np.asarray(m.faces), name, notes.strip()
+    zone = report.get("firm_zone") if isinstance(report, dict) else None
+    return np.asarray(m.vertices), np.asarray(m.faces), name, notes.strip(), _firm(zone)
 
 
 def check_output(out: Path, inputs) -> None:
@@ -516,13 +586,13 @@ def tpu_project(mesh_paths, out: Path, profiles: Path, *, printer: str, process:
                          filament_changes=filament_changes, app_version=app_version)
     parts, report, descriptions, feet = [], [], [], []
     for mp in mesh_paths:
-        V, F, name, description = _load_insole(mp)
+        V, F, name, description, firm = _load_insole(mp)
         placement = place_on_bed(V, cfg["printable_area"], cfg.get("bed_exclude_area") or [])
-        parts.append(dict(vertices=V, faces=F, name=name, placement=placement))
+        parts.append(dict(vertices=V, faces=F, name=name, placement=placement, firm=firm))
         size = V.max(0) - V.min(0)
         report.append(dict(name=name, plate=len(parts), length_mm=round(float(size.max()), 1),
                            size_mm=[round(float(x), 1) for x in size], angle_deg=placement["angle_deg"],
-                           room_mm=placement["room_mm"]))
+                           room_mm=placement["room_mm"], firm_infill_pct=firm["infill_pct"] if firm else None))
         if description and description not in descriptions:
             descriptions.append(description)
         feet.append(m.group(1) if (m := re.search(r"\((left|right) foot\)", description)) else None)

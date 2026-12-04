@@ -292,7 +292,11 @@ def cmd_insole(args) -> int:
         return 1
     if params is None:
         params = InsoleParams()
-    params = with_build(replace(params, surface=args.surface, arch_wall=args.arch_wall), args.build)
+    if not 0 <= args.firm_infill <= 100:
+        print(f"footscan insole: --firm-infill is a percentage from 0 to 100, not {args.firm_infill}", file=sys.stderr)
+        return 1
+    params = with_build(replace(params, surface=args.surface, arch_wall=args.arch_wall,
+                                firm_infill_pct=args.firm_infill), args.build)
     try:
         mesh, units, _ = to_millimetres(load_geometry(args.mesh))
         print(which)
@@ -327,6 +331,10 @@ def cmd_insole(args) -> int:
             w = r["arch_wall"]
             print(f"  arch wall: {w['from_mm']:g} to {w['to_mm']:g} mm from the heel, up to {w['reach_mm']:g} mm past the "
                   f"outline's inner edge; bottom on the bed {r['bottom_width_mm']} mm wide (the outline)")
+        if r.get("firm_zone"):
+            z = r["firm_zone"]
+            print(f"  firm arch zone: {z['from_mm']:g} to {z['to_mm']:g} mm from the heel, inner half, "
+                  f"{z['infill_pct']}% infill (a modifier in the Bambu project)")
         print(f"  bed: {r['bed_fit']['how']}")
         if r.get("arch_trial"):
             a = r["arch_trial"]
@@ -608,6 +616,12 @@ def main(argv=None) -> int:
     ins.add_argument("--no-arch-wall", dest="arch_wall", action="store_false",
                      help="designed top only: stop the top at the outline's inner edge, without the arch wall that "
                           "leans out over it up the inside of the shoe, following the scanned arch")
+    from .insole import InsoleParams as _IP
+
+    ins.add_argument("--firm-infill", type=int, default=_IP.firm_infill_pct, metavar="PERCENT",
+                     help="infill of the firm arch zone (the inner half of the midfoot, the arch support and its "
+                          f"wall), set in the Bambu project as a modifier; 0 for one infill everywhere (default "
+                          f"{_IP.firm_infill_pct})")
     ins.add_argument("--build", default="standard", choices=["standard", "thin", "bare"],
                      help="how it is built: standard (a printed shell under a 2.5 mm soft top cover, 4.5-5 mm at the "
                           "forefoot, the default), thin (a 1 mm cover, 3-3.5 mm, for tight shoes) or bare (the printed "
