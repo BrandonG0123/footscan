@@ -249,10 +249,11 @@ def make(insole, scan_label: str, paper: str = "letter", synthetic: bool = False
 
         standing = silhouette(insole.sole, height=shoe_mod.FIT_HEIGHT_MM)
     r = insole.report
-    x0, y0, x1, y1 = outline.bounds
+    walled = bool(r.get("arch_wall")) and s.get("footprint") is not None and not s["footprint"].equals(outline)
+    # the page is laid out round the whole insole seen from above, the arch wall (off the bed) included
+    x0, y0, x1, y1 = (s["footprint"] if walled else outline).bounds
     ymid = (y0 + y1) / 2
     usable_w = pw - 2 * MARGIN_MM
-    walled = bool(r.get("arch_wall")) and s.get("footprint") is not None and not s["footprint"].equals(outline)
     header = HEADER_MM + (WALL_LINE_MM if walled else 0.0)   # one more line in the legend for the arch wall
     usable_h = ph - 2 * MARGIN_MM - header - FOOTER_MM
     if y1 - y0 > usable_w - 4:
@@ -279,7 +280,7 @@ def make(insole, scan_label: str, paper: str = "letter", synthetic: bool = False
     joins = [((windows[i][1] + windows[i + 1][0]) / 2, letters[i]) for i in range(len(windows) - 1)]
 
     bottom, cx = MARGIN_MM + FOOTER_MM, pw / 2
-    square_page, square_at = _square_place(ring, windows, cx, ymid, bottom, pw, usable_h)
+    square_page, square_at = _square_place(wall_ring if walled else ring, windows, cx, ymid, bottom, pw, usable_h)
     pages = []
     for i, (wx0, wx1) in enumerate(windows):
         pg = _Page()
@@ -349,7 +350,8 @@ def make(insole, scan_label: str, paper: str = "letter", synthetic: bool = False
         # header: what it is, the scale check, the legend
         top = ph - MARGIN_MM
         pg.text(MARGIN_MM, top - 5, f"Footscan paper template: {insole.foot} insole, {r['length_mm']} x "
-                f"{r['width_mm']} mm. Page {i + 1} of {len(windows)}", 11, bold=True)
+                f"{r.get('bottom_width_mm') or r['width_mm']} mm" + (f" ({r['width_mm']} mm with the arch wall)" if walled else "")
+                + f". Page {i + 1} of {len(windows)}", 11, bold=True)
         pg.text(MARGIN_MM, top - 10, "NOT A MEDICAL DEVICE. A full-size paper check of the outline before printing; "
                 "it says nothing about support or comfort.", 7)
         pg.text(MARGIN_MM, top - 14, "Print at Actual size (100%, no fit to page). The square on page "

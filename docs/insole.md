@@ -758,9 +758,11 @@ Measured on the same scan, `LIDAR_nwb_relaxed_R_20261027-151404-2349`
 - The shoe-shaped (generic) outline's inner edge stops at the arch's border,
   where the scanned sole is only 9-12 mm up; the rest of the arch hangs
   past it, up to 25-29 mm. The designed ridge then stood 9.1 mm above the
-  base, 11.3 mm off the table at its highest, against 14-36 mm for most
-  commercial arch supports (CURREX AcePro 31.75 mm; the commercial
-  comparison doc). Across 25-60% of the foot's length its top lay on average
+  base, 11.3 mm off the table at its highest. Published figures for
+  commercial arch supports, not our runs (the commercial comparison doc,
+  30 Nov 2026): OutdoorGearLab measured 13 aftermarket insoles at 10-32 mm
+  off the table, most 14-27; Tread Labs gives 27-36 mm; CURREX's own chart
+  gives the AcePro 31.75 mm; taken together, most stand 14-36 mm. Across 25-60% of the foot's length its top lay on average
   3.5 mm under the scanned sole less the relief (90% within 6.1 mm).
 
 Two changes, both on the designed top only, and the bottom on the bed is
@@ -768,8 +770,8 @@ still the outline (the insole still drops into the shoe):
 
 - **Total contact** (`_contact_weight`): over the inner side and the
   middle of the midfoot (from 10-18% of the foot's length to the ball, and
-  from the inner edge to the middle, fading out by 60% of the way to the
-  outer edge) the top is the scanned sole's smooth lower envelope (the
+  from the inner edge to the middle, fading out to none on the outer 30% of
+  the insole's width) the top is the scanned sole's smooth lower envelope (the
   ceiling less its 0.5 mm), wherever that stands above the ridge. Not the
   outer side: an unloaded sole-up scan holds the foot's outer border
   curled up off the floor (5.6-7.7 mm along the outer midfoot on this
@@ -793,10 +795,13 @@ still the outline (the insole still drops into the shoe):
 
 On that scan at 280 mm, standard build: arch support 18.4 mm off the table
 (9.3 mm above the base inside the outline), the wall from 69.5 to
-138.5 mm from the heel, reaching up to 15.4 mm past the edge; bottom
-98.5 mm wide (the outline, unchanged), 99.5 mm across with the wall, 18.4 mm
-tall; heel cup rim 12.0 back, 11.8 inner, 10.3 outer (unchanged);
-roughness past the heel 0.049, steepest slope 0.83 mm per mm. Inside the
+138.5 mm from the heel, reaching up to 15.4 mm past the edge, its rounded
+rim up to 16.3 mm off the table; bottom 98.5 mm wide (the outline,
+unchanged), 99.5 mm across with the wall, 18.4 mm tall; heel cup rim 12.0
+back, 11.8 inner, 10.3 outer (unchanged); roughness past the heel 0.050,
+steepest slope 0.83 mm per mm. The arch's height off the table is taken on
+the inner half past the heel cup (from 34% of the foot's length), so it is
+never the cup's rim. Inside the
 outline the top stands at most 0.24 mm above the seen sole less the relief
 over 99% of it, as before; on the wall it is everywhere at least 0.99 mm
 under it (2.5 mm under on average), so about 2 mm under the skin.

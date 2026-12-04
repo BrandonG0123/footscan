@@ -425,7 +425,8 @@ DESIGN_ARCH_SIDE = -0.2     # ...and rises across the insole from this far towar
 # LIDAR_nwb_relaxed_R_20261027-151404-2349, generic outline at 280 mm, 2026-12-03): the owner found the print "a flat
 # slab" beside his first, scan-shaped one. JUDGMENTS where it starts and how far across it reaches
 DESIGN_CONTACT_ALONG = (0.10, 0.18)  # fades in between these shares of the foot's length (the heel cup's bowl before)
-DESIGN_CONTACT_SIDE = (-0.6, -0.1)   # ...and across the insole between these: none on the outer side
+DESIGN_CONTACT_SIDE = (-0.4, 0.0)    # ...and across the insole between these: full from the middle to the inner edge,
+                                     # none on the outer 30% of the width (v -1 to -0.4)
 # The arch wall (_arch_wall, InsoleParams.arch_wall). JUDGMENTS: where along the foot, how far out and how thin
 ARCH_WALL_ALONG = (0.24, 0.32, 0.52)  # grows in from 24% to 32% of the foot's length (past the heel cup's inner side,
                                       # which ends by 34%), full to 52%, gone by forefoot_from (the ball)
@@ -629,8 +630,8 @@ def _across(in_out, Y, foot):
 def _contact_weight(s, v, p):
     """Where the designed top follows the scanned sole itself (total contact), 0 to 1: from DESIGN_CONTACT_ALONG on
     along the foot to the ball (fading out as the forefoot's cap comes in, forefoot_from to forefoot_full_at), and
-    across the insole from the inner edge out to the middle, fading to none over DESIGN_CONTACT_SIDE. Not the outer
-    side: a foot scanned sole up, unloaded, holds its outer border curled up off the floor (5.6-7.7 mm along the
+    across the insole from the inner edge out to the middle, fading to none over DESIGN_CONTACT_SIDE (none on the outer
+    30% of the insole's width). Not the outer side: a foot scanned sole up, unloaded, holds its outer border curled up off the floor (5.6-7.7 mm along the
     outer midfoot, 20-55% of the length, right sole-up scan LIDAR_nwb_relaxed_R_20261027-151404-2349), and standing
     that border spreads onto the floor; filled, it would tip the foot outward, a posting a first fit must not have."""
     along = _smooth01((s - DESIGN_CONTACT_ALONG[0]) / (DESIGN_CONTACT_ALONG[1] - DESIGN_CONTACT_ALONG[0]))
@@ -651,8 +652,9 @@ def _arch_wall(outline, in_out, in_sil, top, X, Y, x0, length, foot, p):
     outline's inner edge, so a top held to the outline can only reach the arch as high as the sole stands at that
     edge: 9-12 mm off the table on the right sole-up scan LIDAR_nwb_relaxed_R_20261027-151404-2349 at 280 mm, where
     the foot's own outline reached 15 mm further in and its scan top stood 19.7 mm (the owner's first print, the
-    one he found snug). Commercial arch supports stand 14-36 mm off the table (CURREX AcePro 31.75 mm): their arch
-    side, too, rises up the inside of the shoe above the footbed's edge. The bottom on the bed stays the outline,
+    one he found snug). Commercial arch supports are published at 14-36 mm off the table (docs/insole.md, "The
+    arch": figures from the makers and a review site, not our runs): their arch side, too, rises up the inside of
+    the shoe above the footbed's edge. The bottom on the bed stays the outline,
     so the insole still drops into the shoe; only the wall leans out over it.
 
     ``top``: the top's height off the table at each grid point without the edge's bevel or rounding (base + fill).
@@ -667,6 +669,7 @@ def _arch_wall(outline, in_out, in_sil, top, X, Y, x0, length, foot, p):
     sign = 1.0 if foot == "right" else -1.0     # the inner side is the foot's left (+y) for a right foot
     s = (xs - x0) / length
     a0, a1, b0 = ARCH_WALL_ALONG
+    b0 = min(b0, p.forefoot_from)   # gone by the ball whatever forefoot_from is
     along = _smooth01((s - a0) / (a1 - a0)) * (1 - _smooth01((s - b0) / max(p.forefoot_from - b0, 1e-6)))
     allowed = ARCH_WALL_REACH_MM * along
     e = np.where(in_out, 0.0, shapely.distance(outline, shapely.points(X, Y)))   # how far outside the outline
@@ -1097,20 +1100,29 @@ def build(foot_mesh, foot: str, params: InsoleParams | None = None) -> Insole:
     past_edge = not bool(in_out[peak])  # the foot's own highest point hangs over the outline's edge: not printed
     arch_fill = arch_support(printed, on, X, Y, x0 + p.heel_zone * length, x0 + p.forefoot_from * length,
                              x0, length, outline, foot)
-    # the arch as it stands off the table, base and arch wall included, over the foot (the figure commercial insoles
-    # are measured by: 14-36 mm, CURREX AcePro 31.75); arch_fill is the top above the base inside the outline
+    # the arch as it stands off the table, base and arch wall included, over the foot: the figure commercial insoles
+    # are given by (published figures, not our runs: docs/insole.md, "The arch"); arch_fill is the top above the base
+    # inside the outline
+    # Only on the inner half, and only past the heel cup (whose inner side reaches on to DESIGN_CUP_TO_INNER): the heel
+    # cup's rim, or the base's full heel thickness, is not the arch
     if arch_fill is not None:
-        band = in_sil & (in_out | on_wall) & (X >= x0 + p.heel_zone * length) & (X <= x0 + p.forefoot_from * length)
+        inner = _across(in_out, Y, foot) > 0
+        from_s = max(p.heel_zone, DESIGN_CUP_TO_INNER[1])
+        band = (in_sil & (in_out | on_wall) & inner & (X >= x0 + from_s * length)
+                & (X <= x0 + p.forefoot_from * length))
         if band.any():
             at = np.unravel_index(np.argmax(np.where(band, np.nan_to_num(top, nan=-1.0), -1.0)), top.shape)
             arch_fill["off_table_mm"] = round(float(top[at]), 2)
             arch_fill["off_table_at_mm"] = dict(x=round(float(X[at]), 1), y=round(float(Y[at]), 1))
+            arch_fill["off_table_from_share"] = round(from_s, 2)
     wall_report = None
     if arch_wall is not None:
         reached = arch_wall["xs"][arch_wall["reach"] > 0]
         wall_report = dict(reach_mm=round(float(arch_wall["reach"].max()), 1),
                            from_mm=round(float(reached.min() - x0), 1), to_mm=round(float(reached.max() - x0), 1),
-                           top_mm=round(float(np.nanmax(np.where(on_wall, top, np.nan))), 1) if on_wall.any() else None)
+                           top_mm=round(float(np.nanmax(np.where(on_wall, top, np.nan))), 1) if on_wall.any() else None,
+                           # its rim (the insole's side there): how tall it stands off the table at most
+                           rim_mm=_rim_height(mesh, outline, footprint))
     warnings = []
     if arch_seen < 0.05:
         warnings.append("the scan saw almost none of the sole under the arch, so the insole is flat there. "
@@ -1153,7 +1165,7 @@ def build(foot_mesh, foot: str, params: InsoleParams | None = None) -> Insole:
         arch_fill=arch_fill,
         # the insole's side at its tallest beyond the heel (the cup's wall is meant to be tall): how high its edge
         # stands where a shoe's side meets it, after the rounding (5b)
-        edge_beyond_heel=edge_height(mesh, footprint, x0 + (p.heel_zone + 0.15) * length, foot),
+        edge_beyond_heel=edge_height(mesh, outline, x0 + (p.heel_zone + 0.15) * length, foot, footprint),
         # the heel cup as printed: how high its rim stands above the base at the back and along each side
         heel_cup_rim_mm=heel_cup_rim(mesh, outline, x0, length, foot, p.base_mm),
         bed_fit=bed_fit_shape(np.asarray(mesh.vertices)[:, :2], p.bed_mm, exclude=p.bed_exclude),
@@ -1166,12 +1178,12 @@ def build(foot_mesh, foot: str, params: InsoleParams | None = None) -> Insole:
         # this foot's own
         outline_from=outline_from,
         surface=p.surface,
-        design=design,
+        design=design,   # "designed": the arch height and peak it measured from the scan (None otherwise)
         # the arch wall ("designed"): how far past the outline's inner edge it reaches at most, from where to where
         # along the foot (mm from the back of the heel) and its highest top off the table; None without one. The
         # bottom on the bed is the outline alone (bottom_width_mm); width_mm includes the wall leaning out over it
         arch_wall=wall_report,
-        bottom_width_mm=round(float(outline.bounds[3] - outline.bounds[1]), 1),   # "designed": the arch height and peak it measured from the scan (None otherwise)
+        bottom_width_mm=round(float(outline.bounds[3] - outline.bounds[1]), 1),
         shoe_name=p.shoe_name if outline_from == "shoe" else None,
         warnings=warnings,
         frame="mm; x forward from the back of the heel, y toward the foot's left, z up; bottom at z = 0",
@@ -1221,16 +1233,20 @@ def heel_cup_rim(mesh, outline, x0: float, length: float, foot: str, base_mm: fl
                 outer=above(min(sides["outer"]) if sides["outer"] else None))
 
 
-def edge_height(mesh, outline, from_x: float, foot: str) -> dict | None:
+def edge_height(mesh, outline, from_x: float, foot: str, footprint=None) -> dict | None:
     """How tall the insole's side stands at the outline, forward of ``from_x`` (mm, from the bed: the base
     included, as a shoe's side meets it): the highest point of the side wall there (its vertices lie on the
     outline: the solid is the outline extruded and lifted, never moved sideways), where it is, and whether that's
     on the inner (arch) or outer side of the outline's middle line at that point (the output frame's y is toward
-    the foot's left: the inner side is +y for a right foot, -y for a left). None if the outline has no edge forward of ``from_x``."""
+    the foot's left: the inner side is +y for a right foot, -y for a left). None if the outline has no edge forward of ``from_x``.
+    ``footprint`` (the outline with the arch wall's plan): only where the outline's edge is the insole's side, not
+    where the arch wall goes on from it (the wall's rim is reported with the wall)."""
     import shapely
 
     V = np.asarray(mesh.vertices)
     on_edge = shapely.distance(outline.exterior, shapely.points(V[:, :2])) < 0.05
+    if footprint is not None:   # the outline's edge where it is the insole's side: not where the arch wall goes on
+        on_edge &= shapely.distance(footprint.exterior, shapely.points(V[:, :2])) < 0.05
     E = V[on_edge & (V[:, 0] >= from_x)]
     if not len(E):
         return None
@@ -1238,6 +1254,17 @@ def edge_height(mesh, outline, from_x: float, foot: str) -> dict | None:
     x, y, z = (float(v) for v in E[i])
     mid = _middle_at(outline, x, y)
     return dict(max_mm=round(z, 1), x=round(x, 1), y=round(y, 1), side="inner" if (y > mid) == (foot == "right") else "outer")
+
+
+def _rim_height(mesh, outline, footprint) -> float | None:
+    """How tall the arch wall's rim stands off the table at most (mm): the solid's side where it is the wall's, not
+    the outline's edge."""
+    import shapely
+
+    V = np.asarray(mesh.vertices)
+    P = shapely.points(V[:, :2])
+    rim = (shapely.distance(footprint.exterior, P) < 0.05) & (shapely.distance(outline.exterior, P) > 0.05)
+    return round(float(V[rim, 2].max()), 1) if rim.any() else None
 
 
 def arch_support(printed, on, X, Y, from_x: float, to_x: float, x0: float, length: float, outline, foot: str):
@@ -1723,8 +1750,9 @@ Where it goes under your foot (seated only, your weight off it):
 - Which way round: the high side goes under the inside of your foot, the big-toe side. The {foot} piece is for
   the {foot} foot. Its back end sits {from_mm:g} mm forward of the back of the heel, its front end {to_mm:g} mm.
 - With the paper template ({foot}-insole-template.pdf, printed at Actual size): lay it on the floor and set the
-  piece on it between the two lines marked "arch trial", where its edges match the template's outline (only one
-  way round fits). Sit, and rest your foot on the template, the back of your heel on the heel end of the dashed
+  piece on it between the two lines marked "arch trial", where its bottom edges match the template's solid outline
+  (only one way round fits; where the insole has an arch wall, the wall leans out over the solid line toward the
+  long dashes). Sit, and rest your foot on the template, the back of your heel on the heel end of the dashed
   line (the scanned foot, a few mm inside the solid outline): the piece is now where the insole's arch would be.
 - Without the template: measure {from_mm:g} mm forward from the back of your heel along the inside of your foot
   and set the piece's back end there, high side inward.
@@ -1831,8 +1859,10 @@ def arch_row(r: dict, p: InsoleParams) -> str | None:
     w = r.get("arch_wall")
     if w:
         text += (f". The arch wall leans out over the insole's inner edge from {w['from_mm']:g} to {w['to_mm']:g} mm "
-                 f"from the heel, up to {w['reach_mm']:g} mm past it, following the scanned arch: the bottom that "
-                 f"rests on the shoe's footbed is the outline alone. Check the inner arch for pressure marks")
+                 f"from the heel, up to {w['reach_mm']:g} mm past it, following the scanned arch"
+                 + (f" (its rounded rim up to {w['rim_mm']:g} mm off the table)" if w.get("rim_mm") is not None else "")
+                 + ": the bottom that rests on the shoe's footbed is the outline alone. Check the inner arch for "
+                   "pressure marks")
     return text
 
 
@@ -2033,7 +2063,15 @@ def write_preview(insole: Insole, out_dir: Path, name: str = "insole") -> dict:
         return p.base_mm + (p.toe_base_mm - p.base_mm) * t
 
     base = base_at(x)
-    m.visual = trimesh.visual.ColorVisuals(m, vertex_colors=fill_colour(np.where(z > 0.01, z - base, 0.0)))
+    # the bottom reads as no fill: the bed, and under the arch wall (if any) its underside, leaning out over the
+    # outline's edge (build() step 5d)
+    under = np.zeros(len(z))
+    s = insole.surface or {}
+    if s.get("outline") is not None and s.get("footprint") is not None and not s["footprint"].equals(s["outline"]):
+        import shapely
+
+        under = ARCH_WALL_RISE * shapely.distance(s["outline"], shapely.points(m.vertices[:, :2]))
+    m.visual = trimesh.visual.ColorVisuals(m, vertex_colors=fill_colour(np.where(z > under + 0.01, z - base, 0.0)))
     files = dict(insole=out / f"{name}-preview.bin", sole=out / f"{name}-preview-sole.bin")
     viewer_data.write(m, files["insole"])
     if insole.sole is not None:

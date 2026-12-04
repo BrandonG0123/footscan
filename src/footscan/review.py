@@ -626,12 +626,14 @@ def packet_markdown(p: dict) -> str:
                 and (i.get("foot_max_fill_mm") or 0) > i["max_fill_mm"] + insole_mod.FILL_PAST_EDGE_MM else []),
               *([f"- Arch support as printed: {i['arch_fill']['max_mm']} mm above the base at most, "
                  f"{i['arch_fill']['side']} side, {i['arch_fill']['share']:.0%} of the foot's length from the heel"
-                 + (f"; {i['arch_fill']['off_table_mm']} mm off the table at its highest (most commercial arch "
-                    "supports: 14-36 mm)" if i['arch_fill'].get("off_table_mm") is not None else "") + "."]
+                 + (f"; {i['arch_fill']['off_table_mm']} mm off the table at its highest on the inner side (published "
+                    "commercial figures, not our runs: most 14-36 mm, docs/insole.md)"
+                    if i['arch_fill'].get("off_table_mm") is not None else "") + "."]
                 if i.get("arch_fill") else []),
               *([f"- Arch wall: leans out over the outline's inner edge from {i['arch_wall']['from_mm']} to "
-                 f"{i['arch_wall']['to_mm']} mm from the heel, up to {i['arch_wall']['reach_mm']} mm past it; the bottom "
-                 f"on the bed is {i['bottom_width_mm']} mm wide (the outline), {i['width_mm']} mm with the wall."]
+                 f"{i['arch_wall']['to_mm']} mm from the heel, up to {i['arch_wall']['reach_mm']} mm past it, its rim up "
+                 f"to {i['arch_wall'].get('rim_mm')} mm off the table; the bottom on the bed is {i['bottom_width_mm']} mm "
+                 f"wide (the outline), {i['width_mm']} mm with the wall."]
                 if i.get("arch_wall") else []),
               *([f"- Heel cup rim as printed: {i['heel_cup_rim_mm'].get('inner')} mm inner side, "
                  f"{i['heel_cup_rim_mm'].get('back')} mm back, {i['heel_cup_rim_mm'].get('outer')} mm outer side, above "

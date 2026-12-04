@@ -161,11 +161,12 @@ def test_the_top_follows_the_scanned_sole_under_the_inner_midfoot(made):
 def test_total_contact_leaves_the_outer_side_and_the_heel_and_ball_to_the_designed_shape():
     """The unloaded foot's outer border, curled up off the floor, is not filled (it would tip the foot outward)."""
     p = insole.InsoleParams()
-    s = np.array([0.05, 0.40, 0.40, 0.40, 0.80])
-    v = np.array([1.0, -1.0, 0.0, 1.0, 1.0])
+    s = np.array([0.05, 0.40, 0.40, 0.40, 0.80, 0.40, 0.40])
+    v = np.array([1.0, -1.0, 0.0, 1.0, 1.0, -0.5, -0.2])
     w = insole._contact_weight(s, v, p)
     assert w[0] == 0.0 and w[1] == 0.0 and w[4] == 0.0
     assert w[2] == pytest.approx(1.0) and w[3] == pytest.approx(1.0)
+    assert w[5] == 0.0 and 0.0 < w[6] < 1.0   # none on the outer 30% of the width, fading in toward the middle
 
 
 def test_the_sheet_gives_the_arch_off_the_table_and_says_the_wall_leans_over_the_edge(made, tmp_path):
@@ -191,3 +192,38 @@ def test_the_paper_template_draws_the_arch_wall_long_dashed_beside_the_outline(m
     assert dashed
     pdf, _ = template.make(plain, "synthetic curved foot", synthetic=True)
     assert "Long dashes" not in "".join(p.get_text() for p in pymupdf.open(stream=pdf, filetype="pdf"))
+
+
+def test_the_arch_off_the_table_is_measured_on_the_inner_side_past_the_heel_cup(made):
+    """Not the heel cup's rim (its inner side reaches on to DESIGN_CUP_TO_INNER) nor the outer side."""
+    walled, _, _ = made
+    a = walled.report["arch_fill"]
+    x0, x1 = walled.report["base_taper_x_mm"]
+    assert a["off_table_at_mm"]["x"] >= x0 + insole.DESIGN_CUP_TO_INNER[1] * (x1 - x0) - 0.5
+    o = walled.surface["outline"].bounds
+    assert a["off_table_at_mm"]["y"] > (o[1] + o[3]) / 2   # the inner half of a right insole
+
+
+def test_the_tallest_edge_is_the_outlines_and_the_walls_rim_is_reported_with_the_wall(made):
+    walled, plain, _ = made
+    e = walled.report["edge_beyond_heel"]
+    assert e is not None
+    import shapely as sh
+
+    assert sh.distance(walled.surface["footprint"].exterior, sh.Point(e["x"], e["y"])) < 0.1
+    assert walled.report["arch_wall"]["rim_mm"] > e["max_mm"] or e["side"] == "outer"
+    assert plain.report["edge_beyond_heel"]["side"] == "inner"
+
+
+def test_the_preview_colours_the_walls_underside_as_no_fill(made, tmp_path):
+    walled, _, _ = made
+    from footscan.recon import viewer_data
+
+    files = insole.write_preview(walled, tmp_path)
+    data = viewer_data.read(files["insole"])
+    V, C = np.asarray(data["vertices"]), np.asarray(data["colors"])[:, :3]
+    under = insole.ARCH_WALL_RISE * shapely.distance(walled.surface["outline"], shapely.points(V[:, :2]))
+    lifted = (under > 1.0) & (np.abs(V[:, 2] - under) < 0.01)   # on the wall's underside, off the bed
+    assert lifted.any()
+    no_fill = insole.fill_colour(np.array([0.0]))[0][:3]
+    assert np.all(np.abs(C[lifted] - no_fill) <= 1)
