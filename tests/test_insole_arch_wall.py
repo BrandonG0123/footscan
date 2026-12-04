@@ -497,3 +497,13 @@ def test_the_edge_row_measures_the_outer_side_from_where_the_heel_cup_ends(curle
     c = cut.report["edge_beyond_heel"]
     assert c["from_mm"]["outer"] == c["from_mm"]["inner"]
     assert "on the outer side, where" not in insole.edge_row(cut.report, cut.params)
+
+
+def test_a_mirrored_insole_puts_its_raised_outer_side_on_its_own_outer_side(curled):
+    """A left insole mirrored from a right one (insole.mirrored): the outer side's highest point is reported on the
+    left insole's outer side (+y), the mirror of the right's, at the same height and distance from the heel."""
+    follows, _ = curled
+    o = follows.report["outer_side"]
+    m = insole.mirrored(follows).report["outer_side"]
+    assert m["y_mm"] == -o["y_mm"] and m["y_mm"] > 0
+    assert m["off_table_mm"] == o["off_table_mm"] and m["at_mm"] == o["at_mm"]

@@ -1556,6 +1556,8 @@ def mirrored(insole: Insole) -> Insole:
             r[k]["y"] = -r[k]["y"]  # the inner side stays the inner side: the edge's "side" is unchanged
     if (r.get("arch_fill") or {}).get("off_table_at_mm"):
         r["arch_fill"]["off_table_at_mm"]["y"] = -r["arch_fill"]["off_table_at_mm"]["y"]
+    if r.get("outer_side"):   # the outer side's highest point: still the outer side, on the other y
+        r["outer_side"]["y_mm"] = -r["outer_side"]["y_mm"]
     if r.get("firm_zone"):   # its plan, mirrored
         r["firm_zone"]["polygon"] = [[x, -y] for x, y in r["firm_zone"]["polygon"]]
     if r.get("shoe_fit"):  # the outline, placed as the source's mirrored: turned and slid the other way
