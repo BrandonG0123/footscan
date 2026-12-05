@@ -2345,7 +2345,9 @@ def write_outputs(insole: Insole, out_dir: Path, name: str, scan_label: str, syn
                   paper: str = "letter") -> dict:
     """insole.3mf, insole.stl, summary.html, print-notes.txt, insole.json, the 3-D preview and the paper template
     (``<name>-template.pdf``, full size on ``paper``: footscan/template.py) in out_dir. A template that can't be
-    made (an insole wider than the page) leaves the rest as they are; insole.json says why."""
+    made (an insole wider than the page) leaves the rest as they are, and no template beside them (one an earlier
+    make left under this name is removed first: it would be another insole's size); insole.json says why. insole.json
+    is written whole and swapped in (atomic.write_utf8), so the studio reading it meanwhile sees the old or the new."""
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     tag = "SYNTHETIC TEST GEOMETRY, not a foot. " if synthetic else ""
@@ -2357,8 +2359,9 @@ def write_outputs(insole: Insole, out_dir: Path, name: str, scan_label: str, syn
               exclude=insole.params.bed_exclude, placement=insole.report.get("bed_fit"),
               metadata=firm_metadata(insole))
     insole.mesh.export(files["stl"])
-    from . import template
+    from . import atomic, template
 
+    (out / f"{name}-template.pdf").unlink(missing_ok=True)
     try:
         pdf, info = template.make(insole, scan_label, paper=paper, synthetic=synthetic)
         files["template"] = out / f"{name}-template.pdf"
@@ -2369,7 +2372,7 @@ def write_outputs(insole: Insole, out_dir: Path, name: str, scan_label: str, syn
                                          else str(e))
     files["summary"].write_text(summary_html(insole, scan_label, synthetic), encoding="utf-8")
     files["notes"].write_text(PRINT_NOTES + firm_notes(insole.report) + cover_notes(insole.params, insole.report.get("arch_wall") is not None), encoding="utf-8")
-    files["json"].write_text(json.dumps(dict(synthetic=synthetic, params=asdict(insole.params), **insole.report), indent=2), encoding="utf-8")
+    atomic.write_utf8(files["json"], json.dumps(dict(synthetic=synthetic, params=asdict(insole.params), **insole.report), indent=2))
     out_files = {k: str(v) for k, v in files.items()}
     out_files.update({f"preview_{k}": v for k, v in write_preview(insole, out, name).items()})
     return out_files

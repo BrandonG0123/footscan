@@ -12,6 +12,7 @@ tested in test_insole_shape.py; scans prepared from the other synthetic feet kee
 warning (where a synthetic foot is wider than it) is set aside.
 """
 
+import json
 from pathlib import Path
 
 import numpy as np
@@ -180,6 +181,32 @@ def test_the_3mf_is_millimetres_one_closed_object_on_the_bed(right, tmp_path):
     sheet = open(files["summary"]).read()
     for must in ("NOT A MEDICAL DEVICE", "Rearfoot posting", "Approved for", "Stop at once", "SYNTHETIC TEST GEOMETRY"):
         assert must in sheet
+
+
+def test_a_template_that_cant_be_made_leaves_no_earlier_template_beside_the_new_insole(right, tmp_path, monkeypatch):
+    from footscan import template
+
+    first = insole.write_outputs(right, tmp_path, "right-insole", "synthetic block foot", synthetic=True)
+    assert Path(first["template"]).is_file()
+
+    def too_wide(*a, **k):
+        raise ValueError("wider than the page")
+
+    monkeypatch.setattr(template, "make", too_wide)
+    again = insole.write_outputs(right, tmp_path, "right-insole", "synthetic block foot", synthetic=True)
+    assert "template" not in again and not (tmp_path / "right-insole-template.pdf").exists()
+    assert json.loads((tmp_path / "right-insole.json").read_text(encoding="utf-8"))["template"]["error"] == "wider than the page"
+
+
+def test_the_insoles_json_is_swapped_in_whole(right, tmp_path, monkeypatch):
+    """The studio lists insoles by reading their .json: it is written to a temporary file and swapped in."""
+    from footscan import atomic
+
+    written = []
+    real = atomic.write_utf8
+    monkeypatch.setattr(atomic, "write_utf8", lambda path, text: (written.append(Path(path).name), real(path, text))[1])
+    insole.write_outputs(right, tmp_path, "right-insole", "synthetic block foot", synthetic=True)
+    assert "right-insole.json" in written
 
 
 def test_a_3mf_title_with_quotes_in_it_stays_well_formed(tmp_path):

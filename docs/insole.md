@@ -1059,7 +1059,10 @@ below so the outline meets, and tape.
 The PDF is written by footscan itself (no plotting library), next to every
 insole the generator writes, from the command line (`--paper letter|a4`) or
 the studio. The studio puts it in the insole's folder but doesn't link it on
-its page yet; the header names the page the 50 mm square is on.
+its page yet; the header names the page the 50 mm square is on. When it
+can't be drawn, the insole's other files are still written, `<name>.json`
+says why under `template`, and a template an earlier run left under the same
+name is removed first, so an old size is never printed for the new insole.
 Checked on SYNTHETIC insoles (`tests/test_template.py`): the outline's width
 on the page is the insole's to 0.2 mm, the square and the scale are 50 and
 100 mm, and a left insole's arch lands on the page's right.
