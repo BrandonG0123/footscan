@@ -666,6 +666,10 @@ def test_the_files_carry_the_safety_rules_and_say_what_is_untested(curved, shod,
     assert fw.BREAK_IN_HTML is insole.BREAK_IN_HTML
     assert fw.BREAK_IN_HTML in sheet and fw.BREAK_IN_HTML in insole.summary_html(curved, "x")
     assert "Day 1: 1 h" in fw.BREAK_IN_HTML and "Stop at once" in fw.BREAK_IN_HTML
+    assert "redness that has not faded after 20 minutes" in fw.BREAK_IN_HTML
+    # the insole's day-15 sport row is not the shoe's: the shoe's day 15 on stays walking, signed or not
+    assert insole.SPORT_AFTER_BREAK_IN_HTML not in sheet
+    assert "Day 15 on: walking and casual wear only. This shoe is never for sport" in sheet
     # a shoe made from a real scan isn't labelled synthetic
     assert "SYNTHETIC" not in fw.summary_html(shod, "a scan")
 

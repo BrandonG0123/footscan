@@ -182,6 +182,22 @@ def test_the_3mf_is_millimetres_one_closed_object_on_the_bed(right, tmp_path):
         assert must in sheet
 
 
+def test_the_sheets_break_in_matches_safety_md_day_15_sport_row_and_skin_check(right):
+    """docs/SAFETY.md requirement 2: walking only for 14 days; from day 15, sport only after clinician sign-off,
+    starting short and low-intensity; the skin check names what to look for."""
+    sheet = insole.summary_html(right, "synthetic block foot", synthetic=True)
+    for must in ("Walking only. Day 1: 1 h", "days 11&ndash;14: all day", "Day 15 on: sport <b>only</b> after a clinician has signed",
+                 "short, low-intensity session", "Not signed: walking only",
+                 "redness that has not faded after 20 minutes", "blisters", "hot spots", "Stop at once",
+                 "numb, tingly or burning"):
+        assert must in sheet, must
+    # the heading must not read as if sport were allowed as soon as it is signed, before day 15
+    assert "walking only until signed above" not in sheet
+    assert "Break-in (walking only for the first 14 days, signed or not)" in sheet
+    # the schedule comes before the day-15 row
+    assert sheet.index("days 11&ndash;14") < sheet.index("Day 15 on")
+
+
 @pytest.mark.parametrize("length,width,fits,how", [(200, 80, True, "straight"), (248, 102, True, "straight"), (260, 60, True, "diagonal"), (253, 102, False, None), (320, 120, False, None)])
 def test_bed_fit(length, width, fits, how):
     r = insole.bed_fit(length, width, 256)

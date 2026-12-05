@@ -2129,12 +2129,19 @@ def edge_row(r: dict, p: InsoleParams) -> str:
 
 
 # The break-in protocol (docs/SAFETY.md, requirement 2), as every summary sheet prints it: the insole's and the
-# printed shoe's (footwear.py) both use this one paragraph.
-BREAK_IN_HTML = """<p>Day 1: 1 h &middot; days 2&ndash;3: 2 h &middot; days 4&ndash;5: 3 h &middot; days 6&ndash;7: 4 h &middot; days 8&ndash;10: 6 h &middot;
-days 11&ndash;14: all day. Check both feet after every session: the arch's edge, the heel cup's rim, the outer border of
-the midfoot and under the ball.
-<b>Stop at once</b> and don't resume until reviewed if anything new hurts (foot, ankle, shin, knee, hip or back),
+# printed shoe's (footwear.py) both use this paragraph. It stops at day 14 because what comes after differs: the
+# insole sheet adds SPORT_AFTER_BREAK_IN_HTML (sport only once a clinician has signed); the shoe is never for sport.
+BREAK_IN_HTML = """<p>Walking only. Day 1: 1 h &middot; days 2&ndash;3: 2 h &middot; days 4&ndash;5: 3 h &middot; days 6&ndash;7: 4 h &middot;
+days 8&ndash;10: 6 h &middot; days 11&ndash;14: all day.</p>
+<p><b>Skin check after every session, both feet:</b> redness that has not faded after 20 minutes, blisters, hot spots,
+calluses forming, or pressure marks at the arch's edge, the heel cup's rim, the outer border of the midfoot and under
+the ball. Note what you find.</p>
+<p><b>Stop at once</b> and don't resume until reviewed if anything new hurts (foot, ankle, shin, knee, hip or back),
 a skin mark is still there the next day, a foot feels numb, tingly or burning, or an existing pain gets worse.</p>"""
+
+# The insole's day 15 on (docs/SAFETY.md, requirement 2's last row): sport needs the signature above, every time.
+SPORT_AFTER_BREAK_IN_HTML = """<p>Day 15 on: sport <b>only</b> after a clinician has signed above and ticked training or
+match play, starting with a short, low-intensity session. Not signed: walking only, however long it has been.</p>"""
 
 
 def surface_text(p: InsoleParams, r: dict) -> str:
@@ -2256,8 +2263,9 @@ The foot frame is {"provisional (from the scan alone)" if scan.get('provisional'
 <p>Approved for:<span class="box"></span>walking only<span class="box"></span>training<span class="box"></span>match play<span class="box"></span>not approved</p>
 <p>Notes:</p><div style="border:1px solid #ccc;height:90px"></div>
 
-<h2>Break-in (walking only until signed above)</h2>
+<h2>Break-in (walking only for the first 14 days, signed or not)</h2>
 {BREAK_IN_HTML}
+{SPORT_AFTER_BREAK_IN_HTML}
 </body></html>"""
 
 

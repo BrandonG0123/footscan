@@ -76,6 +76,12 @@ def test_footscan_insole_trial_writes_the_piece_and_says_never_to_stand_on_it(tm
     assert cli.main(["insole", str(foot), "--foot", "right", "-o", str(out), "--length", "275", "--trial"]) == 0
     said = capsys.readouterr().out
     assert "arch trial:" in said and "print it first, the same way, at 100%" in said
+    # the last line is the break-in in short (docs/SAFETY.md requirement 2): day 15 sport row and skin check signs
+    last = said.strip().splitlines()[-1]
+    for must in ("NOT A MEDICAL DEVICE", "walking only for 14 days", "sport only from day 15", "signed",
+                 "short, low-intensity session", "redness not faded after 20 minutes", "blisters", "hot spots",
+                 "stop on any new pain"):
+        assert must in last, must
     for end in (".3mf", ".stl", ".txt"):
         assert (out / f"right-insole-arch-trial{end}").is_file()
     notes = (out / "right-insole-arch-trial.txt").read_text()

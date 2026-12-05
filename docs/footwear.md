@@ -604,7 +604,11 @@ printer or a worn shoe.
   handling), and each made a test fail.
 - The sheet carries NOT A MEDICAL DEVICE, walking and casual wear only, no
   posting, the standard-shape note, the untested note, the sign-off block,
-  and the break-in: one paragraph in `insole.py` that both sheets print.
+  and the break-in: one paragraph in `insole.py` that both sheets print (the
+  schedule to day 14, the skin check's signs, the stop rule). After it the
+  insole's sheet says sport only from day 15 and only once a clinician has
+  signed; the shoe's says day 15 on stays walking and casual wear, signed or
+  not.
 - Every behaviour above has a test that fails when the behaviour is taken
   out: 29 changes tried one at a time (the weld, the roof's thickness, the
   proportion band, where the foot is stood, the let-out and its limits, the

@@ -1515,6 +1515,7 @@ Walking under the break-in below does not wait for a signature. <b>This shoe is 
 
 <h2>Break-in (walking only)</h2>
 {BREAK_IN_HTML}
+<p>Day 15 on: walking and casual wear only. This shoe is never for sport, signed or not.</p>
 <p>First wear indoors, on a dry, level floor: this sole's grip has not been tested.</p>
 </body></html>"""
 

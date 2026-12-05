@@ -354,7 +354,10 @@ def cmd_insole(args) -> int:
             print(f"  warning: {w}", file=sys.stderr)
         for k, v in files.items():
             print(f"  {k}: {v}")
-    print("NOT A MEDICAL DEVICE. No posting. Walking-only break-in; no sport until the summary sheet is signed.")
+    print("NOT A MEDICAL DEVICE. No posting. Break-in: walking only for 14 days, 1 h on day 1 ramping as on the summary "
+          "sheet; sport only from day 15 and only after a clinician has signed the sheet, starting with a short, "
+          "low-intensity session. Check both feet after every wear (redness not faded after 20 minutes, blisters, "
+          "hot spots); stop on any new pain, numbness or tingling.")
     return 0
 
 
