@@ -164,6 +164,14 @@ def test_outlier_and_debris_removal():
     assert not keep[-50:].any() and keep[:-50].mean() > 0.99
 
 
+@pytest.mark.parametrize("above_floor", [0, 3])
+def test_a_point_cloud_with_almost_nothing_above_the_floor_says_so(above_floor):
+    P = np.c_[np.random.default_rng(0).uniform(0, 100, (2000, 2)), np.zeros(2000)]  # all on the floor
+    P[:above_floor, 2] = 20.0
+    with pytest.raises(RuntimeError, match=f"only {above_floor} points above the floor"):
+        mesh.run(P, np.tile([0.0, 0.0, 1.0], (len(P), 1)), log=lambda *a: None)
+
+
 def test_poisson_surface_of_a_sphere_has_the_right_radius():
     rng = np.random.default_rng(6)
     v = rng.normal(size=(30000, 3))
