@@ -497,7 +497,7 @@ def locate_subject(rec, image_dir, views, lo, hi, centre, cfg: DenseConfig, log=
 
     The full-detail search over the whole mat area is slow (most of every
     photo, every depth from the paper to the top of the box). A pass at a
-    quarter of the resolution, on every other photo, with coarser depth
+    third of the resolution, on every other photo, with coarser depth
     steps, takes a small fraction of that and is plenty to see where the
     subject stands; the full pass then searches only around it.
     """
