@@ -204,8 +204,11 @@ flat feet:", then a line each for a firm sole and a snug fit), and no rule
 about sentences can tell which lines belong to it. It is a rule about
 words, not about meaning, and it errs toward not reading:
 
-- a sport said not to be wanted ("not for sport") is no wish for sport, and
-  the description is read; a pain said not to be wanted ("so my feet don't
+- a sport said not to be wanted ("not for sport", "never to play tennis
+  in") is no wish for sport, and the description is read, but only where
+  nothing but small words like "for", "to", "a", "play" stand between the
+  "not" and the sport (`NEGATED_THROUGH`): "snug and not bulky for tennis"
+  and "soft with no holes for tennis" are about tennis, and not read; a pain said not to be wanted ("so my feet don't
   hurt") is still a wish to treat a foot, and it is not;
 - a description that mentions hiking socks is a description about a sport;
 - the lists can't name every sport or every way to say a foot hurts, so the

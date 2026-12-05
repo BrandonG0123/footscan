@@ -191,6 +191,27 @@ def test_a_sport_said_not_to_be_wanted_is_no_purpose_and_the_description_is_read
     assert fc.wanted_for("for tennis, with my flat feet") == ["medical", "sport"]
 
 
+@pytest.mark.parametrize("text", [
+    "Soft with no holes for tennis",
+    "Snug and not bulky for tennis",
+    "not too tight for running",
+    "no holes, and for tennis",
+])
+def test_a_not_about_something_else_before_a_sport_does_not_drop_the_sport(text):
+    """ "not bulky for tennis" says not bulky, and the shoe is still for tennis: nothing is read from it."""
+    assert fc.wanted_for(text) == ["sport"]
+    r = fc.from_keywords(text)
+    assert r["settings"] == {} and r["not_read"] is True and "not for sport" in r["notes"][-2]
+
+
+@pytest.mark.parametrize("text", [
+    "airy, not for sport", "never for running", "not to play tennis in", "not for any sport", "no sports",
+    "not a running shoe", "isn't for the gym",
+])
+def test_a_not_said_of_the_sport_itself_still_says_it_is_not_wanted(text):
+    assert fc.wanted_for(text) == []
+
+
 def test_a_description_with_no_setting_in_it_says_so():
     assert fc.from_keywords("just make it nice")["notes"] == [fc.NOTHING_FOUND]
 
