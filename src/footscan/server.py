@@ -2556,7 +2556,8 @@ def check_completeness(captures_dir: Path, folder: Path, meta: dict, second_look
     Returns {"measures", "problems", "notes", "checked"}. Any problem (plain words, each ending with what to do)
     means the scan is refused; a note (completeness.notes) is kept with it and refuses nothing. A scan whose preparation fails can't make an insole either: refused too.
     If the check itself breaks, it says so under "error" and refuses nothing (Make insole then reports
-    the scan's trouble in full).
+    the scan's trouble in full), except what the preparation already found when only the measuring broke
+    (completeness.from_prep): those are refused as usual, under "problems" beside the "error".
 
     ``second_look``: where the studio was started with --check-scans-with-claude, a scan that passes all of
     that is then looked at by Claude (``second_look.look(placed, scanned, measures, info, kind)``; the
@@ -2568,6 +2569,7 @@ def check_completeness(captures_dir: Path, folder: Path, meta: dict, second_look
 
     if not _checked(meta):
         return None
+    info = None
     try:
         placed, info = _prepare_imported(folder, meta)
         measures = completeness.measure(placed, meta.get("scan_kind"))
@@ -2575,8 +2577,13 @@ def check_completeness(captures_dir: Path, folder: Path, meta: dict, second_look
         return dict(problems=[f"THE STUDIO COULDN'T FIND THE WHOLE FOOT: {e} Scan again with the whole foot in view."],
                     checked=now_iso())
     except Exception as e:  # noqa: BLE001 - our own failure never blocks a scan
-        return dict(error=f"the completeness check couldn't run ({type(e).__name__}: {e})",
-                    measured_as=foot_prep.prep_version(meta.get("scan_kind")), checked=now_iso())
+        out = dict(error=f"the completeness check couldn't run ({type(e).__name__}: {e})",
+                   measured_as=foot_prep.prep_version(meta.get("scan_kind")), checked=now_iso())
+        # The preparation ran and only the measuring broke: what the preparation found (a rolled forefoot, a torn
+        # edge, the heel's underside missing) is still known, and still refuses the scan.
+        if info is not None and (refused := completeness.from_prep(info)):
+            out["problems"] = refused
+        return out
     problems = completeness.refusals(measures, info) + completeness.against_others(measures, other_scans(captures_dir, meta))
     out = dict(measures=measures, problems=problems, notes=completeness.notes(measures), checked=now_iso())
     if second_look is not None and not problems:

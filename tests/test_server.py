@@ -1496,6 +1496,28 @@ def test_a_sole_scan_without_the_tips_of_its_toes_is_kept_with_a_note_saying_so(
     assert len(c["notes"]) == 1 and c["notes"][0].startswith("the tips of the toes weren't scanned")
 
 
+def test_a_rolled_forefoot_is_still_refused_when_measuring_the_ends_breaks(tmp_path, monkeypatch):
+    """SYNTHETIC sole-up scan, forefoot rolled 15 degrees (test_insole._rolled_forefoot_scan). If measuring the
+    outline fails after the preparation ran, what the preparation found still refuses the scan."""
+    from test_insole import _rolled_forefoot_scan
+
+    from footscan import server
+    from footscan.recon import completeness
+
+    folder = tmp_path / "captures" / "c1"
+    folder.mkdir(parents=True)
+    _rolled_forefoot_scan(15.0).export(folder / "mesh.ply")
+    meta = dict(method="imported_mesh", foot="right", scan_kind="sole_up", mesh=dict(up="y"), capture_id="c1")
+
+    def broken(*a, **k):
+        raise RuntimeError("measuring broke")
+
+    monkeypatch.setattr(completeness, "measure", broken)
+    check = server.check_completeness(tmp_path / "captures", folder, meta)
+    assert "measuring broke" in check["error"]
+    assert any(p.startswith("THE FOREFOOT WAS ROLLED ONTO ONE EDGE") for p in check["problems"])
+
+
 def test_a_refusal_gives_one_set_of_steps_per_kind_of_problem():
     """Shorter than both feet's scans is two lines but one thing to change: the phone shows its steps once."""
     from footscan.server import IncompleteScan
