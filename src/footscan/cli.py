@@ -241,8 +241,10 @@ def insole_outline(args):
 
     folder = Path(args.shoes)
     sid = None
+    if args.length is not None and not args.length > 0:  # 0 is a length given, and no length an insole can have
+        raise ValueError(f"--length {args.length:g}: the shoe's insole length must be more than 0 mm")
     # One way to set the outline, as the studio's Make insole takes one: a shoe's outline sets the length itself
-    if args.shoe and args.length:
+    if args.shoe and args.length is not None:
         raise ValueError("give --shoe or --length, not both (a shoe's outline is its own length)")
     if args.shoe and args.foot_outline:
         raise ValueError("give --shoe or --foot-outline, not both")
@@ -258,8 +260,8 @@ def insole_outline(args):
                 f"{' (on a table)' if info['table_found'] else ''}")
     elif args.foot_outline:
         return (InsoleParams(foot_outline=True, target_length_mm=args.length),
-                "outline: the foot's own" + (f", lengthened to {args.length:g} mm" if args.length else ""))
-    elif args.length:
+                "outline: the foot's own" + (f", lengthened to {args.length:g} mm" if args.length is not None else ""))
+    elif args.length is not None:
         return (InsoleParams(target_length_mm=args.length),
                 f"outline: the generic insole outline, {args.length:g} mm long (no shoe's outline)")
     else:
@@ -625,12 +627,13 @@ def main(argv=None) -> int:
     ins.add_argument("--no-outer-contact", dest="contact_outer", action="store_false",
                      help="designed top: leave the outer side of the midfoot low (the inner side and the middle only "
                           "follow the scan), as before 4 Dec 2026")
+    from .insole import FIRM_ABOVE_PCT
     from .insole import InsoleParams as _IP
 
     ins.add_argument("--firm-infill", type=int, default=_IP.firm_infill_pct, metavar="PERCENT",
                      help="infill of the firm arch zone (the inner half of the midfoot, the arch support and its "
-                          f"wall), set in the Bambu project as a modifier; above the print's own 20%%, or 0 for one infill everywhere (default "
-                          f"{_IP.firm_infill_pct})")
+                          f"wall), set in the Bambu project as a modifier; above the print's own {FIRM_ABOVE_PCT}%%, "
+                          f"or 0 for one infill everywhere (default {_IP.firm_infill_pct})")
     ins.add_argument("--build", default="standard", choices=["standard", "thin", "bare"],
                      help="how it is built: standard (a printed shell under a 2.5 mm soft top cover, 4.5-5 mm at the "
                           "forefoot, the default), thin (a 1 mm cover, 3-3.5 mm, for tight shoes) or bare (the printed "

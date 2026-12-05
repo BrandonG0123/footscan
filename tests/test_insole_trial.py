@@ -184,3 +184,19 @@ def test_footscan_insole_refuses_a_firm_infill_no_firmer_than_the_print(tmp_path
     assert cli.main(["insole", str(foot), "--foot", "right", "-o", str(tmp_path / "o"), "--firm-infill", "10"]) == 1
     assert "above the print's own 20%" in capsys.readouterr().err
     assert not (tmp_path / "o").exists()
+
+
+def test_footscan_insole_refuses_a_length_of_0_instead_of_ignoring_it(tmp_path, capsys):
+    foot = tmp_path / "foot.stl"
+    synth.curved_foot("right", leg=False).export(foot)
+    assert cli.main(["insole", str(foot), "--foot", "right", "-o", str(tmp_path / "o"), "--length", "0",
+                     "--shoes", str(tmp_path / "no-shoes")]) == 1
+    assert "--length 0: the shoe's insole length must be more than 0 mm" in capsys.readouterr().err
+    assert not (tmp_path / "o").exists()
+
+
+def test_the_firm_infill_help_gives_the_prints_own_infill_from_the_code(monkeypatch, capsys):
+    monkeypatch.setattr(insole, "FIRM_ABOVE_PCT", 30)
+    with pytest.raises(SystemExit):
+        cli.main(["insole", "--help"])
+    assert "above the print's own 30%" in " ".join(capsys.readouterr().out.split())
