@@ -57,7 +57,10 @@ sheet says how much wider than the foot that is. A foot wider than the band:
 with a sole scan, the walls are let out where the scan shows the foot needs
 it (across the ball too) and the sheet says so, because a shoe is never made
 tighter than the foot for the sake of its looks; from ruler numbers alone it
-is told the shoe may be tight.
+is told the shoe may be tight. The sheet says the walls are let out across
+the ball only when a wall is moved by a millimetre or more somewhere between
+0.6 and 0.85 of the floor's length (`BALL_BAND`, the band the overhang check
+calls the ball), else that the scan's outline fits there.
 
 **When the ruler and the scan disagree** about the length, the shoe is sized
 by the ruler and the scan is taken to have its size wrong: the footbed is

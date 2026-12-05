@@ -285,6 +285,22 @@ def test_a_foot_wide_for_its_length_is_let_out_at_the_ball_and_not_told_it_may_b
     assert any("wide for its length" in w and "may be tight across the ball" in w for w in ruler["warnings"])
 
 
+def test_the_wide_foot_note_says_let_out_at_the_ball_only_for_a_millimetre_or_more_within_the_ball_band():
+    """The note reads the let-out report's runs (moved by 1 mm or more), across the whole ball band, not the
+    let-out at one point: a run only through the toes, or none, is no letting out at the ball; a run that
+    reaches into the band anywhere is. (Made-up report numbers: no shoe is built.)"""
+    L, none = 200.0, dict(where=None, max_mm=0.0)
+    def note(*stretches):
+        return fw._wide_note(240.0, 108.0, 6.0, dict(inner=dict(at=0.0, stretches=list(stretches))), L, none)
+    assert note().endswith("fits inside it across the ball.")
+    assert note((175.0, 190.0, 1.4, 180.0)).endswith("fits inside it across the ball.")         # toes only
+    assert "let out for it there" in note((100.0, 125.0, 1.2, 124.0))                          # reaches 0.6 L
+    assert "let out for it there" in note((165.0, 172.0, 1.0, 168.0))                          # ends 0.85 L
+    assert fw._wide_note(240.0, 108.0, 6.0, None, L, none).endswith("fits inside it across the ball.")
+    tight = fw._wide_note(240.0, 108.0, 6.0, None, L, dict(where="ball of the foot, inner side", max_mm=2.0))
+    assert tight.endswith(fw.TIGHT_AT_BALL)
+
+
 def _wall(mesh, x, z, toward):
     """Where the inside's wall stands at (x, z): a level ray from the middle of the shoe toward +y or -y."""
     return float(_hit(mesh, [x, 0.0, z], [0.0, toward, 0.0])[1])

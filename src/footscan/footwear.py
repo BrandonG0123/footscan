@@ -395,15 +395,25 @@ def size_inside(foot_length_mm: float, foot_width_mm: float, p: ShoeParams, scan
                 narrower_mm=round(max(0.0, wanted - width), 1) if width < wanted - 0.05 else 0.0)
 
 
-def _wide_note(length: float, width: float, narrower: float, let_out, loft, over: dict) -> str:
+# The ball of the foot, as shares of the floor's length: the same band ``recon.shoe.overhang_of`` calls "ball of
+# the foot" when it says where a foot stands outside an outline.
+BALL_BAND = (0.6, 0.85)
+
+
+def _wide_note(length: float, width: float, narrower: float, let_where, L: float, over: dict) -> str:
     """The note for a scanned foot wide for its length, once the walls have been let out for it: whether they
     were let out across the ball (and the shoe is wider there than a normal one's proportions), whether the
-    scan's outline fits across the ball anyway, or whether it still may not (then ``over`` says where)."""
+    scan's outline fits across the ball anyway, or whether it still may not (then ``over`` says where).
+
+    "Let out across the ball" is read from ``_let_out``'s report (``let_where``: each side's runs moved by a
+    millimetre or more, in the loft's x, ``L`` its length): a run that reaches into ``BALL_BAND``. That is the
+    same millimetre the build's own "let out there by up to" warning uses, and the whole band, not one point."""
     head = (f"this foot is wide for its length ({width:.0f} mm across the ball, {length:.0f} mm long): a normal shoe's "
             f"proportions make the standard shape {narrower:.0f} mm narrower than the fit alone would. ")
     if over["where"] and "ball" in over["where"]:
         return head + TIGHT_AT_BALL
-    if let_out is not None and max(float(f(0.72 * loft.L)) for f in let_out) >= 0.5:
+    lo, hi = BALL_BAND[0] * L, BALL_BAND[1] * L
+    if any(a <= hi and b >= lo for w in (let_where or {}).values() for a, b, _, _ in w["stretches"]):
         return head + ("The sole scan shows the foot wider than that across the ball, so the walls are let out for it "
                        "there: the shoe is wider than a normal shoe's proportions where this foot needs it.")
     return head + "The sole scan's outline fits inside it across the ball."
@@ -1153,7 +1163,7 @@ def build(foot: str, params: ShoeParams | None = None, footbed=None) -> Shoe:
                                     "way along), so the shoe is fuller on that side than its style's standard shape.")
         over = _hangs_over(loft, whole)
         if size["narrower_mm"]:
-            warnings.append(_wide_note(length, width, size["narrower_mm"], let_out, loft, over))
+            warnings.append(_wide_note(length, width, size["narrower_mm"], let_where, loft.L, over))
         if over["max_mm"] > 1.0:
             warnings.append(f"the scanned foot is wider than the shoe's inside at the {over['where']}, by up to {over['max_mm']} mm. "
                             "It may press there: check before wearing, or choose a roomier fit.")
