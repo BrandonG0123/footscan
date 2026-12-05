@@ -237,3 +237,27 @@ def test_one_failed_case_loses_nothing_and_the_results_are_written_after_each(tm
     rows = ev.run([("a", None, False), ("b", None, True), ("c", None, True)], "right", tmp_path, ask=print, case=case)
     assert [r["case"] for r in rows] == ["a", "b", "c"] and rows[1]["error"] == "RuntimeError: the API went away"
     assert seen_on_disk == [1, 2] and len(json.loads((tmp_path / "results.json").read_text())) == 3
+
+
+def test_each_pixel_keeps_the_point_nearest_the_camera_whatever_order_the_points_come_in():
+    """pictures.py: several points land in one pixel; the nearest (largest depth) is the one drawn, decided by a
+    sort, not by which of numpy's repeated writes happens to land last."""
+    from footscan import pictures
+
+    pixel = np.array([3, 0, 3, 3, 1])
+    depth = np.array([2.0, 5.0, 9.0, 4.0, -1.0])
+    assert pictures.nearest_per_pixel(pixel, depth, 5).tolist() == [1, 4, -1, 2, -1]
+    rng = np.random.default_rng(0)
+    for _ in range(5):
+        p = rng.permutation(5)
+        got = pictures.nearest_per_pixel(pixel[p], depth[p], 5)
+        assert [p[i] if i >= 0 else -1 for i in got] == [1, 4, -1, 2, -1]
+    # two points equally near: the later one
+    assert pictures.nearest_per_pixel(np.array([0, 0]), np.array([1.0, 1.0]), 1).tolist() == [1]
+    assert pictures.nearest_per_pixel(np.array([], int), np.array([]), 2).tolist() == [-1, -1]
+    # and a picture of the same points in another order is the same picture
+    P = rng.normal(size=(400, 3)) * 10
+    N = P / np.linalg.norm(P, axis=1, keepdims=True)
+    one = pictures.shaded_view(P, N, np.array([0, 0, 1.0]), np.array([1.0, 0, 0]), 1.0)
+    p = rng.permutation(400)
+    assert np.array_equal(one, pictures.shaded_view(P[p], N[p], np.array([0, 0, 1.0]), np.array([1.0, 0, 0]), 1.0))
