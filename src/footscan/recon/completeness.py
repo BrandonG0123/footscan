@@ -55,8 +55,11 @@ HEEL_SHARE = 0.3          # the back of the foot that holds the heel
 # legs-flat ..._L_20261027-151815-2190 (both feet in it, refused for that) reads 0.56 (20.4 against 36.7): its toe
 # tops are long triangles too (a median of 18 mm), but its front isn't thin, so this doesn't catch it. SYNTHETIC
 # whole toes (tests/synth.py, square fronts): 1.0; raised 20 and 35 degrees and laid flat, 0.92 and 0.68. Below
-# TOE_TIPS_THIN the tips weren't scanned: a judgment between those (a toe that rounds off over half its
-# thickness, about 10 mm, is still about 0.8 thick 5 mm in).
+# TOE_TIPS_THIN the tips weren't scanned: a judgment between those (geometry, not a run: a toe 20 mm thick whose
+# front is a half-circle of radius 10 mm is 2 * sqrt(10^2 - 5^2) = 17.3 mm thick 5 mm in, 0.87). Since 5 Dec 2026
+# each cut reads only its piece in line with the front-most point (``_toe_tips``); the real-scan figures above were
+# read across the whole cut before that and haven't been read again. The SYNTHETIC feet are one piece at both cuts,
+# so theirs are unchanged. A note, never a refusal (``notes``).
 TOE_BODY_MM = 30.0
 TOE_TIPS_THIN = 0.5
 # Shorter than another scan of the same person by more than this (mm) is a missing end. The one real
@@ -112,17 +115,25 @@ def _toe_tips(placed) -> float | None:
     as a share of how thick it is ``TOE_BODY_MM`` in (see ``TOE_TIPS_THIN``). Thickness: the height of the mesh's
     cross-section square to the foot's length there (its top less its bottom), cut through the triangles, so a
     guessed top of long triangles is read where it is, not where its corners happen to be; toes laid flat or still
-    raised read the same. None when either cut finds no surface (too short to be toes)."""
+    raised read the same. At both cuts only the piece of the cross-section in line with the front-most point is
+    read (the toe that reaches furthest), not separate toes or anything else the cut crosses. None when either
+    cut finds no surface (too short to be toes)."""
     from .. import insole
 
     V = np.asarray(placed.vertices)
-    front = V[V[:, 2] < insole.SILHOUETTE_HEIGHT_MM, 1].max()
+    low = V[V[:, 2] < insole.SILHOUETTE_HEIGHT_MM]
+    x_front, front = low[np.argmax(low[:, 1]), :2]
 
     def thick(back: float) -> float | None:
         cut = placed.section(plane_origin=[0.0, front - back, 0.0], plane_normal=[0.0, 1.0, 0.0])
         if cut is None or len(cut.vertices) == 0:
             return None
-        z = np.asarray(cut.vertices)[:, 2]
+        # Only the piece of the cut at the toe that reaches furthest forward: the closed loop (or loops) whose span
+        # across the foot holds that toe's x, else the nearest. Toes scanned apart from each other, or the other
+        # foot beside this one, are other loops, and their tops and bottoms aren't this toe's.
+        loops = [np.asarray(d) for d in cut.discrete if len(d)]
+        off = np.array([max(d[:, 0].min() - x_front, x_front - d[:, 0].max(), 0.0) for d in loops])
+        z = np.concatenate([d[:, 2] for d, o in zip(loops, off) if o == off.min()])
         return float(z.max() - z.min())
 
     tip, body = thick(END_PROBE_MM), thick(TOE_BODY_MM)

@@ -275,3 +275,16 @@ def test_open_edges_crossing_the_torn_scan_height_count_for_their_part_below_it(
     tri = trimesh.Trimesh([[0.0, 0.0, 0.0], [10.0, 0.0, 0.0], [0.0, 0.0, 80.0]], [[0, 1, 2]], process=False)
     expected = 10.0 + 40.0 + float(np.hypot(10.0, 80.0)) / 2
     assert foot_prep._open_edges_below(tri, foot_prep.OPEN_EDGE_BELOW_MM) == pytest.approx(expected)
+
+
+def test_toe_tips_reads_only_the_piece_in_line_with_the_front_most_toe():
+    """SYNTHETIC: a 20 mm thick block (the foot) and beside it a separate 60 mm tall block that stops 20 mm short of
+    it (another foot, or toes apart). 30 mm back from the front the cut crosses both; read across both it was
+    20 / 60 = 0.33, a front that looks thin. Only the foot's own piece: as thick at the front as further back."""
+    import trimesh
+
+    foot = trimesh.creation.box(extents=(90.0, 250.0, 20.0))
+    foot.apply_translation((0.0, 125.0, 10.0))
+    other = trimesh.creation.box(extents=(60.0, 230.0, 60.0))
+    other.apply_translation((150.0, 115.0, 30.0))
+    assert completeness._toe_tips(trimesh.util.concatenate([foot, other])) == pytest.approx(1.0, abs=0.01)
