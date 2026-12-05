@@ -494,6 +494,8 @@ def build_packet(data_dir: Path, folder: Path, meta: dict, spec: dict | None = N
         except OSError:
             if (out / "review.json").is_file():
                 return out  # another writer finished first: keep theirs
+            if not out.exists():
+                raise  # nothing was in the way: the rename failed for its own reason, so say that one
             shutil.rmtree(out)  # a folder without review.json was never a finished packet
             work.rename(out)
         return out
