@@ -538,8 +538,9 @@ person's, the phone's, or the model file.
 
 **Not tried on a real scan yet (2026-11-19).** No API key has been used with
 it: the tests use a stand-in for Claude. Before trusting a refusal, run
-`scripts/second_look_eval.py` on a real sole scan (it cuts known damage into
-it), and send scans known good and bad through a studio with the flag on.
+`scripts/second_look_eval.py --foot left|right` on a real sole scan (it cuts
+known damage into it, and asks Claude only about cases the arrival check
+lets through, as the studio does), and send scans known good and bad through a studio with the flag on.
 
 Before either is rested, scan noise is measured and, if there is any, blurred
 out (over about 4 mm), and on a noisy scan the floor is set from smooth fits

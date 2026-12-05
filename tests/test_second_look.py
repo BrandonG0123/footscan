@@ -175,3 +175,65 @@ def test_the_toe_tips_reading_isnt_sent_to_claude():
     sl.ask(VIEWS, dict(MEASURES, toe_tips=0.27), INFO, "sole_up", client=client)
     measured = json.loads(client.sent[0]["messages"][0]["content"][-1]["text"].split("\n", 1)[1])
     assert measured["measures"] == MEASURES
+
+
+# ---- scripts/second_look_eval.py: how the evaluation asks, without a scan or the network ----------------------
+def _eval_script():
+    import importlib.util
+    from pathlib import Path
+
+    path = Path(__file__).resolve().parents[1] / "scripts" / "second_look_eval.py"
+    spec = importlib.util.spec_from_file_location("second_look_eval", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _stand_in_steps(ev, monkeypatch, refused):
+    """The evaluation's steps replaced by stand-ins that keep which foot they were given."""
+    feet = []
+    monkeypatch.setattr(ev, "footscan_checks", lambda mesh, foot: feet.append(foot) or [])
+    monkeypatch.setattr(ev, "foot_prep", SimpleNamespace(prepare_sole_up=lambda m, up, foot: feet.append(foot) or ("placed", {})))
+    monkeypatch.setattr(ev, "completeness", SimpleNamespace(measure=lambda p, kind: dict(MEASURES),
+                                                            refusals=lambda measures, info: list(refused)))
+    monkeypatch.setattr(ev, "second_look", SimpleNamespace(pictures=lambda placed, scanned: []))
+    monkeypatch.setattr(ev, "to_millimetres", lambda mesh: (mesh, 1000.0))
+    return feet
+
+
+def test_the_evaluation_asks_claude_only_about_a_scan_the_studio_itself_would_not_refuse(monkeypatch, tmp_path):
+    ev = _eval_script()
+    asked = []
+    ask = lambda views, measures, info: asked.append(measures) or dict(verdict="keep", problems=[])  # noqa: E731
+    _stand_in_steps(ev, monkeypatch, refused=["THE TOES ARE MISSING: scan again."])
+    row = ev.one_case("cut toes", object(), True, "left", tmp_path, ask)
+    assert asked == [] and row["claude"]["verdict"] == "not asked" and "claude_flagged" not in row
+    assert row["studio_refused"] == ["THE TOES ARE MISSING: scan again."] and row["footscan_flagged"] is True
+    feet = _stand_in_steps(ev, monkeypatch, refused=[])
+    row = ev.one_case("as it is", object(), False, "left", tmp_path, ask)
+    assert len(asked) == 1 and row["claude_flagged"] is False and row["footscan_flagged"] is False
+    assert feet == ["left", "left"]                       # the foot given, not always the right one
+
+
+def test_the_evaluation_needs_the_foot_named(monkeypatch, capsys):
+    ev = _eval_script()
+    monkeypatch.setattr("sys.argv", ["second_look_eval.py", "scan.obj", "--dry-run"])
+    with pytest.raises(SystemExit):
+        ev.main()
+    assert "--foot" in capsys.readouterr().err
+
+
+def test_one_failed_case_loses_nothing_and_the_results_are_written_after_each(tmp_path):
+    ev = _eval_script()
+    seen_on_disk = []
+
+    def case(name, mesh, faulty, foot, out, ask):
+        if (out / "results.json").exists():
+            seen_on_disk.append(len(json.loads((out / "results.json").read_text())))
+        if name == "b":
+            raise RuntimeError("the API went away")
+        return dict(case=name, faulty=faulty, footscan_flagged=faulty, claude=dict(verdict="keep"))
+
+    rows = ev.run([("a", None, False), ("b", None, True), ("c", None, True)], "right", tmp_path, ask=print, case=case)
+    assert [r["case"] for r in rows] == ["a", "b", "c"] and rows[1]["error"] == "RuntimeError: the API went away"
+    assert seen_on_disk == [1, 2] and len(json.loads((tmp_path / "results.json").read_text())) == 3
