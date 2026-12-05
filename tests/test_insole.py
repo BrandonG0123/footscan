@@ -520,6 +520,24 @@ def test_a_foam_box_with_no_print_is_refused():
         foot_prep.prepare_impression(block, up="z")
 
 
+def test_a_print_too_small_is_refused_with_the_prints_own_area():
+    """SYNTHETIC: a 100 x 45 x 5 mm dent in a foam block (60 cm2 of surface) and, below the foam's top, a flat
+    200 x 90 mm plate that isn't a print (180 cm2). The refusal gives the dent's area, not the two together."""
+    import manifold3d as m3
+    import trimesh
+
+    from footscan.recon import foot_prep
+
+    M = m3.Manifold
+    foam = (M.cube((330.0, 130.0, 70.0)).translate((-40.0, -20.0, 0.0))
+            - M.cube((100.0, 45.0, 5.0)).translate((60.0, 20.0, 65.0))).to_mesh()
+    foam = trimesh.Trimesh(np.asarray(foam.vert_properties)[:, :3], np.asarray(foam.tri_verts), process=True)
+    plate = trimesh.Trimesh([[0, 0, 40], [200, 0, 40], [200, 90, 40], [0, 90, 40]], [[0, 1, 2], [0, 2, 3]])
+    table = trimesh.Trimesh([[-120, -100, 0], [370, -100, 0], [370, 210, 0], [-120, 210, 0]], [[0, 1, 2], [0, 2, 3]])
+    with pytest.raises(foot_prep.FootPrepError, match="the print is only 60 cm2 of surface"):
+        foot_prep.prepare_impression(trimesh.util.concatenate([foam, plate, table]), up="z", foot="right")
+
+
 @pytest.mark.parametrize("tilt", [5.0, 8.0])
 def test_a_densely_meshed_foam_print_on_a_tilted_table_reads_the_same(tilt):
     """The foam's top is found as a whole plane, however finely it's meshed, with the box a few degrees off level."""

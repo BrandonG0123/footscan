@@ -1474,13 +1474,14 @@ def prepare_impression(mesh, up: str = "y", trim_mm: float | None = LEG_TRIM_MM,
         raise FootPrepError("nothing below the foam's top faces up like the bottom of a print")
     candidates = [up_area[0]] + [p for p in up_area[1:2] if p[1] > 0.4 * up_area[0][1]]
 
-    results = []
+    results, biggest_print = [], 0.0
     for mask, _area in candidates:
         piece = m.copy()
         piece.update_faces(mask)
         piece.remove_unreferenced_vertices()
         pinfo = dict(info)
         piece = _densify(piece, pinfo)  # only the print: the box and the table aren't needed in detail
+        biggest_print = max(biggest_print, float(piece.area))
         if piece.area < PRINT_MIN_AREA_MM2:
             continue
         piece.invert()  # the print's surface faces up out of the foam; the sole it holds faces down
@@ -1498,7 +1499,7 @@ def prepare_impression(mesh, up: str = "y", trim_mm: float | None = LEG_TRIM_MM,
         placed = _orient_and_trim(placed, pinfo, trim_mm, heel_by="width", track=ptrack)
         results.append((placed, pinfo, _looks_like(placed)))
     if not results:
-        raise FootPrepError(f"the print is only {m.area / 100:.0f} cm2 of surface: too small for a foot print. "
+        raise FootPrepError(f"the print is only {biggest_print / 100:.0f} cm2 of surface: too small for a foot print. "
                             "If there is a print in the scan, scan again closer and in brighter light")
 
     placed, info, looks = results[0]
