@@ -2,7 +2,7 @@
 // The survey questions and the scan plan both come from the server
 // (src/footscan/survey.py), so this file only renders them.
 import { readCheckBar } from "./mat-check.js";
-import { Scanner, cameraErrorMessage, loadBoards, requestMotionPermission } from "./scanner.js";
+import { MAT_NOT_LOADED, Scanner, cameraErrorMessage, loadBoards, matDetectionReady, requestMotionPermission } from "./scanner.js";
 import { createStageView } from "./stage-view.js";
 import { renderSteer, wireSoundToggle } from "./scan-ui.js";
 import { DIAGRAM_CSS, matDiagram, phonePathDiagram } from "./diagrams.js";
@@ -155,8 +155,18 @@ function renderSection() {
     return `<div class="q field" data-q="${q.id}"><label class="q-label" for="q-${q.id}">${esc(q.label)}</label>${hint}
       <input id="q-${q.id}" name="${q.id}" ${attrs} value="${esc(a ?? "")}"><p class="q-error"></p></div>`;
   }).join("");
+  // Answers kept from an earlier visit to this part come back ticked: turn off the boxes past a limit again.
+  for (const q of section.questions) if (q.type === "multi") applyMaxSelect(q);
   syncVisibility();
   show("survey", "survey", dir);
+}
+
+// With max_select boxes ticked, the rest of that question's boxes are turned off until one is unticked.
+function applyMaxSelect(q) {
+  if (!q.max_select) return;
+  const boxes = [...$("survey-form").querySelectorAll(`input[name="${q.id}"]`)];
+  const n = boxes.filter((b) => b.checked).length;
+  for (const b of boxes) b.disabled = !b.checked && n >= q.max_select;
 }
 
 function readAnswer(q) {
@@ -188,10 +198,7 @@ $("survey-form").addEventListener("change", (e) => {
     if (q.exclusive && e.target.checked) {
       for (const b of boxes) if ((e.target.value === q.exclusive) !== (b.value === q.exclusive)) b.checked = false;
     }
-    if (q.max_select) {
-      const n = boxes.filter((b) => b.checked).length;
-      for (const b of boxes) b.disabled = !b.checked && n >= q.max_select;
-    }
+    applyMaxSelect(q);
   }
   const el = e.target.closest(".q");
   el?.classList.remove("invalid");
@@ -207,8 +214,26 @@ function sectionErrors() {
     const empty = a === undefined || (Array.isArray(a) && !a.length);
     if (q.required && empty) errors[q.id] = q.type === "confirm" ? "Please tick this to carry on." : "Please answer this one.";
     else if (q.type === "number" && !empty && !(a >= q.min && a <= q.max)) errors[q.id] = `Enter a number between ${q.min} and ${q.max}.`;
+    else if (q.type === "multi" && q.max_select && (a || []).length > q.max_select) errors[q.id] = `Choose up to ${q.max_select}.`;
   }
   return errors;
+}
+
+// The studio checks the answers again (src/footscan/survey.py validate). If it refuses some, go to the first
+// part with one and show its words on those questions, rather than only "go back through the questions".
+function showServerFieldErrors(fields) {
+  const at = flow.sections.findIndex((s) => s.questions.some((q) => fields[q.id]));
+  if (at < 0) return false;
+  flow.sectionIndex = at;
+  renderSection();
+  const errors = {};
+  for (const q of flow.sections[at].questions) {
+    const msg = fields[q.id];
+    if (msg) errors[q.id] = msg === "required" ? "Please answer this one." : `Please check this answer: ${msg}.`;
+  }
+  showErrors(errors);
+  $("survey-error").textContent = "Please answer the questions marked in red.";
+  return true;
 }
 
 function showErrors(errors) {
@@ -250,6 +275,7 @@ $("btn-survey-next").addEventListener("click", async () => {
     flow.evaluation = evaluation;
     renderPlan();
   } catch (err) {
+    if (err.data?.fields && showServerFieldErrors(err.data.fields)) return;
     $("survey-error").textContent = err.data?.fields
       ? "Some answers need another look. Go back through the questions."
       : `Something went wrong: ${err.message}`;
@@ -453,7 +479,23 @@ function beginCapture() {
   $("btn-pause").textContent = "Pause";
 }
 
+// One camera at a time: a second tap while the first is still opening does nothing, and a scanner left over
+// from before is closed first.
+let startingScan = false;
 async function startScan(simulated) {
+  if (startingScan) return;
+  startingScan = true;
+  try {
+    await openScanner(simulated);
+  } finally {
+    startingScan = false;
+  }
+}
+
+async function openScanner(simulated) {
+  flow.scanner?.close();
+  flow.scanner = null;
+  $("setup-error").textContent = "";
   await requestMotionPermission();
   const scan = currentScan();
   $("scan-eyebrow").textContent = scan.label;
@@ -462,6 +504,11 @@ async function startScan(simulated) {
   flow.matLostAt = null;
   flow.doneShown = false;
   const boards = await loadBoards();
+  // The scan only keeps photos with the mat in view: without its details it would never keep one.
+  if (!matDetectionReady(boards)) {
+    $("setup-error").textContent = MAT_NOT_LOADED;
+    return;
+  }
   const scanner = new Scanner({
     stage: $("stage"), simulated, boards, requireMat: true, foot: scan.foot,
     onUpdate: (s) => {
@@ -483,6 +530,7 @@ async function startScan(simulated) {
   try {
     await scanner.open();
   } catch (err) {
+    scanner.close();
     $("setup-error").textContent = cameraErrorMessage(err);
     return;
   }
