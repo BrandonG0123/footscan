@@ -19,6 +19,7 @@ import hashlib
 import secrets
 import threading
 import time
+import weakref
 from pathlib import Path
 
 import numpy as np
@@ -33,6 +34,18 @@ FAILED_RETRY_S = 3600
 # Pictures drawn at once: a library page asks for all of them together, and each takes a while (about 1 s of one
 # core for a SYNTHETIC curved foot's 4.9 MB mesh.ply in the cloud container, 2026-11-25).
 _drawing = threading.BoundedSemaphore(2)
+# One draw per picture: the page's request and a second one for the same picture (two tabs, a reload) would both
+# fit through _drawing. Kept only while some request holds or waits for it.
+_one_picture = weakref.WeakValueDictionary()
+_one_picture_guard = threading.Lock()
+
+
+def _lock_for(path: Path) -> threading.Lock:
+    with _one_picture_guard:
+        lock = _one_picture.get(str(path))
+        if lock is None:
+            lock = _one_picture[str(path)] = threading.Lock()
+        return lock
 
 
 class CantDraw(Exception):
@@ -102,7 +115,7 @@ def thumbnail(folder: Path, model: Path, up: str = "y") -> Path:
             break
         failed = path.with_suffix(".failed")
         _refuse_if_failed(failed)
-        with _drawing:
+        with _lock_for(path), _drawing:
             if path.is_file():  # drawn by another request while this one waited
                 break
             _refuse_if_failed(failed)  # or failed for another request while this one waited
