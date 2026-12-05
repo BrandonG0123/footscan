@@ -80,8 +80,9 @@ unmeasurable so it never enters foot measurement data.
 
 **Rescans.** In the studio, open a submission and use *Ask for new photos*: pick
 the scans to redo and it makes a link. The person's link skips the questions,
-asks for the mat check again, and goes straight to those scans. Old photos are
-kept in `_previous/`.
+asks for the mat check again, and goes straight to those scans; the link can't
+redo any other scan. Old photos are kept in `_previous/` (they don't count
+towards the submission's 1 GB of photos).
 
 **3D model import.** *Import 3D* in the studio takes OBJ, PLY, STL, GLB or OFF
 files from scanning apps (e.g. LiDAR scans from Polycam or Scaniverse), detects

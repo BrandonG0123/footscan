@@ -23,9 +23,11 @@ POST /api/survey/evaluate                               {feet, survey} -> {block
 POST /api/submissions                                   {name, feet, acknowledgments, survey}
                                                         -> {id, upload_token, plan, flags}; 422 if screened out
 POST /api/submissions/<id>/scans/<key>/start            clear a scan before (re)scanning; key e.g. right-swb
-PUT  /api/submissions/<id>/scans/<key>/frames/<n>       one JPEG, header X-Upload-Token
+PUT  /api/submissions/<id>/scans/<key>/frames/<n>       one JPEG (n 1-200), header X-Upload-Token; only while the
+                                                        scan is started and not complete
 POST /api/submissions/<id>/scans/<key>/complete         per-frame quality data
 POST /api/submissions/<id>/submit                       closes uploads
+(While a rescan link is open, start/frames/complete take only the scans it asked for again.)
 
 Operator API (this machine, or a browser holding the studio key)
 --------------------------------
@@ -466,6 +468,32 @@ def folder_bytes(folder: Path) -> int:
     return sum(f.stat().st_size for f in Path(folder).rglob("*") if f.is_file())
 
 
+def submission_bytes(folder: Path, replacing: Path | None = None) -> int:
+    """What counts towards a submission's quota: its files, leaving out _previous/ (the photos a rescan set
+    aside, which the person didn't choose to send again) and ``replacing``, the photo about to be replaced by
+    the one arriving (it is gone once the new one is in, so counting both would refuse a resend near the
+    limit)."""
+    folder = Path(folder)
+    total = 0
+    for f in folder.rglob("*"):
+        if not f.is_file() or f == replacing:
+            continue
+        if f.relative_to(folder).parts[0] == "_previous":
+            continue
+        total += f.stat().st_size
+    return total
+
+
+def set_aside_name(folder: Path, name: str) -> Path:
+    """A name in ``folder`` that isn't taken yet: ``name``, else ``name-2``, ``name-3``... (two rescans asked for
+    in the same second would otherwise both pick one name, and the second rename fail)."""
+    candidate, i = folder / name, 1
+    while candidate.exists():
+        i += 1
+        candidate = folder / f"{name}-{i}"
+    return candidate
+
+
 def changes_submission(method: str, rest: list[str]) -> bool:
     """Does this request to one submission rewrite its submission.json (so it takes that submission's lock)?"""
     if method == "DELETE":
@@ -892,13 +920,18 @@ def make_handler(web_dir: Path = WEB_DIR, data_dir: Path = DATA_DIR, local_check
             self.end_headers()
             self.wfile.write(body)
 
-        def save_jpeg(self, path: Path, n: int, quota: Path | None = None):
+        def save_jpeg(self, path: Path, n: int, quota: Path | None = None, recheck=None):
             """One photo; False when refused for the disk (answered here). ``quota``: a customer's submission folder, which may hold at most MAX_SUBMISSION_BYTES.
-            Every photo needs MIN_FREE_BYTES left on the disk after it, so uploads can't fill it."""
+            Every photo needs MIN_FREE_BYTES left on the disk after it, so uploads can't fill it.
+
+            The photo is read first (a slow upload holds no one up), then checked and written under the
+            submission's lock: two photos arriving at once can't both fit in the room left for one, and
+            ``recheck`` (is the upload still open?) is asked again once the photo is in, so a photo that was
+            still arriving when the scan was sent or the link closed isn't kept."""
             if not 1 <= n <= MAX_FRAMES:
                 raise BadRequest("frame number out of range")
             coming = int(self.headers.get("Content-Length") or 0)
-            if quota is not None and folder_bytes(quota) + coming > MAX_SUBMISSION_BYTES:
+            if quota is not None and submission_bytes(quota, replacing=path) + coming > MAX_SUBMISSION_BYTES:
                 raise BadRequest("this submission already holds as many photos as it may")
             if shutil.disk_usage(path.parent).free - coming < MIN_FREE_BYTES:
                 self.send_json({"error": "the studio's disk is nearly full; try again later"},
@@ -907,12 +940,22 @@ def make_handler(web_dir: Path = WEB_DIR, data_dir: Path = DATA_DIR, local_check
             body = self.read_body(MAX_FRAME_BYTES)
             if body[:3] != b"\xff\xd8\xff":
                 raise BadRequest("frame must be a JPEG")
-            tmp = path.with_name(f".{path.name}.part-{secrets.token_hex(4)}")  # not frame_*.jpg until whole
-            try:
-                tmp.write_bytes(body)
-                atomic.replace(tmp, path)  # a photo sent again replaces the old one only once it's all here
-            finally:
-                tmp.unlink(missing_ok=True)
+            lock = capture_lock(f"submission:{quota.name}") if quota is not None else threading.Lock()
+            with lock:
+                if recheck is not None:
+                    recheck()
+                if quota is not None and submission_bytes(quota, replacing=path) + len(body) > MAX_SUBMISSION_BYTES:
+                    raise BadRequest("this submission already holds as many photos as it may")
+                if shutil.disk_usage(path.parent).free - len(body) < MIN_FREE_BYTES:
+                    self.send_json({"error": "the studio's disk is nearly full; try again later"},
+                                   HTTPStatus.INSUFFICIENT_STORAGE)
+                    return False
+                tmp = path.with_name(f".{path.name}.part-{secrets.token_hex(4)}")  # not frame_*.jpg until whole
+                try:
+                    tmp.write_bytes(body)
+                    atomic.replace(tmp, path)  # a photo sent again replaces the old one only once it's all here
+                finally:
+                    tmp.unlink(missing_ok=True)
             return True
 
         def route(self, method: str):
@@ -1408,6 +1451,13 @@ def make_handler(web_dir: Path = WEB_DIR, data_dir: Path = DATA_DIR, local_check
             if not expected or not hmac.compare_digest(token, expected):
                 raise Forbidden("upload closed or invalid upload token")
 
+        def require_rescan_scan(self, meta: dict, key: str):
+            """While a rescan is open its link may only redo the scans asked for again: the others were checked
+            and are kept as they are."""
+            rescan = meta.get("rescan")
+            if rescan and key not in rescan.get("scans", []):
+                raise Forbidden("this link is for the scans asked for again only")
+
         def api_submissions(self, method: str, p: list[str]):
             if not p:
                 if method == "POST":
@@ -1474,7 +1524,7 @@ def make_handler(web_dir: Path = WEB_DIR, data_dir: Path = DATA_DIR, local_check
                     # Keep the old photos for comparison rather than deleting them.
                     if (d / key).exists():
                         (d / "_previous").mkdir(exist_ok=True)
-                        (d / key).rename(d / "_previous" / f"{key}-{stamp}")
+                        (d / key).rename(set_aside_name(d / "_previous", f"{key}-{stamp}"))
                     ident = {k: meta["scans"][key][k] for k in ("foot", "condition", "label")}
                     meta["scans"][key] = dict(**ident, status="pending", rescan_requested=now_iso())
                 note = str(body.get("note", "")).strip()[:500]
@@ -1530,6 +1580,7 @@ def make_handler(web_dir: Path = WEB_DIR, data_dir: Path = DATA_DIR, local_check
                 ident = {k: meta["scans"][key][k] for k in ("foot", "condition", "label")}
                 if rest[2] == "start" and len(rest) == 3 and method == "POST":
                     self.require_token(meta)
+                    self.require_rescan_scan(meta, key)
                     shutil.rmtree(scan_dir, ignore_errors=True)
                     scan_dir.mkdir()
                     meta["scans"][key] = dict(**ident, status="scanning", started=now_iso())
@@ -1537,11 +1588,22 @@ def make_handler(web_dir: Path = WEB_DIR, data_dir: Path = DATA_DIR, local_check
                     return self.send_json({"ok": True})
                 if rest[2] == "frames" and len(rest) == 4:
                     if method == "PUT":
-                        self.require_token(meta)
+                        def still_open(meta=meta):
+                            self.require_token(meta)
+                            self.require_rescan_scan(meta, key)
+                            if meta["scans"][key].get("status") != "scanning":
+                                raise BadRequest("this scan is finished: start it again to send new photos")
+
+                        def still_open_now():
+                            # read again: the scan may have been finished or sent, or the link closed, while
+                            # this photo was arriving
+                            still_open(self.submission(d.name)[1])
+
+                        still_open()
                         if not scan_dir.is_dir():
                             raise BadRequest("call start before uploading frames")
                         n = int(rest[3])
-                        if self.save_jpeg(scan_dir / f"frame_{n:04d}.jpg", n, quota=d):
+                        if self.save_jpeg(scan_dir / f"frame_{n:04d}.jpg", n, quota=d, recheck=still_open_now):
                             self.send_json({"ok": True})
                         return None
                     if method == "GET" and rest[3].endswith(".jpg"):
@@ -1570,6 +1632,7 @@ def make_handler(web_dir: Path = WEB_DIR, data_dir: Path = DATA_DIR, local_check
                     return self.recon_api(method, scan_dir, rest[3:], calibration_object=False)
                 if rest[2] == "complete" and len(rest) == 3 and method == "POST":
                     self.require_token(meta)
+                    self.require_rescan_scan(meta, key)
                     body = self.json_body()
                     frames = body.get("frames", [])
                     if not isinstance(frames, list) or len(frames) > MAX_FRAMES:

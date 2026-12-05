@@ -2832,3 +2832,150 @@ def test_the_owners_default_saved_shoe_isnt_put_on_another_persons_foot(servers)
                 {"Content-Type": "application/octet-stream"})[0] == 200
     r = body(call(f"{op}/api/captures/{cid}/insole", "POST", {}))
     assert r["shoe"] is None and r["outline_shape"] == "generic", r
+
+
+# ---- photo uploads: the quota, a closed upload, two at once, a rescan's own scans (review 2026-12-05) -------
+
+def _slow_upload(url: str, token: str, data: bytes):
+    """Start a photo upload and hold back its last byte -> (socket, finish), where finish() sends that byte and
+    returns the answer's status code."""
+    import socket
+    from urllib.parse import urlsplit
+
+    u = urlsplit(url)
+    s = socket.create_connection((u.hostname, u.port))
+    s.sendall((f"PUT {u.path} HTTP/1.1\r\nHost: x\r\nX-Upload-Token: {token}\r\nContent-Type: image/jpeg\r\n"
+               f"Content-Length: {len(data)}\r\n\r\n").encode() + data[:-1])
+
+    def finish():
+        s.sendall(data[-1:])
+        answer = s.recv(65536).decode("latin-1")
+        s.close()
+        return int(answer.split()[1])
+
+    return s, finish
+
+
+def test_the_quota_leaves_out_set_aside_photos_and_the_photo_being_replaced(servers, monkeypatch):
+    from footscan import server
+
+    _, phone, data = servers
+    sub, tok, key, base = _new_scan(phone)
+    folder = data / "submissions" / sub["id"]
+    room = server.folder_bytes(folder) + 2 * len(JPEG)
+    monkeypatch.setattr(server, "MAX_SUBMISSION_BYTES", room)
+    put = {**tok, "Content-Type": "image/jpeg"}
+    for n in (1, 2):
+        assert call(f"{base}/frames/{n}", "PUT", JPEG, put)[0] == 200
+    # a photo sent again (the phone's Try again) replaces the one there: it fits
+    assert call(f"{base}/frames/2", "PUT", JPEG, put)[0] == 200
+    # photos a rescan set aside don't count against what the person sends now
+    (folder / "_previous" / f"{key}-20261205-120000").mkdir(parents=True)
+    (folder / "_previous" / f"{key}-20261205-120000" / "frame_0001.jpg").write_bytes(b"x" * 10_000)
+    assert call(f"{base}/frames/1", "PUT", JPEG, put)[0] == 200
+    # and the quota itself still holds
+    assert call(f"{base}/frames/3", "PUT", JPEG, put)[0] == 400
+
+
+def test_two_rescans_asked_for_in_the_same_second_both_keep_their_old_photos(servers, monkeypatch):
+    import datetime as real_dt
+
+    from footscan import server
+
+    class FixedClock(real_dt.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 12, 5, 12, 0, 0)
+
+    op, phone, data = servers
+    sub = body(call(f"{phone}/api/submissions", "POST", {**PERSON, "feet": ["right"]}))
+    tok = {"X-Upload-Token": sub["upload_token"]}
+    key = sub["plan"][0]["key"]
+    for p in sub["plan"]:
+        finish_scan(phone, sub["id"], p["key"], tok)
+    assert call(f"{phone}/api/submissions/{sub['id']}/submit", "POST", {}, tok)[0] == 200
+    monkeypatch.setattr(server.dt, "datetime", FixedClock)
+    link = body(call(f"{op}/api/submissions/{sub['id']}/rescan", "POST", {"scans": [key]}))
+    new_tok = {"X-Upload-Token": link["path"].split("&t=")[1]}
+    finish_scan(phone, sub["id"], key, new_tok)
+    status, raw, _ = call(f"{op}/api/submissions/{sub['id']}/rescan", "POST", {"scans": [key]})
+    assert status == 200, raw
+    kept = sorted(x.name for x in (data / "submissions" / sub["id"] / "_previous").iterdir())
+    assert kept == [f"{key}-20261205-120000", f"{key}-20261205-120000-2"]
+
+
+def test_a_finished_scan_takes_no_more_photos(servers):
+    _, phone, data = servers
+    sub, tok, key, base = _new_scan(phone)
+    put = {**tok, "Content-Type": "image/jpeg"}
+    assert call(f"{base}/frames/1", "PUT", JPEG, put)[0] == 200
+    assert call(f"{base}/complete", "POST", {"frames": []}, tok)[0] == 200
+    status, raw, _ = call(f"{base}/frames/2", "PUT", JPEG, put)
+    assert status == 400 and b"finished" in raw
+    assert not (data / "submissions" / sub["id"] / key / "frame_0002.jpg").exists()
+
+
+def test_a_photo_still_arriving_when_the_scan_is_sent_is_not_kept(servers):
+    _, phone, data = servers
+    sub = body(call(f"{phone}/api/submissions", "POST", {**PERSON, "feet": ["right"]}))
+    tok = {"X-Upload-Token": sub["upload_token"]}
+    for p in sub["plan"]:
+        finish_scan(phone, sub["id"], p["key"], tok)
+    key = sub["plan"][0]["key"]
+    base = f"{phone}/api/submissions/{sub['id']}/scans/{key}"
+    # restart the scan, so a photo for it is accepted when its upload begins...
+    assert call(f"{base}/start", "POST", {}, tok)[0] == 200
+    sock, finish = _slow_upload(f"{base}/frames/1", sub["upload_token"], JPEG)
+    try:
+        import time
+
+        time.sleep(0.3)
+        # ...then, while it arrives, the scan is finished with what was there and the submission sent
+        (data / "submissions" / sub["id"] / key / "frame_0002.jpg").write_bytes(JPEG)
+        assert call(f"{base}/complete", "POST", {"frames": []}, tok)[0] == 200
+        assert call(f"{phone}/api/submissions/{sub['id']}/submit", "POST", {}, tok)[0] == 200
+        assert finish() == 403
+    finally:
+        sock.close()
+    assert not (data / "submissions" / sub["id"] / key / "frame_0001.jpg").exists()
+
+
+def test_two_photos_arriving_at_once_cant_both_take_the_room_left_for_one(servers, monkeypatch):
+    import time
+
+    from footscan import server
+
+    _, phone, data = servers
+    sub, tok, key, base = _new_scan(phone)
+    folder = data / "submissions" / sub["id"]
+    monkeypatch.setattr(server, "MAX_SUBMISSION_BYTES", server.folder_bytes(folder) + len(JPEG))
+    a, finish_a = _slow_upload(f"{base}/frames/1", sub["upload_token"], JPEG)
+    b, finish_b = _slow_upload(f"{base}/frames/2", sub["upload_token"], JPEG)
+    try:
+        time.sleep(0.3)  # both have passed the check made before their photos arrive
+        assert sorted([finish_a(), finish_b()]) == [200, 400]
+    finally:
+        a.close()
+        b.close()
+    assert len(list((folder / key).glob("frame_*.jpg"))) == 1
+
+
+def test_a_rescan_link_only_redoes_the_scans_asked_for(servers):
+    op, phone, data = servers
+    sub = body(call(f"{phone}/api/submissions", "POST", PERSON))
+    tok = {"X-Upload-Token": sub["upload_token"]}
+    keys = [p["key"] for p in sub["plan"]]
+    for k in keys:
+        finish_scan(phone, sub["id"], k, tok)
+    assert call(f"{phone}/api/submissions/{sub['id']}/submit", "POST", {}, tok)[0] == 200
+    asked, other = keys[0], keys[1]
+    link = body(call(f"{op}/api/submissions/{sub['id']}/rescan", "POST", {"scans": [asked]}))
+    new_tok = {"X-Upload-Token": link["path"].split("&t=")[1]}
+    base = f"{phone}/api/submissions/{sub['id']}/scans/{other}"
+    assert call(f"{base}/start", "POST", {}, new_tok)[0] == 403
+    assert call(f"{base}/frames/1", "PUT", JPEG, {**new_tok, "Content-Type": "image/jpeg"})[0] == 403
+    assert call(f"{base}/complete", "POST", {"frames": []}, new_tok)[0] == 403
+    # the scan that wasn't asked for again keeps its photos
+    assert sorted(x.name for x in (data / "submissions" / sub["id"] / other).glob("frame_*.jpg")) == [
+        "frame_0001.jpg", "frame_0002.jpg"]
+    finish_scan(phone, sub["id"], asked, new_tok)
