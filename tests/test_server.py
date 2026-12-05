@@ -2216,6 +2216,37 @@ def test_a_temporary_file_left_by_a_killed_write_is_known_as_one(tmp_path):
     assert not atomic.is_temporary(tmp_path / "mesh.ply")
 
 
+def test_only_the_studios_own_temporary_names_count_as_temporary(tmp_path):
+    """A capture folder with a person's own ".notes.tmp" beside capture.json isn't removed for a refused upload."""
+    from footscan import atomic
+
+    for theirs in (".x.tmp", ".notes.tmp", ".capture.json.tmp", ".capture.json.12345678.TMP", ".capture.json.zz345678.tmp"):
+        assert not atomic.is_temporary(tmp_path / theirs), theirs
+    assert atomic.is_temporary(tmp_path / ".capture.json.1a2b3c4d.tmp")
+
+
+def test_a_write_is_on_the_disk_before_it_is_swapped_in(tmp_path, monkeypatch):
+    from footscan import atomic
+
+    done = []
+    real_fsync, real_replace = atomic.os.fsync, atomic.os.replace
+    monkeypatch.setattr(atomic.os, "fsync", lambda fd: (done.append("fsync"), real_fsync(fd))[1])
+    monkeypatch.setattr(atomic.os, "replace", lambda a, b: (done.append("replace"), real_replace(a, b))[1])
+    atomic.write_utf8(tmp_path / "capture.json", "{}")
+    assert done == ["fsync", "replace"] and (tmp_path / "capture.json").read_text(encoding="utf-8") == "{}"
+
+
+def test_a_file_that_goes_while_it_is_stamped_has_no_stamp(tmp_path, monkeypatch):
+    """Gone between "is it there?" and reading its size: no stamp, not an error."""
+    from pathlib import Path
+
+    from footscan.filestamp import file_stamp
+
+    monkeypatch.setattr(Path, "is_file", lambda self: True)  # it was there a moment ago
+    assert file_stamp(tmp_path / "mesh.ply") is None
+    assert file_stamp(tmp_path) is None  # a folder isn't a file
+
+
 def test_a_request_refused_for_two_lengths_still_gets_its_answer(servers):
     """Content-Length 0 then 5 MB is refused (one length, please) before its body is read. The 5 MB is still
     coming, so it's taken in before the close like any refused body, and the 400 isn't lost to a reset."""

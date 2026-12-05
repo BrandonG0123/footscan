@@ -12,6 +12,7 @@ written, which waiting doesn't change, so it's raised at once.
 from __future__ import annotations
 
 import os
+import re
 import secrets
 import time
 from pathlib import Path
@@ -36,8 +37,12 @@ def replace(tmp: Path, path: Path, retry_for_s: float | None = None) -> None:
 
 
 def temporary_name(path: Path) -> Path:
-    """This write's own temporary file beside ``path``: ``.<name>.<random>.tmp``."""
+    """This write's own temporary file beside ``path``: ``.<name>.<random>.tmp`` (``TEMPORARY``)."""
     return path.with_name(f".{path.name}.{secrets.token_hex(4)}.tmp")
+
+
+# temporary_name's names exactly: a dot, the file's name, 8 hex digits, .tmp. A person's own ".notes.tmp" isn't one.
+TEMPORARY = re.compile(r"\..+\.[0-9a-f]{8}\.tmp")
 
 
 LEFT_BEHIND_AFTER_S = 60.0  # far longer than writing any of these small files takes
@@ -47,7 +52,7 @@ def is_temporary(path: Path, left_behind: bool = False) -> bool:
     """One of ``write_utf8``'s temporary files, never a file anyone made. ``left_behind``: and older than
     LEFT_BEHIND_AFTER_S, so not one another request is writing right now (a killed write left it)."""
     path = Path(path)
-    if not (path.name.startswith(".") and path.name.endswith(".tmp")):
+    if not TEMPORARY.fullmatch(path.name):
         return False
     if not left_behind:
         return True
@@ -73,11 +78,16 @@ def read_utf8(path: Path, retry_for_s: float | None = None) -> str:
 
 def write_utf8(path: Path, text: str) -> None:
     """Write ``text`` (UTF-8) whole to this call's own temporary file beside ``path``, then swap it in
-    (``replace``): two writers never share a temporary file, and a reader sees the old file or the new."""
+    (``replace``): two writers never share a temporary file, and a reader sees the old file or the new. The
+    temporary file is flushed to the disk before the swap, so a power cut just after it can't leave ``path``
+    empty or half written."""
     path = Path(path)
     tmp = temporary_name(path)
     try:
-        tmp.write_text(text, encoding="utf-8")
+        with tmp.open("w", encoding="utf-8") as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
         replace(tmp, path)
     finally:
         tmp.unlink(missing_ok=True)
