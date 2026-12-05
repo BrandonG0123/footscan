@@ -132,7 +132,11 @@ def cmd_accuracy(args) -> int:
     calipers = json.loads(Path(args.calipers).read_text(encoding="utf-8-sig")) if args.calipers else None
     report = pipeline.recompute_accuracy(args.capture, calipers)
     a = report["accuracy"]["surface_deviation"]
-    print(f"accuracy vs calibration object: median {a['median_mm']} mm, 95th percentile {a['p95_mm']} mm")
+    # every figure names what it was run on, and a synthetic capture says so
+    print(f"{args.capture}: accuracy vs calibration object: median {a['median_mm']} mm, "
+          f"95th percentile {a['p95_mm']} mm")
+    if report.get("synthetic"):
+        print("  (SYNTHETIC capture: this tests the code, not a real phone)")
     return 0
 
 

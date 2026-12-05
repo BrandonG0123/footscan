@@ -279,3 +279,17 @@ def test_fallback_search_box_reaches_the_lower_leg():
     board = {"sheet_mm": [215.9, 279.4]}
     lo, hi, centre, source = dense.subject_box(rec, board, 15.0, max_height=250.0)
     assert source.startswith("mat area") and hi[2] == 250.0
+
+
+@pytest.mark.parametrize("synthetic", [True, False])
+def test_footscan_accuracy_names_the_capture_and_says_when_it_is_synthetic(tmp_path, monkeypatch, capsys, synthetic):
+    from footscan.cli import main
+    from footscan.recon import pipeline
+
+    report = {"accuracy": {"surface_deviation": {"median_mm": 0.1, "p95_mm": 0.2}}, "synthetic": synthetic}
+    monkeypatch.setattr(pipeline, "recompute_accuracy", lambda capture, calipers: report)
+    capture = str(tmp_path / "calib-capture")
+    assert main(["accuracy", capture]) == 0
+    out = capsys.readouterr().out
+    assert out.startswith(f"{capture}: accuracy vs calibration object")
+    assert ("SYNTHETIC" in out) is synthetic
