@@ -8,8 +8,8 @@
 > on a bad device compounds it fast.
 >
 > - **A clinician reviews anything worn for sport.** The pipeline produces a
->   summary sheet for a podiatrist, sports-medicine doctor or athletic trainer
->   to sign off. No sign-off, no sport.
+>   summary sheet for a podiatrist, sports-medicine physician, physical
+>   therapist or certified athletic trainer to sign off. No sign-off, no sport.
 > - **Break-in protocol:** 1 hour on day one, ramping over two weeks, skin check
 >   after every session, and **stop immediately on any new pain**.
 > - **No equivalence claims.** This device is never compared to, or described
