@@ -132,6 +132,16 @@ def test_a_thickness_given_in_millimetres_is_taken_as_given_inside_the_limits_an
     assert fc.from_keywords("roomy, but not a 30 mm sole")["settings"] == {"fit": "roomy"}
 
 
+def test_a_sole_amount_given_as_a_difference_is_not_read_as_the_sole_and_says_so():
+    """ "10 mm thicker sole" is 10 mm more than some sole, not a 10 mm sole (the thinnest the generator makes)."""
+    r = fc.from_keywords("roomy, with a 10 mm thicker sole")
+    assert r["settings"] == {"fit": "roomy"}
+    assert r["notes"] == ["'10 mm thicker sole' is an amount more or less than some other sole, not the sole's own "
+                          "thickness: it was not read. Give the whole sole in mm (8 to 40 mm) or choose it in the form."]
+    assert "sole_mm" not in fc.from_keywords("5 mm extra sole")["settings"]
+    assert fc.from_keywords("2mm thicker socks")["settings"] == {"sock_mm": 2.0}      # a sock amount is extra room
+
+
 @pytest.mark.parametrize("text, answer", [
     ("in red please", "Colour is the spool"),
     ("something to play tennis in", "walking and casual wear only, not for sport"),

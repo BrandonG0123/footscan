@@ -167,7 +167,10 @@ anything is typed:
 - **On this computer** (the default): `from_keywords` looks for known words
   (`WORDS`). It does not understand a sentence. A word with "no", "not" or
   "without" up to three words before it, in the same clause, doesn't count.
-  Nothing leaves the computer.
+  A sole in millimetres is read only as the whole sole ("a 12 mm sole");
+  "10 mm thicker sole" is a difference from some other sole, so it is not
+  read and the page says so (a sock amount, "2 mm thicker socks", is the
+  extra room itself and is read). Nothing leaves the computer.
 - **By Claude**, only where the studio was started with
   `footscan serve --describe-with-claude` and has an API key
   (`ANTHROPIC_API_KEY`, and `pip install anthropic`): `from_claude` sends

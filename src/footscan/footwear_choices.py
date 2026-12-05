@@ -288,12 +288,19 @@ def not_settings(text: str) -> list:
     return notes
 
 
+# "10 mm thicker sole": a sole amount given as a difference, which ``_numbers_said`` doesn't read.
+RELATIVE_SOLE = r"(?<![a-z0-9'.])\d+(?:\.\d+)? ?mm (?:thicker|thinner|more|less|extra|higher|taller|lower) (?:[a-z]+ )?sole(?![a-z0-9'])"
+
+
 def _numbers_said(t: str) -> list:
     """Amounts given in millimetres for the sole or the sock, and not said not to be wanted ("not a 30 mm
     sole"): [(where, setting, number, the words)]."""
     out = []
-    for setting, noun in (("sole_mm", "sole"), ("sock_mm", "socks?")):
-        for m in re.finditer(rf"(\d+(?:\.\d+)?) ?mm (?:thick |thicker |of |more |extra ){{0,2}}{noun}(?![a-z0-9'])", t):
+    # A sock amount is room on top of an everyday sock, so "2 mm thicker socks" is the setting itself. A sole
+    # amount is the whole sole: "10 mm thicker sole" is a difference from some other sole, not 10 mm, and is not
+    # read here (``RELATIVE_SOLE`` says so instead).
+    for setting, noun, between in (("sole_mm", "sole", "thick |of "), ("sock_mm", "socks?", "thick |thicker |of |more |extra ")):
+        for m in re.finditer(rf"(\d+(?:\.\d+)?) ?mm (?:{between}){{0,2}}{noun}(?![a-z0-9'])", t):
             out.append((m.start(), setting, float(m.group(1)), m.group(0).strip()))
         for m in re.finditer(rf"(?<![a-z0-9']){noun} (?:of |is |at |about |around ){{0,2}}(\d+(?:\.\d+)?) ?mm(?![a-z0-9'])", t):
             out.append((m.start(), setting, float(m.group(1)), m.group(0).strip()))
@@ -324,7 +331,8 @@ def from_keywords(text: str) -> dict:
 
     Each setting takes the value most of its words point to (the later mention where that is a tie); a word
     with "no", "not" or "without" just before it doesn't count. A sole or sock thickness given in millimetres
-    is taken as given when it is inside the generator's limits, and said when it isn't. Nothing at all is read
+    is taken as given when it is inside the generator's limits, and said when it isn't; a sole amount given as a
+    difference ("10 mm thicker sole") is not taken, and said (``RELATIVE_SOLE``). Nothing at all is read
     from a description that says the shoe is for a foot condition or for sport (``wanted_for``).
     """
     if wanted_for(text):
@@ -350,6 +358,10 @@ def from_keywords(text: str) -> dict:
             notes.append(f"The description points more than one way for {setting.replace('_mm', '')} ({others}): "
                          f"{value} was kept. Change it in the form if that is wrong.")
     limits = dict(sole_mm=fw.SOLE_MM, sock_mm=fw.SOCK_MM)
+    for m in re.finditer(RELATIVE_SOLE, t):
+        notes.append(f"'{m.group(0).strip()}' is an amount more or less than some other sole, not the sole's own "
+                     f"thickness: it was not read. Give the whole sole in mm ({limits['sole_mm'][0]:g} to "
+                     f"{limits['sole_mm'][1]:g} mm) or choose it in the form.")
     for _, setting, number, words in _numbers_said(t):
         lo, hi = limits[setting]
         if lo <= number <= hi:
