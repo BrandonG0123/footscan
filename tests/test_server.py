@@ -503,6 +503,7 @@ def test_calipers_saved_and_validated(servers):
     cid = make_capture(op)
     assert call(f"{op}/api/captures/{cid}/calipers", "PUT", {"length": "abc"})[0] == 400
     assert call(f"{op}/api/captures/{cid}/calipers", "PUT", {"length": 9999})[0] == 400
+    assert call(f"{op}/api/captures/{cid}/calipers", "PUT", {"length": True})[0] == 400  # not 1 mm
     st, raw, _ = call(f"{op}/api/captures/{cid}/calipers", "PUT", {"length": "149.82", "width": "", "base": 10.04})
     assert st == 200
     saved = json.loads((data / "captures" / cid / "calipers.json").read_text())
