@@ -9,7 +9,7 @@ import { MeshViewer } from "./mesh-viewer.js";
 import { parseViewerBin } from "./viewer-math.js";
 import {
   SETTING_NAMES, changeLine, choicesFrom, findingsFrom, letOutText, otherShoe, pairDifferences, pairText, shoeAbove,
-  shoeToRecord, understoodLine, valuesFrom, withPairChoices, withReading, withSuggestion,
+  shoeToRecord, understoodLine, valuesFrom, withoutSwitchedOff, withPairChoices, withReading, withSuggestion,
 } from "./clog-form.js";
 
 const $ = (id) => document.getElementById(id);
@@ -95,13 +95,16 @@ function formHtml() {
 const FIELDS = ["sole_mm", "openness_percent", "sock_mm", "length_mm", "width_mm"];
 const RADIOS = ["style", "fit", "toe", "cushion"];
 
+// Every field as it stands, a switched-off one too (the pattern's openness on a style with no windows): what is
+// laid over the form keeps it. It is left out only of what is sent (withoutSwitchedOff, in make).
 function readForm() {
   const values = { trials: $("trials").checked };
   for (const k of RADIOS) values[k] = document.querySelector(`input[name="${k}"]:checked`)?.value ?? "";
-  // (a field that is switched off, the pattern's openness on a style with no windows, is not a choice)
-  for (const k of FIELDS) values[k] = $(k).disabled ? "" : $(k).value.trim();
+  for (const k of FIELDS) values[k] = $(k).value.trim();
   return values;
 }
+
+const switchedOff = () => FIELDS.filter((k) => $(k).disabled);
 
 function writeForm(values) {
   for (const k of RADIOS) {
@@ -173,7 +176,7 @@ async function make() {
   says.textContent = "Making the shoe…";
   try {
     const r = await fetch(base, {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(choicesFrom(readForm())),
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(choicesFrom(withoutSwitchedOff(readForm(), switchedOff()))),
     });
     const out = await r.json();
     if (!r.ok) throw new Error(out.error || r.status);

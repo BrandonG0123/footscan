@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 import {
   SETTING_NAMES, changeLine, choicesFrom, findingsFrom, letOutText, otherShoe, pairDifferences, pairText, personOf, shoeAbove,
-  shoeToRecord, understoodLine, valueText, valuesFrom, withPairChoices, withReading, withSuggestion,
+  shoeToRecord, understoodLine, valueText, valuesFrom, withoutSwitchedOff, withPairChoices, withReading, withSuggestion,
 } from "../../web/assets/clog-form.js";
 
 // As /api/footwear/options sends them (the generator's own tables): the page knows no style's name itself.
@@ -17,6 +17,16 @@ const EMPTY = {
 test("an empty field is left out of the request, so the generator's own default stands", () => {
   assert.deepEqual(choicesFrom(EMPTY), { trials: false });
   assert.deepEqual(choicesFrom({ ...EMPTY, sole_mm: "  ", length_mm: null, width_mm: undefined }), { trials: false });
+});
+
+test("a switched-off field is left out of what is sent but kept in the form when a reading is laid over it", () => {
+  // the pattern's openness typed for a style with windows, then a style with none picked: the field is off
+  const form = { ...EMPTY, style: "stone", openness_percent: "35", sole_mm: "20" };
+  assert.deepEqual(choicesFrom(withoutSwitchedOff(form, ["openness_percent"])), { style: "stone", sole_mm: 20, trials: false });
+  assert.equal(form.openness_percent, "35");                                       // what is sent is a copy
+  const read = withReading(form, { cushion: "soft" });
+  assert.equal(read.openness_percent, "35");                                       // still there for a style with windows
+  assert.equal(withoutSwitchedOff(read).openness_percent, "35");                   // nothing off: all of it is sent
 });
 
 test("the form's fields are sent as the settings the studio checks: names as they are, numbers as numbers", () => {

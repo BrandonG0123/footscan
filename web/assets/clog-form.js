@@ -26,6 +26,17 @@ export function choicesFrom(values) {
   return body;
 }
 
+/**
+ * The form's values as they are sent: a field that is switched off (the pattern's openness, on a style with no
+ * windows) is no choice. The page keeps what was typed in it, so a reading, a suggestion or the other shoe's
+ * choices laid over the form don't erase it, and it counts again once a style with windows is picked.
+ */
+export function withoutSwitchedOff(values, off = []) {
+  const out = { ...values };
+  for (const k of off) out[k] = "";
+  return out;
+}
+
 /** The form's values for choices as the studio keeps them with a shoe (the other way round from choicesFrom). */
 export function valuesFrom(choices, defaults = {}) {
   const c = { ...defaults, ...(choices || {}) };
