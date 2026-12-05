@@ -71,6 +71,7 @@ import hmac
 import http.cookies
 import ipaddress
 import json
+import math
 import mimetypes
 import ntpath
 import os
@@ -329,9 +330,15 @@ def validate_mat_check(body: dict) -> dict:
     try:
         value = float(body.get("mat_check_value"))
     except (TypeError, ValueError):
-        raise BadRequest(f"mat_check_value: measure the {bar['label']} bar on the printed scan mat") from None
+        value = math.nan
+    # "NaN" and "Infinity" parse as floats but are no reading, and NaN would pass the size check below (every
+    # comparison with it is false) and then be stored, making submission.json invalid JSON.
+    if not math.isfinite(value):
+        raise BadRequest(f"mat_check_value: measure the {bar['label']} bar on the printed scan mat")
     measured_mm = value * (bar["length_mm"] / bar["value"])
-    # Fit-to-page scaling is out by 3-6 %; a ruler reads to about half a millimetre.
+    # "Fit to page" shrinks the page to the printer's paper: a Letter page on A4 by 2.7 % (215.9 -> 210 mm
+    # wide), an A4 page on Letter by 5.9 % (297 -> 279.4 mm tall), more with the printer's margins. That is
+    # 2.7-5.9 mm on the 100 mm bar, where a ruler reads to about half a millimetre.
     if abs(measured_mm - bar["length_mm"]) > mat_mod.CHECK_TOLERANCE_MM:
         raise BadRequest("mat_check_value: the scan mat was printed at the wrong size; print at 100% / actual size")
     return dict(value=value, unit=unit, mm=round(measured_mm, 2), expected_mm=bar["length_mm"])

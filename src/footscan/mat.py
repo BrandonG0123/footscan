@@ -57,7 +57,8 @@ CHECK_BARS = [
     {"unit": "in", "value": 4.0, "length_mm": 101.6, "label": "4 inches exactly"},
 ]
 CHECK_BAR_MM = CHECK_BARS[0]["length_mm"]
-# A ruler can be read to about half a millimetre; "fit to page" is out by 3-6 mm.
+# A ruler can be read to about half a millimetre; "fit to page" shrinks the 100 mm bar by 2.7 mm (a Letter
+# page on A4, 215.9 -> 210 mm wide) to 5.9 mm (A4 on Letter, 297 -> 279.4 mm tall), more with printer margins.
 CHECK_TOLERANCE_MM = 1.5
 MM_TO_PT = 72 / 25.4
 VERSION = 1

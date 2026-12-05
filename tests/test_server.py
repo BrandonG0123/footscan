@@ -125,6 +125,8 @@ def test_restarting_a_foot_clears_old_frames(servers):
     ({"mat_check_value": 4}, "wrong size"),                        # an inch reading against the cm bar
     ({"mat_check_value": 3.7, "mat_check_unit": "in"}, "wrong size"),
     ({"mat_check_value": 10, "mat_check_unit": "furlong"}, "mat_check_unit"),
+    ({"mat_check_value": "NaN"}, "mat_check_value"),               # not a reading; would make invalid JSON
+    ({"mat_check_value": "Infinity"}, "mat_check_value"),
 ])
 def test_submission_validation(servers, patch, msg):
     _, phone, _ = servers
