@@ -41,7 +41,7 @@ MACHINE_FEATURES = {"custom", "purge", ""}
 TOWER_FEATURES = {"prime tower", "wipe tower"}
 # Sparse infill is what a zone's infill setting prints (PrusaSlicer's "Internal infill" is its sparse infill). Solid
 # infill is shell: on a sloping top the slicer lays it a few layers under every step, and counted as infill it read
-# a sloped zone firmer than its setting. It counts as plastic in the zone's "solid" measure, not as infill.
+# a sloped zone firmer than its setting. It is measured apart (zone_fill's solid_infill), and as plastic in "solid".
 INFILL_FEATURES = {"sparse infill", "internal infill"}
 SOLID_INFILL_FEATURES = {"internal solid infill", "solid infill"}
 SURFACE_FEATURES = {"top surface", "bottom surface", "top solid infill", "ironing"}
