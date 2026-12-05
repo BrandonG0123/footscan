@@ -389,13 +389,16 @@ def main(argv=None) -> int:
         *[row(m) if "error" not in m else f"| {m['kind']} | {m['name']} | {m['foot']} | FAILED: {m['error']} |" for m in results],
         "",
     ]
-    if ok:
-        worst = max(ok, key=lambda m: m["p95"])
-        lines += [f"Cases: {len(results)}, failed: {len(results) - len(ok)}. Largest p95 error: {worst['p95']:.2f} mm "
-                  f"({worst['kind']}, {worst['name']}, {worst['foot']}).", ""]
+    counted = f"Cases: {len(results)}, failed: {len(results) - len(ok)}"
+    worst = max(ok, key=lambda m: m["p95"]) if ok else None
+    largest = (f"Largest p95 error: {worst['p95']:.2f} mm ({worst['kind']}, {worst['name']}, {worst['foot']})."
+               if worst else "No case ran to the end.")
+    lines += [f"{counted}. {largest}", ""]
     Path(args.output).parent.mkdir(parents=True, exist_ok=True)
     Path(args.output).write_text("\n".join(lines), encoding="utf-8")
     print(f"written: {args.output}")
+    print(largest)
+    print(counted)  # last, always (every case failing too): the line that must end "failed: 0"
     return 0 if len(ok) == len(results) else 1
 
 
