@@ -525,7 +525,8 @@ document.addEventListener("click", async (e) => {
 });
 
 // The pictures of the models (thumb.png), asked for two at a time, newest first: the studio draws each the first
-// time (a second or so), and a library of 30 new scans asking at once would fill every connection the browser
+// time (about 1 s of one core for a SYNTHETIC 4.9 MB model, as thumbnails.py records), and a library of 30 new
+// scans asking at once would fill every connection the browser
 // keeps to the studio, so Make insole would wait behind them. One already fetched is shown at once.
 const thumbs = new Map(); // src -> "queued" | "loading" | "done" | "failed"
 let thumbsLoading = 0;
