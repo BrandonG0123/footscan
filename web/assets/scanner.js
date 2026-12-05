@@ -466,7 +466,7 @@ export class Scanner {
   async ready(timeoutMs = ENCODE_WAIT_MS) {
     const until = performance.now() + timeoutMs;
     while (this.keptFrames().some((f) => !f.blob)) {
-      if (performance.now() > until) throw new Error("the photos took too long to get ready");
+      if (performance.now() > until) throw Object.assign(new Error("the photos took too long to get ready"), { encoding: true });
       await new Promise((r) => setTimeout(r, 50));
     }
   }

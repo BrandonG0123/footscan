@@ -32,7 +32,7 @@ test("saving gives up with an error when a photo never finishes encoding, so Try
   toBlob = () => {}; // never calls back
   const s = newScanner();
   s.grabFrame({}, 4, 3, INFO);
-  await assert.rejects(s.ready(120), /took too long/);
+  await assert.rejects(s.ready(120), (e) => e.encoding === true && /took too long/.test(e.message));
 });
 
 test(`the scanner keeps no more than ${MAX_FRAMES} photos, and says a side is still missing`, () => {

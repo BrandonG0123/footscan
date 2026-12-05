@@ -612,7 +612,10 @@ async function saveScan() {
     flow.scanIndex++;
     setTimeout(() => (flow.scanIndex < flow.evaluation.plan.length ? openSetup() : openSend()), fx.enabled() ? 1100 : 500);
   } catch (err) {
-    $("saving-error").textContent = `The photos did not send (${err.message}). Check your Wi-Fi, then tap Try again.`;
+    // Nothing to do with the Wi-Fi when the phone itself couldn't get the photos ready (scanner.ready).
+    $("saving-error").textContent = err.encoding
+      ? "This phone couldn't get the photos ready to send. Tap Try again. If it happens again, start this foot over."
+      : `The photos did not send (${err.message}). Check your Wi-Fi, then tap Try again.`;
     $("saving-actions").hidden = false;
   }
 }
