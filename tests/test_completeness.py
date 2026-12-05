@@ -236,3 +236,31 @@ def test_toe_tips_reads_long_triangles_where_they_are_not_where_their_corners_ar
     block = trimesh.creation.box(extents=(90.0, 250.0, 20.0))
     block.apply_translation((0.0, 125.0, 10.0))
     assert completeness._toe_tips(block) == pytest.approx(1.0, abs=0.01)
+
+
+def _two_feet_side_by_side(second: str):
+    """SYNTHETIC sole-up scan of two shaped feet apart, in two pieces: a right foot and, 130 mm to its left, a
+    ``second`` foot made 4% bigger, so that the biggest piece is not the right foot."""
+    import trimesh
+
+    right, other = synth.shaped_foot("right"), synth.shaped_foot(second)
+    other.apply_scale(1.04)
+    other.apply_translation([0, 130, 0])
+    return synth.sole_up_capture(trimesh.util.concatenate([right, other]))
+
+
+def test_of_two_feet_in_a_sole_up_scan_the_one_asked_for_is_kept_not_the_biggest():
+    placed, info = foot_prep.prepare_sole_up(_two_feet_side_by_side("left"), foot="right")
+    assert foot_prep._looks_like(placed) == "right"
+    assert completeness.measure(placed)["length_mm"] == pytest.approx(250.0, abs=3.0)  # the left one is 260
+    assert "pieces_note" in info and "pieces_warning" not in info and completeness.from_prep(info) == []
+
+
+@pytest.mark.parametrize("second,foot", [("right", "right"), ("left", None)])
+def test_two_large_pieces_with_none_clearly_this_foot_are_refused_on_arrival(second, foot):
+    """Two right feet (both look like the one asked for), or no foot given: which piece is this foot isn't
+    clear, so the scan is refused, with the steps for more than one foot in the scan."""
+    _, info = foot_prep.prepare_sole_up(_two_feet_side_by_side(second), foot=foot)
+    assert info["pieces_unclear"] and "pieces_warning" in info
+    refused = completeness.from_prep(info)
+    assert len(refused) == 1 and completeness.retake_advice(refused[0])["code"] == "not_one_foot"

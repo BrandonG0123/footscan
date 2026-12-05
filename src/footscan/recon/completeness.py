@@ -227,7 +227,8 @@ def against_others(m: dict, others: list[dict]) -> list[str]:
 def from_prep(info: dict) -> list[str]:
     """What the preparation (foot_prep) already found missing or wrong, worded for a retake: the heel's
     underside (the back of the scan far above the floor), open edges near the floor (a torn-off part), a
-    front too steep to be toes hanging up (left as scanned, so short), and a forefoot rolled onto one edge
+    front too steep to be toes hanging up (left as scanned, so short), more than one large piece with none
+    clearly this foot (foot_prep._finish_unloaded), and a forefoot rolled onto one edge
     (the insole would fill under the raised side: a wedge, which a first fit must not have). Make insole
     warns about the same (foot_prep.plausibility); on arrival they refuse the scan."""
     from . import foot_prep
@@ -250,6 +251,10 @@ def from_prep(info: dict) -> list[str]:
             out.append(f"PART OF THE FOOT IS MISSING: the scan is torn open near the floor "
                        f"({info['open_edges_near_floor_mm']:.0f} mm of open edges), where the toes, the heel or a side "
                        "should be. Scan again, covering the whole foot.")
+    if info.get("pieces_unclear"):
+        out.append("THIS ISN'T ONE WHOLE FOOT: the scan is in more than one large piece, and it isn't clear which "
+                   "one is this foot. Both feet may have been caught, or part of the bed. Scan again with only this "
+                   "foot in view, the other foot well out of the way.")
     sides = info.get("ball_sides_above_floor_mm")
     if sides and abs(sides["plus_x"] - sides["minus_x"]) > foot_prep.BALL_ROLL_WARN_MM:
         out.append(f"THE FOREFOOT WAS ROLLED ONTO ONE EDGE: one side of the ball of the foot is "

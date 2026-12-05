@@ -960,7 +960,8 @@ def prepare_sole_up(mesh, up: str = "y", trim_mm: float | None = LEG_TRIM_MM, fo
        down and the shin stands up from it, as if standing (but unloaded).
     2. Keep the bottom ``SOLE_UP_KEEP_MM`` (the foot and some shin; the rest
        of the leg goes), or less if a bed is found nearer (``_bed_height``),
-       and the biggest connected piece.
+       and the biggest connected piece (of several large ones, the one that looks like ``foot``:
+       ``_finish_unloaded``).
     3. Rest it on a flat floor (``rest_on_hull``): the heel and the ball of
        the foot touch, the arch stays as high as it was scanned; then stand
        it on the tripod (the heel and both sides of the ball, ``_settle_floor``).
@@ -983,10 +984,13 @@ def prepare_sole_up(mesh, up: str = "y", trim_mm: float | None = LEG_TRIM_MM, fo
         info["bed_found_mm"] = round(bed, 1)
     m.update_faces(m.triangles_center[:, 2] < keep)
     m.remove_unreferenced_vertices()
-    return _finish_unloaded(m, info, track, trim_mm)
+    return _finish_unloaded(m, info, track, trim_mm, foot)
 
 
-def _finish_unloaded(m, info, track, trim_mm):
+UNLOADED_OTHER_PIECE = 0.2  # a second piece at least this share of the biggest's area: more than stray bits
+
+
+def _finish_unloaded(m, info, track, trim_mm, foot: str | None = None):
     """An unloaded foot already turned sole-down, leg up: the rest of a sole scan's preparation.
 
     Split into 2 mm triangles (after any cuts: what's cut needn't be), keep
@@ -994,11 +998,48 @@ def _finish_unloaded(m, info, track, trim_mm):
     (``rest_on_hull(by="contact")``), then stand it on the tripod (heel and both sides of the ball), turn the
     toes to +y, lay toes that hang up flat (``_lay_toes_flat``), centre it and
     trim the leg.
+
+    With more than one large piece (each at least ``UNLOADED_OTHER_PIECE`` of the biggest: both feet, or a foot
+    and part of the bed), the biggest isn't simply taken: each is prepared as above and the one whose arch is on
+    ``foot``'s inner side (``_looks_like``) is kept, as with two foam prints. When that isn't clear (no piece looks
+    like ``foot``, or more than one does, or ``foot`` isn't given), the biggest is kept and ``pieces_unclear`` is
+    set: Make insole warns, and the studio refuses the scan on arrival (completeness.from_prep).
     """
     m = _densify(m, info)
-    m, other = _largest_piece(m)
-    if other > 0.2:
-        info["pieces_warning"] = "the scan had more than one large piece; the biggest was used"
+    largest, other = _largest_piece(m)
+    if other <= UNLOADED_OTHER_PIECE:
+        return _place_unloaded(largest, info, track, trim_mm)
+    pieces = _pieces(m)
+    results, failed = [], None
+    for mask, area in pieces:
+        if area < UNLOADED_OTHER_PIECE * pieces[0][1]:
+            break
+        piece = m.copy()
+        piece.update_faces(mask)
+        piece.remove_unreferenced_vertices()
+        try:
+            placed, pinfo = _place_unloaded(piece, dict(info), [track[0].copy()], trim_mm)
+        except FootPrepError as e:  # a piece that can't stand as a foot (part of the bed) isn't this foot
+            failed = failed or e
+            continue
+        results.append((placed, pinfo, _looks_like(placed)))
+    if not results:
+        raise failed
+    match = [r for r in results if foot in ("left", "right") and r[2] == foot]
+    if len(match) == 1:
+        placed, pinfo, _ = match[0]
+        pinfo["pieces_note"] = f"the scan had more than one large piece: used the one that looks like a {foot} foot"
+        return placed, pinfo
+    placed, pinfo, _ = results[0]
+    pinfo["pieces_warning"] = ("the scan had more than one large piece and it isn't clear which is the "
+                               f"{foot or 'chosen'} foot: the biggest was used. Scan again with only this foot in view")
+    pinfo["pieces_unclear"] = True
+    return placed, pinfo
+
+
+def _place_unloaded(m, info, track, trim_mm):
+    """One piece of an unloaded sole scan (split, sole down): speckle out, rested, stood on the tripod, toes to +y,
+    toes laid flat, centred, the leg trimmed (``_finish_unloaded``'s steps after the piece is chosen)."""
     m = _denoise(m, info)
     placed, tip, T = rest_on_hull(m, by="contact")
     T = _settle_floor(placed, info, unloaded=True) @ T
@@ -1125,7 +1166,7 @@ def prepare_sole_hanging(mesh, up: str = "y", trim_mm: float | None = LEG_TRIM_M
     m.update_faces(m.triangles_center[:, 2] < SOLE_UP_KEEP_MM)
     m.remove_unreferenced_vertices()
     m = _one_foot(m, foot, info)
-    return _finish_unloaded(m, info, track, trim_mm)
+    return _finish_unloaded(m, info, track, trim_mm, foot)
 
 
 # Legs flat, both legs lie on the bed, so a box drawn loosely takes in both feet; side by side they often

@@ -429,7 +429,14 @@ the retake and Import 3D lists under the error. What refuses a scan:
   outline against 246.4 x 102.3 mm for the right foot's scan that afternoon,
   and passed every check before this one.
 - **Not one whole foot**: the outline's length or width/length is outside an
-  adult foot's (180-330 mm, 0.28-0.50), e.g. both feet caught together.
+  adult foot's (180-330 mm, 0.28-0.50), e.g. both feet caught together. Also
+  a sole scan in more than one large piece (the second at least a fifth of
+  the biggest's area) where it isn't clear which piece is this foot: each is
+  prepared and the one whose arch is on this foot's inner side is kept, as
+  with two foam prints; if none or both look like it, the scan is refused
+  (Make insole keeps the biggest and warns). SYNTHETIC: a right and a 4%
+  bigger left `shaped_foot` side by side, asked for the right, used to keep
+  the left; now the right (tests/test_completeness.py).
 - **The studio couldn't prepare it at all** (no foot found on the floor).
 
 The end-shape thresholds were set on SYNTHETIC scans (tests/synth.py's
