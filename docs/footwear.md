@@ -179,7 +179,8 @@ anything is typed:
   generator's lists, and is then held to the form's rules whatever it says:
   a value outside the limits is dropped and said; a choice is kept only if
   the words it was read from are in the description as the person wrote it
-  (whole words); those words are the only text shown from the answer; and
+  (whole words); those words, cut from the description as the person typed
+  them, are the only text shown from the answer; and
   an amount the person gave no figure for ("a chunky sole" read as 30 mm) is
   shown as Claude's own number. If it can't be reached or declines, the
   keyword reader reads the description and the page says why.

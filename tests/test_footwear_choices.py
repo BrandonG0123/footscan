@@ -284,10 +284,18 @@ def test_claudes_choices_are_kept_with_the_persons_own_words_they_were_read_from
                                              read_from=dict(style="breezy for summer", fit="Loads of room", sole_mm="chunky sole"))))
     assert r["read_by"] == "claude" and r["settings"] == dict(style="vent", fit="roomy", sole_mm=26.0)
     assert r["understood"] == [dict(setting="style", value="vent", words=["breezy for summer"], judgment=None),
-                               dict(setting="fit", value="roomy", words=["Loads of room"], judgment=None),
+                               dict(setting="fit", value="roomy", words=["loads of room"], judgment=None),
                                dict(setting="sole_mm", value=26.0, words=["chunky sole"],
                                     judgment="26 mm is Claude's own number for those words")]
     assert r["notes"] == []
+
+
+def test_the_words_shown_for_claudes_choice_are_the_persons_own_not_claudes_copy_of_them():
+    text = "Make it AIRY. Lots of room, please; a 30mm sole and don\u2019t skimp"
+    r = fc.from_claude(text, _Client(_answer(style="vent", fit="roomy", sole_mm=30, not_settings=["DON'T skimp"],
+                                             read_from=dict(style="airy", fit="lots  of ROOM", sole_mm="30MM Sole"))))
+    assert [u["words"] for u in r["understood"]] == [["AIRY"], ["Lots of room"], ["30mm sole"]]
+    assert "Asked for, but not something this shoe can be set to: 'don\u2019t skimp'." in r["notes"]
 
 
 def test_a_choice_claude_cannot_show_the_persons_words_for_is_not_set():

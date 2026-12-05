@@ -539,13 +539,19 @@ def from_claude(text: str, client=None) -> dict:
     said = _words(text)
 
     def in_description(words) -> str | None:
-        """The words, if they are in the description as the person wrote it (whole words), else None."""
+        """The words, if they are in the description (whole words), as the person wrote them: the span of the
+        description itself, never Claude's copy of it ("Loads of room" from Claude, "loads of room" typed, shows
+        "loads of room"). None if they aren't there."""
         if not isinstance(words, str) or len(words) > 80:
             return None
         sought = _words(words).strip(" |#")
         if not sought or not re.search(rf"(?<![a-z0-9']){re.escape(sought)}(?![a-z0-9'])", said):
             return None
-        return words.strip()
+        # the same words in the typed text: any case, any punctuation or spacing between them, either apostrophe
+        apostrophe, edge = "['\u2019]", "a-z0-9'\u2019"
+        parts = [re.escape(w).replace("'", apostrophe) for w in re.findall(r"[a-z0-9'.]+", sought)]
+        mine = re.search(rf"(?<![{edge}]){f'[^{edge}]+'.join(parts)}(?![{edge}])", text, re.IGNORECASE)
+        return mine.group(0) if mine else sought
 
     settings, understood, notes = {}, [], []
     read_from = answer.get("read_from") if isinstance(answer.get("read_from"), dict) else {}
