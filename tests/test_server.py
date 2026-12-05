@@ -196,6 +196,18 @@ def test_studio_key_opens_the_studio_from_any_device(servers):
     assert call(f"{phone}/api/submissions", headers={"Cookie": "footscan_studio=wrong"})[0] == 403
 
 
+def test_a_key_or_token_with_non_ascii_characters_is_just_a_wrong_key(servers):
+    """A wrong key with an accented letter in it gets the same locked page and 403 as any wrong key."""
+    _, phone, _ = servers
+    status, page, headers = call(f"{phone}/studio/?key=caf%C3%A9")
+    assert status == 403 and b"Studio locked" in page
+    assert call(f"{phone}/api/submissions", headers={"X-Studio-Key": "caf\u00e9"})[0] == 403
+    assert call(f"{phone}/api/submissions", headers={"Cookie": "footscan_studio=caf\u00e9"})[0] == 403
+    sub = body(call(f"{phone}/api/submissions", "POST", PERSON))
+    tok = {"X-Upload-Token": "caf\u00e9"}
+    assert call(f"{phone}/api/submissions/{sub['id']}/scans/right-swb/start", "POST", {}, tok)[0] == 403
+
+
 def test_research_capture_roundtrip(servers):
     op, _, data = servers
     setup = {"foot": "right", "condition": "fwb", "session": "S1", "load_kg": 38.5, "method": "bare_skin"}

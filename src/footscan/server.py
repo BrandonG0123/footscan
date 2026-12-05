@@ -354,6 +354,15 @@ def new_id(prefix: str, data_dir: Path) -> str:
 
 # ---- handler ---------------------------------------------------------------
 
+def same_secret(given: str, expected: str) -> bool:
+    """Compare a key or token someone sent with ours in constant time.
+
+    Compared as UTF-8 bytes: hmac.compare_digest refuses two str values unless both are plain ASCII, and a
+    header, cookie or ?key= can carry any character, so a stray accented letter would raise instead of being a
+    wrong key (a JSON error where the locked page should be)."""
+    return hmac.compare_digest(given.encode("utf-8", "surrogateescape"), expected.encode("utf-8", "surrogateescape"))
+
+
 def is_loopback(handler) -> bool:
     """True only for a request made directly on this computer.
 
@@ -813,7 +822,7 @@ def make_handler(web_dir: Path = WEB_DIR, data_dir: Path = DATA_DIR, local_check
                 return False
             jar = http.cookies.SimpleCookie(self.headers.get("Cookie", ""))
             got = jar.get("footscan_studio")
-            return bool(got) and hmac.compare_digest(got.value, studio_key)
+            return bool(got) and same_secret(got.value, studio_key)
 
         def has_studio_key(self) -> bool:
             """Key in a header or in ?key=. Cookies can be blocked or cleared
@@ -822,10 +831,10 @@ def make_handler(web_dir: Path = WEB_DIR, data_dir: Path = DATA_DIR, local_check
             if not studio_key:
                 return False
             header = self.headers.get("X-Studio-Key", "")
-            if header and hmac.compare_digest(header, studio_key):
+            if header and same_secret(header, studio_key):
                 return True
             given = query_param(self.path, "key")
-            return bool(given) and hmac.compare_digest(given, studio_key)
+            return bool(given) and same_secret(given, studio_key)
 
         def host_is_loopback_name(self) -> bool:
             """The address the browser typed is this computer's own name.
@@ -850,7 +859,7 @@ def make_handler(web_dir: Path = WEB_DIR, data_dir: Path = DATA_DIR, local_check
             agent = self.headers.get("User-Agent", "")
             if not sent or not studio_key or "CFNetwork" not in agent or "Mozilla" in agent:
                 return
-            ok = hmac.compare_digest(sent.encode("utf-8", "surrogateescape"), studio_key.encode("utf-8"))
+            ok = same_secret(sent, studio_key)
             app_seen.note(ok, self.client_id(), method, path)
 
         def is_operator(self) -> bool:
@@ -1412,7 +1421,7 @@ def make_handler(web_dir: Path = WEB_DIR, data_dir: Path = DATA_DIR, local_check
         def require_token(self, meta: dict):
             token = self.headers.get("X-Upload-Token", "")
             expected = meta.get("upload_token")
-            if not expected or not hmac.compare_digest(token, expected):
+            if not expected or not same_secret(token, expected):
                 raise Forbidden("upload closed or invalid upload token")
 
         def api_submissions(self, method: str, p: list[str]):
