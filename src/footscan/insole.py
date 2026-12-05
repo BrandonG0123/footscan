@@ -1770,7 +1770,7 @@ def write_3mf(mesh, path: Path, title: str, notes: str, bed_mm: float = 256.0, e
         f'<metadata name="Title">{escape(title)}</metadata>'
         '<metadata name="Application">footscan</metadata>'
         f'<metadata name="Description">{escape(notes)}</metadata>'
-        # attribute values quoted by quoteattr: a title with a quote in it (a capture's own name) stays well formed
+        # attribute values quoted by quoteattr: a title with a quote in it stays well formed
         + "".join(f'<metadata name={quoteattr(k)}>{escape(v)}</metadata>' for k, v in (metadata or {}).items())
         + '<resources><object id="1" type="model" name=' + quoteattr(title) + '><mesh>'
         f"<vertices>{verts}</vertices><triangles>{tris}</triangles>"
