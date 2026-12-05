@@ -1,5 +1,5 @@
 // Studio: the capture library (captures.html): each capture's card, Make insole, saved shoes, comparisons.
-import { ask, esc } from "/assets/studio.js";
+import { ask, esc, personOf } from "/assets/studio.js";
 const $ = (id) => document.getElementById(id);
 const KIND_BADGE = { sole_up: `<span class="badge">sole up</span>`, sole_hanging: `<span class="badge">legs flat</span>`,
   impression: `<span class="badge">foam print</span>` };
@@ -359,7 +359,9 @@ document.addEventListener("submit", async (e) => {
 // Repeatability: compare this scan with another of the same foot (recon/compare.py)
 function compareHtml(c) {
   if (!c.foot || !(c.mesh || c.status === "complete")) return "";
-  const others = all.filter((o) => o.capture_id !== c.capture_id && o.foot === c.foot && (o.mesh || o.status === "complete"));
+  // the same person's scans only: the studio refuses to compare two people's feet
+  const others = all.filter((o) => o.capture_id !== c.capture_id && o.foot === c.foot && personOf(o) === personOf(c)
+    && (o.mesh || o.status === "complete"));
   if (!others.length) return "";
   return `<p class="btn-row" style="margin:8px 0 0">
     <select data-compare-with="${esc(c.capture_id)}" aria-label="Another scan of the same foot to compare with">
