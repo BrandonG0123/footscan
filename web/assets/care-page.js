@@ -21,10 +21,14 @@ const load = () => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch {} };
 let state = Object.assign({ revision: "", start: "", days: {}, stopped: null, reviews: [] }, load());
 
-function dayNumber() {
-  if (!state.start) return null;
-  const ms = new Date().setHours(0, 0, 0, 0) - new Date(state.start + "T00:00").getTime();
-  return Math.floor(ms / 86400000) + 1;
+// Which day of the plan today is: calendar days since the start date, plus one. Counted on the dates themselves
+// (as UTC midnights, which are always 24 h apart), not on local midnights: a local day is 23 h long when the clocks
+// go forward, and flooring that would put the person a day behind.
+export function dayNumber(start = state.start, now = new Date()) {
+  if (!start) return null;
+  const [y, m, d] = String(start).split("-").map(Number);
+  const days = Math.round((Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) - Date.UTC(y, m - 1, d)) / 86400000);
+  return Number.isFinite(days) ? days + 1 : null;
 }
 
 function evaluateStop() {
@@ -126,15 +130,23 @@ $("btn-reset").addEventListener("click", () => {
   save(); render();
 });
 
-const syncResume = () => ($("btn-resume").disabled = !($("reviewed-ack").checked && $("reviewer").value.trim()));
+const signedOff = () => $("reviewed-ack").checked && !!$("reviewer").value.trim();
+const syncResume = () => ($("btn-resume").disabled = !signedOff());
 $("reviewer").addEventListener("input", syncResume);
 $("reviewed-ack").addEventListener("change", syncResume);
 $("btn-resume").addEventListener("click", () => {
+  // Checked again here, not only through the button's disabled state: a stop is only cleared by a sign-off made for it.
+  if (!state.stopped || !signedOff()) { syncResume(); return; }
   state.reviews.push({ at: new Date().toISOString(), by: $("reviewer").value.trim(), reason: state.stopped });
   // Resuming starts the protocol again from day 1: the flagged entries stay in the review log.
   state = { ...state, days: {}, start: "", stopped: null };
+  // The sign-off was for this stop only. Clear it, so a later stop needs a new one.
+  $("reviewed-ack").checked = false;
+  $("reviewer").value = "";
+  $("stop").querySelector("details").open = false;
+  syncResume();
   save(); render();
 });
 
 render();
-import("/assets/interact.js").then(({ growBars }) => growBars($("ramp")));
+import("/assets/interact.js").then(({ growBars }) => growBars($("ramp")), () => {}); // the bars' grow-in is decoration only
