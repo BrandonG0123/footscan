@@ -17,7 +17,7 @@ reconstructions are; mm, cm or m are detected. It writes:
 | `right-insole.3mf` | Open in Bambu Studio (or Orca, Prusa). Millimetres, one closed solid, already flat on the bed and centred; turned to the diagonal if it's too long to lie straight. Geometry only: you choose printer and filament settings. |
 | `right-insole.stl` | The same shape, for other tools. |
 | `right-insole-summary.html` | The clinician summary sheet (SAFETY.md requirement 1): device parameters (posting 0°), scan measurements, warnings, sign-off block, break-in and stop rule. Print it. |
-| `print-notes.txt` | Starting points for TPU. Untested on this design (that's Phase 5). |
+| `print-notes.txt` | Starting points for TPU. Untested on this design (that's Phase 5). Starts "SYNTHETIC TEST GEOMETRY" when made from synthetic geometry. |
 | `right-insole-template.pdf` | The insole at full size on paper (US Letter, or `--paper a4`): check the outline in the shoe before a long print. See *The paper template* below. |
 | `right-insole-arch-trial.3mf` | Only with `--trial`: the insole's midfoot on its own, to print first. See *The arch trial* below. |
 | `right-insole.json` | Everything above as data. |

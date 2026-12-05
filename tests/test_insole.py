@@ -180,6 +180,8 @@ def test_the_3mf_is_millimetres_one_closed_object_on_the_bed(right, tmp_path):
     sheet = open(files["summary"]).read()
     for must in ("NOT A MEDICAL DEVICE", "Rearfoot posting", "Approved for", "Stop at once", "SYNTHETIC TEST GEOMETRY"):
         assert must in sheet
+    notes = open(files["notes"], encoding="utf-8").read()       # the print notes say synthetic too
+    assert notes.startswith("SYNTHETIC TEST GEOMETRY, not a foot. ") and "NOT A MEDICAL DEVICE" in notes
 
 
 @pytest.mark.parametrize("length,width,fits,how", [(200, 80, True, "straight"), (248, 102, True, "straight"), (260, 60, True, "diagonal"), (253, 102, False, None), (320, 120, False, None)])

@@ -1399,9 +1399,10 @@ UNTESTED = ("No shoe from this design has been printed or worn yet. Its thicknes
 BREAK_IN_HTML = insole_mod.BREAK_IN_HTML
 
 
-def print_notes(shoe: Shoe) -> str:
+def print_notes(shoe: Shoe, synthetic: bool = False) -> str:
+    """The print notes file. A shoe made from synthetic geometry starts with ``SYNTHETIC_TAG``, as its 3MF does."""
     r = shoe.report
-    return f"""Footscan clog ({shoe.foot} foot): print notes
+    return f"""{SYNTHETIC_TAG if synthetic else ""}Footscan clog ({shoe.foot} foot): print notes
 NOT A MEDICAL DEVICE. For walking and casual wear only, not for sport. Break-in as on the summary sheet.
 
 {UNTESTED}
@@ -1554,7 +1555,7 @@ def write_outputs(shoe: Shoe, out_dir: Path, name: str, label: str, synthetic: b
     files = dict(threemf=threemf, stl=stl, summary=out / f"{name}-summary.html",
                  notes=out / f"{name}-print-notes.txt", json=out / f"{name}.json")
     files["summary"].write_text(summary_html(shoe, label, synthetic), encoding="utf-8")
-    files["notes"].write_text(print_notes(shoe), encoding="utf-8")
+    files["notes"].write_text(print_notes(shoe, synthetic), encoding="utf-8")
     files["json"].write_text(json.dumps(dict(synthetic=synthetic, made_from=label, params=asdict(shoe.params), **shoe.report),
                                         indent=2), encoding="utf-8")
     for view, img in pictures(shoe).items():

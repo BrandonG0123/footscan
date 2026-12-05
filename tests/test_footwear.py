@@ -688,6 +688,8 @@ def test_the_files_carry_the_safety_rules_and_say_what_is_untested(curved, shod,
     notes = open(files["notes"], encoding="utf-8").read()
     assert "NOT A MEDICAL DEVICE" in notes and "not for sport" in notes and fw.UNTESTED in notes
     assert "100%" in notes and f"{shod.report['length_mm']} x {shod.report['width_mm']}" in notes
+    assert notes.startswith(fw.SYNTHETIC_TAG)          # a synthetic shoe's notes say so, as its 3MF does
+    assert "SYNTHETIC" not in fw.print_notes(shod)
 
     back = insole.read_3mf(files["threemf"])
     assert back["unit"] == "millimeter" and len(back["faces"]) == len(shod.mesh.faces)

@@ -34,7 +34,7 @@ per shoe:
 | `right-clog.3mf` | Open in Bambu Studio (or Orca, Prusa). Millimetres, one closed solid, sole down on the bed, turned to the angle that fits. Geometry only: you choose printer and filament settings. |
 | `right-clog.stl` | The same shape, for other tools. |
 | `right-clog-summary.html` | The summary sheet: what the shoe was made to, which numbers are a standard shape rather than this foot, the footbed's first-fit parameters (posting 0°), warnings, the clinician's sign-off block, break-in and stop rule. Print it. |
-| `right-clog-print-notes.txt` | Starting points for TPU 95A. Untested. |
+| `right-clog-print-notes.txt` | Starting points for TPU 95A. Untested. Starts "SYNTHETIC TEST GEOMETRY" when made from synthetic geometry, as the 3MF and sheet do. |
 | `right-clog.json` | Everything above as data. |
 | `right-clog-views.png` | Six pictures on one sheet (side, three-quarter, top, sole, back, front), and one file per view. |
 | `right-clog-trial-*.3mf`, `right-clog-trials.txt` | With `--trials`: the print-trial pieces and their sheet. |
