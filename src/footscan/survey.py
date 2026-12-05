@@ -39,7 +39,7 @@ SECTIONS = [
             {"id": "adult", "type": "single", "label": "Are you 18 or older?", "required": True,
              "options": [["yes", "Yes"], ["no", "No"]]},
             {"id": "guardian", "type": "confirm", "required": True, "show_if": {"adult": ["no"]},
-             "label": "A parent or guardian has read the four points above and says this scan is OK."},
+             "label": "A parent or guardian has read the four points on the first page and says this scan is OK."},
             {"id": "conditions", "type": "multi", "required": True, "exclusive": "none",
              "label": "Do any of these sound like you?",
              "options": [
