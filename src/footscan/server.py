@@ -598,9 +598,14 @@ def make_handler(web_dir: Path = WEB_DIR, data_dir: Path = DATA_DIR, local_check
                  studio_key: str | None = None, secure_cookie: bool = False,
                  submissions_per_hour: int = SUBMISSIONS_PER_HOUR, allow_indexing: bool = True,
                  public: bool = False, cert_fingerprint: str | None = None, describe_with_claude: bool = False,
-                 second_look=None):
+                 second_look=None, tls: bool | None = None):
     """``second_look``: None, or what looks at each sole scan that passes the studio's own checks
-    (second_look.look where the studio was started with --check-scans-with-claude): see check_completeness."""
+    (second_look.look where the studio was started with --check-scans-with-claude): see check_completeness.
+    ``tls``: this server itself speaks HTTPS (default: as ``secure_cookie``). They differ under --public without
+    --https: the tunnel's public address is HTTPS, so cookies are Secure, but this computer's own port is plain
+    HTTP, and an address on the Wi-Fi must say so."""
+    if tls is None:
+        tls = secure_cookie
     runner = recon_jobs.ReconRunner()
     # This computer's Tailscale address, asked of the tailscale command at most once a minute: a stuck
     # tailscaled costs 3 s a try (on Windows up to 5 s more reading Tailscale's adapter), and each "Show the
@@ -1376,7 +1381,7 @@ def make_handler(web_dir: Path = WEB_DIR, data_dir: Path = DATA_DIR, local_check
                 checkout=checkout_version(ROOT), python=sys.version.split()[0],
                 system=f"{platform.system()} {platform.release()}".strip(),
                 started=started_at, up_s=round(time.monotonic() - started_clock),
-                address=dict(host=host, port=port, https=secure_cookie, public=public,
+                address=dict(host=host, port=port, https=tls, public=public,
                              phones_can_connect=self.studio_info()["phones_can_connect"],
                              tailscale=self.other_addresses(None) if host in ("0.0.0.0", "::") else []),
                 data=dict(folder=str(data_dir), disk=disk,
@@ -1400,13 +1405,13 @@ def make_handler(web_dir: Path = WEB_DIR, data_dir: Path = DATA_DIR, local_check
 
         def studio_info(self) -> dict:
             host, port = self.server.server_address[:2]
-            scheme = "https" if secure_cookie else "http"
+            scheme = "https" if tls else "http"
             reachable = host not in ("127.0.0.1", "localhost", "::1")
             ip = lan_ip() if host in ("0.0.0.0", "::") else host
             return dict(
                 scan_url=f"{scheme}://{ip}:{port}/" if reachable and ip else None,
-                https=secure_cookie,
-                phones_can_connect=reachable and secure_cookie,
+                https=tls,
+                phones_can_connect=reachable and tls,
             )
 
         # -- customer submissions ------------------------------------------
@@ -2946,7 +2951,7 @@ def serve(host: str = "127.0.0.1", port: int = 8765, https: bool = False, public
                            secure_cookie=https or public, local_check=never_local if public else is_loopback,
                            allow_indexing=allow_indexing, public=public, cert_fingerprint=cert_fp,
                            describe_with_claude=describe_with_claude,
-                           second_look=_second_look_by_claude if check_scans_with_claude else None)
+                           second_look=_second_look_by_claude if check_scans_with_claude else None, tls=https)
     ctx = None
     if https:
         ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)

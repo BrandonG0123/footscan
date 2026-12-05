@@ -2846,3 +2846,34 @@ def test_the_owners_default_saved_shoe_isnt_put_on_another_persons_foot(servers)
                 {"Content-Type": "application/octet-stream"})[0] == 200
     r = body(call(f"{op}/api/captures/{cid}/insole", "POST", {}))
     assert r["shoe"] is None and r["outline_shape"] == "generic", r
+
+
+def test_a_public_studio_without_https_says_its_own_port_is_plain_http(tmp_path, monkeypatch):
+    """--public alone: the tunnel's address is HTTPS (so cookies are Secure), but this computer's port is not, so
+    the studio's own address must not be reported as https."""
+    from footscan import server
+
+    made = {}
+    real = server.make_handler
+
+    def keep(*a, **k):
+        made["handler"] = real(*a, **k)
+        return made["handler"]
+
+    def stop(self, *a, **k):
+        self.server_close()
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(server, "load_studio_key", lambda path: KEY)
+    monkeypatch.setattr(server, "make_handler", keep)
+    serve_forever = server.StudioServer.serve_forever
+    monkeypatch.setattr(server.StudioServer, "serve_forever", stop)
+    server.serve(port=0, public=True, data_dir=tmp_path)
+    monkeypatch.setattr(server.StudioServer, "serve_forever", serve_forever)
+    httpd = StudioServer(("127.0.0.1", 0), made["handler"])
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    try:
+        info = body(call(f"http://127.0.0.1:{httpd.server_address[1]}/api/studio", headers={"X-Studio-Key": KEY}))
+        assert info["https"] is False and info["phones_can_connect"] is False
+    finally:
+        httpd.shutdown()
