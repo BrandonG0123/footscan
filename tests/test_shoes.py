@@ -225,6 +225,16 @@ def test_two_long_names_that_differ_only_at_the_end_stay_two_saved_shoes(tmp_pat
     assert longest == "x" * shoes.NAME_MAX + "-" + "y" * shoes.SIZE_MAX
 
 
+def test_a_name_whose_symbols_spell_out_too_long_is_told_so_not_that_it_has_no_letters():
+    """"㎑" is one character but "khz" in the id: 30 of them are within NAME_MAX and make 90 letters."""
+    from footscan import shoes
+
+    with pytest.raises(shoes.ShoeLibraryError, match="too long"):
+        shoes.shoe_id("\u3391" * 30, "US 9.5")
+    with pytest.raises(shoes.ShoeLibraryError, match="some letters or numbers"):
+        shoes.shoe_id("!!!", "US 9.5")
+
+
 def test_a_mistyped_shoe_scan_is_reported_as_a_missing_file(tmp_path, capsys):
     from footscan import cli
 
