@@ -133,7 +133,9 @@ def prompt(kind: str) -> str:
     from .recon import completeness, foot_prep
 
     how = {"sole_up": "lying face down with the knee bent and the sole to the ceiling",
-           "sole_hanging": "sitting with the legs out flat and the heel resting on the bed"}.get(kind, "")
+           # as the capture app tells the person (PrepSheet.swift, ScanStore.swift)
+           "sole_hanging": "lying face down with the legs straight and the feet just past the end of the bed, "
+                           "hanging relaxed"}.get(kind, "")
     problems = "\n".join(f"- {code}: {what}" for code, _, what in LOOKS_FOR)
     return f"""You are checking one 3D scan of the sole of a person's foot, made with an iPhone (Apple Object Capture), \
 before a program makes a 3D-printed insole from it. The person scanned it {how}. An insole made from a bad scan is \

@@ -59,6 +59,15 @@ def test_the_prompt_asks_about_the_scan_never_the_foot():
         assert f"- {code}: " in p
 
 
+def test_the_prompt_describes_each_sole_pose_as_the_capture_app_tells_the_person():
+    """A legs-straight sole scan is made lying face down, the feet past the end of the bed (the app's prep
+    sheet), not sitting with the heel on the bed: told that, Claude would look for a heel flattened by a bed."""
+    hanging = sl.prompt("sole_hanging")
+    assert "lying face down with the legs straight and the feet just past the end of the bed" in hanging
+    assert "sitting" not in hanging and "heel resting" not in hanging
+    assert "knee bent and the sole to the ceiling" in sl.prompt("sole_up")
+
+
 def test_keep_is_kept_and_any_problems_with_it_are_dropped():
     answer, _ = ask(dict(verdict="keep", problems=[dict(code="torn", seen="A small dent.")], looked_at="Fine"))
     assert answer == dict(verdict="keep", problems=[], looked_at="Fine.", model=sl.MODEL)
