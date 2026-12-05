@@ -103,6 +103,32 @@ def link_or_copy(src: Path, dst: Path) -> None:
         shutil.copy2(src, dst)
 
 
+def photo_size(path: Path) -> tuple[int, int] | None:
+    """(width, height) of a photo as stored, None if it can't be read. A JPEG's comes from its frame header
+    without decoding the picture; any other file is decoded. As stored: the EXIF orientation tag is not applied,
+    as COLMAP doesn't apply it (markers.imread_as_stored)."""
+    import cv2
+
+    try:
+        data = Path(path).read_bytes()
+    except OSError:
+        return None
+    if data[:2] == b"\xff\xd8":  # JPEG: segments of marker, length, contents until the frame header (SOFn)
+        i = 2
+        while i + 9 <= len(data) and data[i] == 0xFF:
+            marker = data[i + 1]
+            if marker == 0xFF:  # fill byte before a marker
+                i += 1
+                continue
+            if 0xC0 <= marker <= 0xCF and marker not in (0xC4, 0xC8, 0xCC):  # a frame header, not a table
+                h, w = int.from_bytes(data[i + 5:i + 7], "big"), int.from_bytes(data[i + 7:i + 9], "big")
+                return (w, h) if w and h else None
+            i += 2 + int.from_bytes(data[i + 2:i + 4], "big")
+        return None
+    img = markers.imread_as_stored(path, cv2.IMREAD_GRAYSCALE)
+    return None if img is None else (img.shape[1], img.shape[0])
+
+
 def stage_images(capture_dir: Path, names: list[str], out: Path) -> tuple[Path, list[str], dict]:
     """Put every photo the right way up in <recon>/images/ (links, or rotated copies).
 
@@ -125,10 +151,10 @@ def stage_images(capture_dir: Path, names: list[str], out: Path) -> tuple[Path, 
     staged.mkdir(parents=True, exist_ok=True)
     sizes = {}
     for n in names:
-        img = cv2.imread(str(capture_dir / n), cv2.IMREAD_REDUCED_GRAYSCALE_8)
-        if img is None:
-            continue
-        sizes[n] = (img.shape[1], img.shape[0])  # an eighth-size decode: enough to compare sizes, 64x faster
+        # the full size (an eighth-size decode rounds 4032 and 4030 to one size), as COLMAP will read it
+        sz = photo_size(capture_dir / n)
+        if sz is not None:
+            sizes[n] = sz
     if not sizes:
         raise RuntimeError("none of the photos could be read")
     main = Counter(sizes.values()).most_common(1)[0][0]
@@ -139,7 +165,7 @@ def stage_images(capture_dir: Path, names: list[str], out: Path) -> tuple[Path, 
             link_or_copy(capture_dir / n, staged / n)
             kept.append(n)
         elif sz == (main[1], main[0]):
-            img = cv2.imread(str(capture_dir / n), cv2.IMREAD_COLOR)
+            img = markers.imread_as_stored(capture_dir / n, cv2.IMREAD_COLOR)  # the copy carries no EXIF tag
             cv2.imwrite(str(staged / n), cv2.rotate(img, cv2.ROTATE_90_CLOCKWISE), [cv2.IMWRITE_JPEG_QUALITY, 97])
             kept.append(n)
             rotated.append(n)

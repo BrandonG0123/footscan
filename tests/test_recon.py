@@ -308,3 +308,62 @@ def test_footscan_accuracy_names_the_capture_and_says_when_it_is_synthetic(tmp_p
     out = capsys.readouterr().out
     assert out.startswith(f"{capture}: accuracy vs calibration object")
     assert ("SYNTHETIC" in out) is synthetic
+
+
+# --------------------------------------------------------------------------
+# photos as COLMAP reads them
+# --------------------------------------------------------------------------
+def _jpeg(img, orientation=None) -> bytes:
+    """A JPEG of ``img``; with ``orientation``, carrying that EXIF orientation tag (6: turn 90 degrees to view)."""
+    import struct
+
+    import cv2
+
+    data = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 95])[1].tobytes()
+    if orientation is None:
+        return data
+    tiff = (b"II*\x00" + struct.pack("<IH", 8, 1) + struct.pack("<HHIHH", 0x0112, 3, 1, orientation, 0)
+            + struct.pack("<I", 0))
+    payload = b"Exif\x00\x00" + tiff
+    return data[:2] + b"\xff\xe1" + struct.pack(">H", len(payload) + 2) + payload + data[2:]
+
+
+def test_photos_a_few_pixels_apart_in_size_are_not_one_camera(tmp_path):
+    """4032 and 4030 wide read alike at an eighth of the size; COLMAP would take them as one camera."""
+    from footscan.recon import pipeline
+
+    names = ["a.jpg", "b.jpg", "c.jpg"]
+    for n, w in zip(names, (4032, 4032, 4030)):
+        (tmp_path / n).write_bytes(_jpeg(np.full((24, w), 128, np.uint8)))
+    _, kept, info = pipeline.stage_images(tmp_path, names, tmp_path / "recon")
+    assert kept == ["a.jpg", "b.jpg"] and info["excluded"] == ["c.jpg"]
+
+
+def test_a_photo_with_an_exif_turn_is_staged_and_read_as_stored_as_colmap_reads_it(tmp_path):
+    """COLMAP doesn't apply the EXIF orientation tag (OpenCV does, unless told not to): a 40 x 30 frame tagged
+    "turn 90 degrees" is the same camera as the untagged 40 x 30 ones, not a sideways one to turn back, and the
+    mat's markers are found in its pixels as stored."""
+    import cv2
+
+    from footscan.recon import markers, pipeline
+
+    img = np.zeros((30, 40), np.uint8)
+    img[:10] = 255
+    (tmp_path / "a.jpg").write_bytes(_jpeg(img))
+    (tmp_path / "b.jpg").write_bytes(_jpeg(img, orientation=6))
+    _, kept, info = pipeline.stage_images(tmp_path, ["a.jpg", "b.jpg"], tmp_path / "recon")
+    assert kept == ["a.jpg", "b.jpg"] and info == {"rotated": [], "excluded": []}
+    assert markers.imread_as_stored(tmp_path / "b.jpg", cv2.IMREAD_GRAYSCALE).shape == (30, 40)
+
+
+def test_every_photo_the_reconstruction_measures_is_read_as_stored():
+    """The marker corners and the depth maps are measured against COLMAP's cameras, so no step reads a photo
+    with OpenCV's default (EXIF turn applied)."""
+    from pathlib import Path
+
+    import footscan.recon as recon
+
+    for name in ("markers.py", "dense.py", "pipeline.py"):
+        text = (Path(recon.__file__).parent / name).read_text(encoding="utf-8")
+        calls = text.count("cv2.imread(")
+        assert calls == (1 if name == "markers.py" else 0), name  # markers.imread_as_stored's own
