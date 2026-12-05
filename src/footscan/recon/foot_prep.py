@@ -857,15 +857,26 @@ def _orient_and_trim(placed, info, trim_mm, heel_by: str = "leg", track: list | 
     back = V[V[:, 1] < V[:, 1].min() + HEEL_BACK_SHARE * np.ptp(V[:, 1])]
     info["heel_back_above_floor_mm"] = round(float(back[:, 2].min()), 1)
     # Object Capture's models are closed: open edges near the floor are a part of the foot that's missing
-    import trimesh
-
-    e = placed.edges_sorted[trimesh.grouping.group_rows(placed.edges_sorted, require_count=1)]
-    low = V[e][:, :, 2].max(axis=1) < OPEN_EDGE_BELOW_MM
-    info["open_edges_near_floor_mm"] = round(float(np.linalg.norm(V[e[low, 0]] - V[e[low, 1]], axis=1).sum()), 0)
+    info["open_edges_near_floor_mm"] = round(_open_edges_below(placed, OPEN_EDGE_BELOW_MM), 0)
     sides = _ball_sides(placed)
     if sides is not None:
         info["ball_sides_above_floor_mm"] = dict(minus_x=round(sides[0], 1), plus_x=round(sides[1], 1))
     return placed
+
+
+def _open_edges_below(mesh, z_mm: float) -> float:
+    """How much open edge (edges with a triangle on one side only) the mesh has below the height ``z_mm`` (mm).
+
+    All of an edge whose ends are both below, none of one whose ends are both above, and of an edge that
+    crosses that height the share of it below: a long edge running up a torn side counts for its low part."""
+    import trimesh
+
+    V = np.asarray(mesh.vertices)
+    e = mesh.edges_sorted[trimesh.grouping.group_rows(mesh.edges_sorted, require_count=1)]
+    za, zb = V[e[:, 0], 2], V[e[:, 1], 2]
+    lo, hi = np.minimum(za, zb), np.maximum(za, zb)
+    below = np.clip((z_mm - lo) / np.maximum(hi - lo, 1e-9), 0.0, 1.0)
+    return float((np.linalg.norm(V[e[:, 0]] - V[e[:, 1]], axis=1) * below).sum())
 
 
 BALL_FROM, BALL_TO = 0.60, 0.75  # share of the length from the heel: the ball of the foot (the metatarsal heads)

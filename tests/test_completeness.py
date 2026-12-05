@@ -4,6 +4,7 @@ All shapes here are SYNTHETIC (tests/synth.py). The cut ones are closed over, as
 of the foot it never saw, so nothing is torn and the older checks don't see them.
 """
 
+import numpy as np
 import pytest
 
 import synth
@@ -264,3 +265,13 @@ def test_two_large_pieces_with_none_clearly_this_foot_are_refused_on_arrival(sec
     assert info["pieces_unclear"] and "pieces_warning" in info
     refused = completeness.from_prep(info)
     assert len(refused) == 1 and completeness.retake_advice(refused[0])["code"] == "not_one_foot"
+
+
+def test_open_edges_crossing_the_torn_scan_height_count_for_their_part_below_it():
+    """One open triangle, its corners at the floor and 80 mm up: its bottom edge (10 mm) is all below 40 mm, its two
+    rising edges (80 and 80.6 mm) half below. Counting only edges wholly below would give 10 mm."""
+    import trimesh
+
+    tri = trimesh.Trimesh([[0.0, 0.0, 0.0], [10.0, 0.0, 0.0], [0.0, 0.0, 80.0]], [[0, 1, 2]], process=False)
+    expected = 10.0 + 40.0 + float(np.hypot(10.0, 80.0)) / 2
+    assert foot_prep._open_edges_below(tri, foot_prep.OPEN_EDGE_BELOW_MM) == pytest.approx(expected)
