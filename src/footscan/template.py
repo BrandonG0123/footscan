@@ -66,6 +66,9 @@ def contour_segments(xs: np.ndarray, ys: np.ndarray, Z: np.ndarray, level: float
     def t(p, q):  # where along an edge from p to q the level is crossed
         with np.errstate(invalid="ignore", divide="ignore"):
             r = (level - p) / (q - p)
+        # an edge with one end outside the insole (-inf) is crossed at its middle, whichever way it runs: the
+        # division alone gave 0 one way and NaN (taken as the middle) the other, so the rim's lines went ragged
+        r = np.where(np.isinf(p) | np.isinf(q), 0.5, r)
         return np.clip(np.nan_to_num(r, nan=0.5, posinf=0.5, neginf=0.5), 0.0, 1.0)
 
     # the crossing point on each edge: bottom (a-b), right (b-c), top (d-c), left (a-d)
