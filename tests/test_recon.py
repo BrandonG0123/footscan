@@ -207,6 +207,21 @@ def test_alignment_never_hides_a_scale_error():
     assert a["surface_deviation"]["median_mm"] > 0.1
 
 
+def test_a_scan_that_cant_be_lined_up_records_no_fit_and_says_so_in_valid_json():
+    """Nothing near the object (here a block floating 500 mm above the table): ICP never gets going, and its fit
+    is recorded as null with a warning, not as Infinity, which isn't JSON."""
+    import json
+
+    import trimesh
+
+    block = trimesh.creation.box(extents=[150, 70, 20])
+    block.apply_translation([75, 35, 510])
+    a = accuracy.evaluate(block, n_samples=5000)
+    assert a["registration"]["icp_rms_mm"] is None
+    assert any("couldn't be lined up" in w for w in a["warnings"])
+    json.dumps(a["registration"], allow_nan=False)
+
+
 def test_caliper_values_become_the_reference_and_print_errors_are_flagged():
     a = accuracy.evaluate(_placed_copy(), calipers={"length": 149.2, "width": 70.05})
     dims = {r["key"]: r for r in a["dimensions"]}
