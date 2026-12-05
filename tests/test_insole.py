@@ -182,6 +182,22 @@ def test_the_3mf_is_millimetres_one_closed_object_on_the_bed(right, tmp_path):
         assert must in sheet
 
 
+def test_a_3mf_title_with_quotes_in_it_stays_well_formed(tmp_path):
+    import zipfile
+    import xml.etree.ElementTree as ET
+
+    import trimesh
+
+    title = 'the "relaxed" scan & <its> insole'
+    insole.write_3mf(trimesh.creation.box(extents=(100.0, 40.0, 5.0)), tmp_path / "t.3mf", title=title, notes="n",
+                     bed_mm=256.0, metadata={'footscan:a"b': "1"})
+    with zipfile.ZipFile(tmp_path / "t.3mf") as z:
+        root = ET.fromstring(z.read("3D/3dmodel.model"))
+    ns = {"m": insole.THREEMF_CORE}
+    assert root.find("m:resources/m:object", ns).get("name") == title
+    assert 'footscan:a"b' in [m.get("name") for m in root.findall("m:metadata", ns)]
+
+
 def test_the_sheets_break_in_matches_safety_md_day_15_sport_row_and_skin_check(right):
     """docs/SAFETY.md requirement 2: walking only for 14 days; from day 15, sport only after clinician sign-off,
     starting short and low-intensity; the skin check names what to look for."""
