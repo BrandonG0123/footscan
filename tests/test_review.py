@@ -469,6 +469,30 @@ def test_the_linux_service_restarts_and_quotes_paths_with_spaces(tmp_path):
     assert f'ExecStart="{tmp_path / "foot scan" / ".venv" / "bin" / "footscan"}" serve' in r["content"]
 
 
+def test_the_linux_service_keeps_percent_signs_dollars_and_quotes_in_paths_as_written(tmp_path):
+    """systemd reads %x as its own specifiers and $NAME as a variable, and a quote or backslash inside a quoted
+    word as an escape: each is written so systemd reads back the path as it is."""
+    root = tmp_path / 'my "100%" $HOME\\foot'
+    content = service.render("linux", root, tmp_path / "data%h")["content"]
+    exe = str(root / ".venv" / "bin" / "footscan").replace("%", "%%").replace("$", "$$")
+    assert 'ExecStart="' + exe.replace("\\", "\\\\").replace('"', '\\"') + '" serve' in content
+    assert f"WorkingDirectory={str(root).replace('%', '%%')}\n" in content
+    assert f"StandardOutput=append:{tmp_path}/data%%h/server.log" in content
+    assert "--data " + str(tmp_path / "data%%h") in content
+
+
+def test_the_linux_user_service_doesnt_wait_on_a_system_target_it_cant_see(tmp_path):
+    """network-online.target belongs to the system manager; in a user unit After= on it does nothing."""
+    assert "network-online" not in service.render("linux", tmp_path / "f", tmp_path / "d")["content"]
+
+
+def test_pasting_the_windows_service_commands_again_leaves_one_firewall_rule(tmp_path):
+    lines = service.render("windows", tmp_path / "footscan", tmp_path / "data")["content"].splitlines()
+    remove = lines.index('Remove-NetFirewallRule -DisplayName "footscan (home Wi-Fi)" -ErrorAction SilentlyContinue')
+    add = next(i for i, ln in enumerate(lines) if ln.startswith('New-NetFirewallRule -DisplayName "footscan (home Wi-Fi)"'))
+    assert remove == add - 1
+
+
 def test_the_windows_service_opens_the_port_on_private_networks_only(tmp_path):
     r = service.render("windows", tmp_path / "footscan", tmp_path / "data")
     assert "nssm install Footscan" in r["content"] and "Scripts/footscan.exe" in r["content"].replace("\\", "/")
