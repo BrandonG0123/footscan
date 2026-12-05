@@ -1250,7 +1250,7 @@ def build(foot_mesh, foot: str, params: InsoleParams | None = None) -> Insole:
                 & (X <= x0 + p.forefoot_full_at * length))
         if band.any():
             at = np.unravel_index(np.argmax(np.where(band, np.nan_to_num(top, nan=-1.0), -1.0)), top.shape)
-            outer_report = dict(off_table_mm=round(float(top[at]), 2), at_mm=round(float(X[at]), 1),
+            outer_report = dict(off_table_mm=round(float(top[at]), 2), at_mm=round(float(X[at] - x0), 1),
                                 y_mm=round(float(Y[at]), 1), from_share=DESIGN_CUP_TO[1])
     firm = _firm_zone(footprint, in_out, X, Y, x0, length, foot, p)
     firm_report = None if firm is None else dict(
@@ -1313,7 +1313,8 @@ def build(foot_mesh, foot: str, params: InsoleParams | None = None) -> Insole:
         # heel zone's end alone said 7.0 mm on the inner side
         edge_beyond_heel=edge_height(
             mesh, outline, x0 + (p.heel_zone + 0.15) * length, foot, footprint,
-            outer_from_x=(x0 + DESIGN_CUP_TO[1] * length if p.surface == "designed" and p.contact_outer else None)),
+            outer_from_x=(x0 + DESIGN_CUP_TO[1] * length if p.surface == "designed" and p.contact_outer else None),
+            heel_x=x0),
         # the heel cup as printed: how high its rim stands above the base at the back and along each side
         heel_cup_rim_mm=heel_cup_rim(mesh, outline, x0, length, foot, p.base_mm),
         bed_fit=bed_fit_shape(np.asarray(mesh.vertices)[:, :2], p.bed_mm, exclude=p.bed_exclude),
@@ -1387,7 +1388,8 @@ def heel_cup_rim(mesh, outline, x0: float, length: float, foot: str, base_mm: fl
                 outer=above(min(sides["outer"]) if sides["outer"] else None))
 
 
-def edge_height(mesh, outline, from_x: float, foot: str, footprint=None, outer_from_x: float | None = None) -> dict | None:
+def edge_height(mesh, outline, from_x: float, foot: str, footprint=None, outer_from_x: float | None = None,
+                heel_x: float = 0.0) -> dict | None:
     """How tall the insole's side stands at the outline, forward of ``from_x`` (mm, from the bed: the base
     included, as a shoe's side meets it): the highest point of the side wall there (its vertices lie on the
     outline: the solid is the outline extruded and lifted, never moved sideways), where it is, and whether that's
@@ -1397,7 +1399,9 @@ def edge_height(mesh, outline, from_x: float, foot: str, footprint=None, outer_f
     where the arch wall goes on from it (the wall's rim is reported with the wall).
     ``outer_from_x``: the outer side's edge is taken from there instead (the inner side's still from ``from_x``):
     where the heel cup's outer side ends earlier than its inner side, and the top beyond it stands high. The result
-    says where each side was measured from (``from_mm``: x, inner and outer)."""
+    says where each side was measured from (``from_mm``, inner and outer) and where the tallest point is
+    (``at_mm``), both in mm forward of ``heel_x`` (the back of the foot's heel, as the sheet's other rows); ``x``
+    and ``y`` are the tallest point's place on the bed."""
     import shapely
 
     V = np.asarray(mesh.vertices)
@@ -1425,8 +1429,9 @@ def edge_height(mesh, outline, from_x: float, foot: str, footprint=None, outer_f
     i = int(np.argmax(E[:, 2]))
     x, y, z = (float(v) for v in E[i])
     side = "inner" if inner(x, y) else "outer"
-    return dict(max_mm=round(z, 1), x=round(x, 1), y=round(y, 1), side=side,
-                from_mm=dict(inner=round(from_x, 1), outer=round(from_x if outer_from_x is None else outer_from_x, 1)))
+    return dict(max_mm=round(z, 1), x=round(x, 1), y=round(y, 1), side=side, at_mm=round(x - heel_x, 1),
+                from_mm=dict(inner=round(from_x - heel_x, 1),
+                             outer=round((from_x if outer_from_x is None else outer_from_x) - heel_x, 1)))
 
 
 def _rim_height(mesh, outline, footprint) -> float | None:
@@ -2125,7 +2130,7 @@ def edge_row(r: dict, p: InsoleParams) -> str:
              (f" on the inner side and {f['outer']:.0f} mm on the outer side, where the heel cup ends sooner)"
               if f["outer"] != f["inner"] else ")"))
     return (f"{rounding}; at its tallest {e['max_mm']} mm tall (base included), on the {e['side']} side "
-            f"{e['x']:.0f} mm from the back of the heel{where}")
+            f"{e.get('at_mm', e['x']):.0f} mm from the back of the heel{where}")
 
 
 # The break-in protocol (docs/SAFETY.md, requirement 2), as every summary sheet prints it: the insole's and the

@@ -462,7 +462,7 @@ def test_the_sheet_says_the_outer_side_is_followed_and_how_high_it_stands(curled
     assert o is not None and o["off_table_mm"] > follows.params.base_mm
     x0, x1 = follows.report["base_taper_x_mm"]
     L = x1 - x0
-    assert insole.DESIGN_CUP_TO[1] * L <= o["at_mm"] - x0 <= follows.params.forefoot_full_at * L   # past the cup, by the ball
+    assert insole.DESIGN_CUP_TO[1] * L <= o["at_mm"] <= follows.params.forefoot_full_at * L   # past the cup, by the ball
     S = follows.surface
     mid = np.median(S["ys"][np.any(S["under_foot"], axis=1)])
     assert o["y_mm"] < mid - 10.0                    # on the outer side (-y for a right foot), not by the middle
@@ -482,18 +482,21 @@ def test_the_edge_row_measures_the_outer_side_from_where_the_heel_cup_ends(curle
     x0, x1 = follows.report["base_taper_x_mm"]
     L = x1 - x0
     e = follows.report["edge_beyond_heel"]
-    assert e["from_mm"]["outer"] == pytest.approx(x0 + insole.DESIGN_CUP_TO[1] * L, abs=0.1)
-    assert e["from_mm"]["inner"] == pytest.approx(x0 + (follows.params.heel_zone + 0.15) * L, abs=0.1)
+    # from the back of the heel, as the sheet's other rows (the arch wall's, the firm zone's), not the bed's x
+    assert e["from_mm"]["outer"] == pytest.approx(insole.DESIGN_CUP_TO[1] * L, abs=0.1)
+    assert e["from_mm"]["inner"] == pytest.approx((follows.params.heel_zone + 0.15) * L, abs=0.1)
+    assert e["at_mm"] == pytest.approx(e["x"] - x0, abs=0.1)
     # the outer edge's tallest point between the two starts, read off the solid itself
     S = follows.surface
     V = np.asarray(follows.mesh.vertices)
     on = shapely.distance(S["outline"].exterior, shapely.points(V[:, :2])) < 0.05
     outer = V[:, 1] < np.median(S["ys"][np.any(S["under_foot"], axis=1)])   # -y: the outer side of a right foot
-    between = V[on & outer & (V[:, 0] >= e["from_mm"]["outer"]) & (V[:, 0] < e["from_mm"]["inner"])]
+    between = V[on & outer & (V[:, 0] >= x0 + e["from_mm"]["outer"]) & (V[:, 0] < x0 + e["from_mm"]["inner"])]
     assert len(between) and e["max_mm"] >= round(float(between[:, 2].max()), 1)
-    assert e["side"] == "outer" and e["x"] < e["from_mm"]["inner"]
+    assert e["side"] == "outer" and e["at_mm"] < e["from_mm"]["inner"]
     row = insole.edge_row(follows.report, follows.params)
     assert "on the outer side, where the heel cup ends sooner" in row
+    assert f"{e['at_mm']:.0f} mm from the back of the heel" in row
     c = cut.report["edge_beyond_heel"]
     assert c["from_mm"]["outer"] == c["from_mm"]["inner"]
     assert "on the outer side, where" not in insole.edge_row(cut.report, cut.params)
