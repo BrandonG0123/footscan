@@ -22,24 +22,38 @@ X1's purge into the chute at negative x, are left out):
   benefit of the file's rounding (X and Y to 3 decimals, E to 5), so a tiny rounded move isn't mistaken for speed;
 - prime and wipe towers are held to all of these like the model, and left out of the zone measures;
 - coordinate resets (G92 X/Y/Z) are followed, and the file's filament diameter sets the plastic. What it doesn't
-  model (arcs in radius form, filaments of different diameters) fails the file rather than passing it unchecked.
+  model (arcs in radius form, filaments of different diameters, an extruding move with no feed rate set before
+  it) fails the file rather than passing it unchecked.
 
 The limits come from the settings block the slicer writes into the file, so they are the slicer's own (with
 several filaments, the strictest one's, as which filament prints which line isn't tracked); one the file
-doesn't give is reported as a problem, never passed unchecked. `--max-flow` can only lower the flow limit.
+doesn't give is reported as a problem, never passed unchecked. `--max-flow` can only lower the flow limit, and
+must be a number above 0 (`inf` is refused: with no limit in the file it would pass every move). PrusaSlicer's
+print-wide `max_volumetric_speed` counts too, alongside the filament's (0 in either means no limit there).
 
 What it measures, per zone (`--project`: our project's firm arch zone and the rest of the insole, on that
 plate's bed; `--zones`: any plan outlines as JSON):
 
-- **infill**: the infill's fill fraction between the bottom and top shells, to set beside the slicer's setting;
+- **infill**: the sparse infill's fill fraction between the bottom and top shells, to set beside the slicer's
+  setting;
+- **solid infill**: the share of that space the slicer laid as solid infill instead, which is left out of the
+  infill's space: on a sloping top it lays solid infill under each step, which counted as infill read a slope
+  firmer than its setting; and a zone set to 100% is printed as solid infill, so it shows here, near 100%;
 - **all plastic**: every line laid there, shells and walls included, over the zone's volume. Where the insole is
   thin (forefoot, heel), shells are most of it and the infill setting changes little.
 
-Both come from the toolpaths on a 4 mm grid: the infill over the space between the shells, less the squares walls run
+All come from the toolpaths on a 4 mm grid: the infill over the space between the shells, less the squares walls run
 through on each layer. A shell counts as at least its layer count and its minimum thickness
-(`top_shell_thickness`), as the slicer makes it. On the SYNTHETIC curved-foot insole sliced by PrusaSlicer 2.7.2 in the cloud, the firm zone set
-to 100% read 87%, 6 mm rings set to 70, 50 and 35% read 57, 49 and 36%, and the rest at 20% read 21%. Use the
-figures to compare zones of one file, not as lab numbers.
+(`top_shell_thickness`), as the slicer makes it, counted up from the lowest layer printed in each square: the bed,
+or where an overhang starts (the arch wall leans out over the insole's edge), so the air under an overhang isn't
+counted as empty infill space. On the SYNTHETIC curved-foot insole sliced by PrusaSlicer 2.7.2 in the cloud, the
+firm zone set to 100% read 87%, 6 mm rings set to 70, 50 and 35% read 57, 49 and 36%, and the rest at 20% read
+21%: measured before 5 Dec 2026, when solid infill still counted as infill and the space under the arch wall as
+infill space. Not run again since (no slicer where these fixes were made); the 100% zone now reads as solid
+infill, not as infill. Use the figures to compare zones of one file, not as lab numbers.
+
+`--plate` counts from 1 (`--plate 0` is refused), and a `--zones` file that isn't an object of point rings, or a
+`--project` that isn't one of footscan's Bambu projects, is a one-line error.
 
 Not verified yet: it has not been run on G-code that Bambu Studio itself sliced (its command line crashes on the
 Mac, 02.04.00.70, so that needs a file exported from the app), and nothing it passed has been printed.

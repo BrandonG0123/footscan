@@ -123,8 +123,18 @@ def test_the_solid_shells_under_each_squares_own_top_do_not_count_as_infill_but_
     [z] = gcode_check.check(gcode(layers, settings=shells), zones=zone).zones
     assert z["infill"] == pytest.approx(0.2, abs=0.02)
     assert z["solid"] == pytest.approx((4 * 0.2 + 2 * 1.0) / 6, abs=0.03)
-    [z] = gcode_check.check(gcode(layers), zones=zone).zones           # no shells declared: the solid layers count
-    assert z["infill"] > 0.4
+    # no shells declared: solid infill is measured apart from the sparse infill (on a sloping top the slicer lays it
+    # under each step, whatever the shell settings say), so the infill still reads 20%, and 2 of 6 layers are solid
+    [z] = gcode_check.check(gcode(layers), zones=zone).zones
+    assert z["infill"] == pytest.approx(0.2, abs=0.02)
+    assert z["solid_infill"] == pytest.approx(2 / 6, abs=0.01)
+
+
+def test_a_zone_set_to_100_percent_printed_as_solid_infill_shows_as_solid_infill():
+    """Slicers print a zone at 100% as solid infill: it shows as solid infill through all the space, not as nothing."""
+    layers = [lines(40, 40, 40, 0.45, 0.2 * (k + 1), feature="Internal solid infill") for k in range(5)]
+    [z] = gcode_check.check(gcode(layers), zones={"z": [[40, 40], [80, 40], [80, 80], [40, 80]]}).zones
+    assert z["infill"] is None and z["solid_infill"] == pytest.approx(1.0) and z["solid"] == pytest.approx(1.0, abs=0.03)
 
 
 def test_a_zone_with_a_hole_counts_only_the_ring():
@@ -442,3 +452,79 @@ def test_commands_written_without_spaces_are_read_like_any_other():
 
 # the Bambu profile stand-in and printer names, as in test_bambu.py
 from test_bambu import X1C, profiles  # noqa: F401
+
+
+def test_the_air_under_an_overhang_is_not_counted_as_infill_space():
+    """SYNTHETIC: a column printed from the bed up beside one that starts 3 layers up (an overhang, as the arch wall
+    leans out over the insole's edge): each a solid bottom layer, 20% infill, a solid top layer. Both read 20%; the
+    air under the overhang used to count as empty infill space, and it read 10%."""
+    def column(x, first):
+        out = []
+        for k in range(8):
+            z = 0.2 * (k + 1)
+            if k < first:
+                out.append([])
+            elif k == first:
+                out.append(lines(x, 40, 40, 0.45, z, feature="Bottom surface"))
+            elif k == 7:
+                out.append(lines(x, 40, 40, 0.45, z, feature="Top surface"))
+            else:
+                out.append(lines(x, 40, 40, 2.25, z))
+        return out
+    layers = [a + b for a, b in zip(column(40, 0), column(120, 3))]
+    shells = SETTINGS.replace("; top_shell_layers = 0", "; top_shell_layers = 1").replace(
+        "; bottom_shell_layers = 0", "; bottom_shell_layers = 1")
+    zones = {"bed": [[40, 40], [80, 40], [80, 80], [40, 80]], "overhang": [[120, 40], [160, 40], [160, 80], [120, 80]]}
+    got = {z["name"]: z for z in gcode_check.check(gcode(layers, settings=shells), zones=zones).zones}
+    assert got["bed"]["infill"] == pytest.approx(0.2, abs=0.02)
+    assert got["overhang"]["infill"] == pytest.approx(0.2, abs=0.02) and got["overhang"]["layers"] == 3
+
+
+def test_an_infinite_flow_limit_is_refused_not_taken_as_no_check():
+    with pytest.raises(ValueError, match="must be a number above 0"):
+        gcode_check.check(gcode([lines(100, 100, 20, 2.0, 0.2)]), gcode_check.Limits(max_flow_mm3s=math.inf))
+    assert gcode_check.main([__file__, "--max-flow", "inf"]) == 2
+
+
+def test_a_bed_temperature_listed_for_fewer_filaments_doesnt_drop_the_others_caps():
+    """Two filaments' plate temperatures (35 and 30) but one first-layer value: the second filament's 30 still holds."""
+    two = SETTINGS.replace("; hot_plate_temp = 35", "; hot_plate_temp = 35,30\n; hot_plate_temp_initial_layer = 35")
+    r = gcode_check.check(gcode([lines(100, 100, 20, 2.0, 0.2)], settings=two))
+    assert any(p.startswith("bed set to 35 C") and "above the settings' 30 C" in p for p in r.problems)
+
+
+def test_a_model_move_with_no_feed_rate_is_a_problem_not_skipped():
+    text = SETTINGS + "M104 S230\nM140 S35\nM83\n; CHANGE_LAYER\n; FEATURE: Sparse infill\nG1 X40 Y40 Z0.2\n" \
+        f"G1 X80 Y40 E{e_for(40):.5f}\n"
+    r = gcode_check.check(text)
+    assert any("1 model moves extrude with no feed rate set" in p for p in r.problems)
+
+
+def test_a_prusa_filament_limit_of_0_leaves_the_prints_own_volumetric_limit():
+    s = {"filament_max_volumetric_speed": "0", "max_volumetric_speed": "3"}
+    assert gcode_check.limits_from(s).max_flow_mm3s == 3.0
+
+
+def test_several_filament_slots_alike_say_nothing_about_several_filaments():
+    alike = SETTINGS.replace("; filament_max_volumetric_speed = 3.6", "; filament_max_volumetric_speed = 3.6,3.6")
+    r = gcode_check.check(gcode([lines(100, 100, 20, 2.0, 0.2)], settings=alike))
+    assert not any("several filaments" in n for n in r.notes)
+    differ = SETTINGS.replace("; filament_max_volumetric_speed = 3.6", "; filament_max_volumetric_speed = 3.6,5")
+    r = gcode_check.check(gcode([lines(100, 100, 20, 2.0, 0.2)], settings=differ))
+    assert any("several filaments with different limits" in n for n in r.notes)
+
+
+def test_the_command_line_gives_a_one_line_error_for_plate_0_bad_zones_or_a_file_thats_no_project(tmp_path, capsys):
+    plain = tmp_path / "x.gcode"
+    plain.write_text(gcode([lines(100, 100, 20, 2.0, 0.2)]))
+    assert gcode_check.main([str(plain), "--plate", "0"]) == 2
+    assert "plates count from 1" in capsys.readouterr().out
+    for bad in ([[0, 0], [1, 0], [1, 1]], {"z": 5}, {"z": [[0, "a"], [1, 0], [1, 1]]}):
+        zf = tmp_path / "zones.json"
+        zf.write_text(json.dumps(bad))
+        assert gcode_check.main([str(plain), "--zones", str(zf)]) == 2, bad
+        assert capsys.readouterr().out.startswith("error: --zones")
+    notes = tmp_path / "notes.3mf"
+    notes.write_text("not a project")
+    assert gcode_check.main([str(plain), "--plate", "1", "--project", str(notes)]) == 2
+    assert capsys.readouterr().out.startswith("error: --project notes.3mf: can't be read as a Bambu project")
