@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
-  SETTING_NAMES, changeLine, choicesFrom, findingsFrom, letOutText, otherShoe, pairDifferences, pairText, shoeAbove,
+  SETTING_NAMES, changeLine, choicesFrom, findingsFrom, letOutText, otherShoe, pairDifferences, pairText, personOf, shoeAbove,
   shoeToRecord, understoodLine, valueText, valuesFrom, withPairChoices, withReading, withSuggestion,
 } from "../../web/assets/clog-form.js";
 
@@ -190,6 +190,20 @@ test("the other foot's shoe is the newest one made from the other foot that stil
   assert.equal(otherShoe(list, list[3]).capture_id, "r2");
   assert.equal(otherShoe([mine], mine), null);
   assert.equal(otherShoe(list, { capture_id: "box" }), null);
+});
+
+test("the other foot's shoe is the same person's: another person's newer shoe is never its pair", () => {
+  const mine = { capture_id: "r1", foot: "right", clog: shoe("right", "2026-11-10T10:00:00") };
+  const ana = { capture_id: "r9", foot: "right", person: "  Ana   Lee ", clog: shoe("right", "2026-11-10T10:00:00") };
+  const list = [mine, ana,
+    { capture_id: "l1", foot: "left", clog: shoe("left", "2026-11-09T10:00:00") },                        // the owner's
+    { capture_id: "l2", foot: "left", person: "Ana Lee", clog: shoe("left", "2026-11-12T10:00:00") },     // newer, Ana's
+    { capture_id: "l3", foot: "left", person: "Bo", clog: shoe("left", "2026-11-13T10:00:00") }];
+  assert.equal(otherShoe(list, mine).capture_id, "l1");
+  assert.equal(otherShoe(list, ana).capture_id, "l2");          // the same name, however it was spaced or capitalised
+  assert.equal(otherShoe(list.slice(0, 3), ana), null);         // Ana has no left shoe: the owner's is not hers
+  assert.equal(personOf({ person: "\tAna\n Lee " }), "ana lee");
+  assert.equal(personOf({}), "");
 });
 
 test("a pair's choices are compared as the shoes were made, a setting left out being the generator's or the style's own", () => {

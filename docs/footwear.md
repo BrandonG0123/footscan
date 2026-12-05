@@ -313,8 +313,10 @@ A pair is two shoes, each made from its own foot's capture. A left
 capture's *Make printed shoe* makes a left shoe with the left foot's own
 footbed and its own walls let out (the generator turns a left foot's sole
 to a right foot's layout, builds the shoe, and mirrors the result, so the
-steps are the same for both feet). Where the other foot has a shoe that
-still matches its scan, the page shows it under this one: the feet the two
+steps are the same for both feet). Where the same person's other foot has
+a shoe that still matches its scan, the page shows it under this one (the
+person as the studio compares them, `people.person_of`: another person's
+shoe is never this one's pair): the feet the two
 were made for, in their reports' own numbers, how far apart those are in
 length, and which of the pair's choices differ (compared as the shoes were
 made: a sole left empty is the style's own, the same as that number typed

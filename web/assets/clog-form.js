@@ -120,12 +120,23 @@ export function shoeToRecord(shoes, clog, picked) {
 // ---- the other foot's shoe: a pair is two shoes, each made from its own foot's scan -------------------------
 
 /**
- * The other foot's shoe in the library: the most recently made one that still matches its scan, or null.
+ * Whose foot a capture is, for comparing, as the studio's people.person_of says it: "" for the owner, else the
+ * name trimmed, its spaces collapsed and in lower case ("  Ana  Lee " and "ana lee" are one person).
+ */
+export function personOf(capture) {
+  return String(capture?.person ?? "").trim().split(/\s+/).filter(Boolean).join(" ").toLowerCase();
+}
+
+/**
+ * The other foot's shoe in the library: the most recently made one, of the same person's other foot, that
+ * still matches its scan, or null. Another person's shoe is never a pair to this one.
  * ``captures``: the studio's list; ``capture``: the one this page is for.
  */
 export function otherShoe(captures, capture) {
   const other = capture.foot === "left" ? "right" : capture.foot === "right" ? "left" : null;
-  const made = (captures || []).filter((c) => c.foot === other && c.clog && !c.clog.error && !c.clog.stale);
+  const whose = personOf(capture);
+  const made = (captures || []).filter((c) => c.foot === other && personOf(c) === whose
+    && c.clog && !c.clog.error && !c.clog.stale);
   made.sort((a, b) => String(b.clog.made).localeCompare(String(a.clog.made)));
   return made[0] ?? null;
 }
