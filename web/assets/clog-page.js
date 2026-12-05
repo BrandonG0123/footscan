@@ -5,6 +5,7 @@
 // Every number shown comes from the shoe's own report; the lists and limits come from the generator
 // (/api/footwear/options). Not a medical device: walking and casual wear only, never sport, and nothing from
 // this design has been printed or worn yet (the page says so in the generator's own words).
+import { BREAK_IN_HTML } from "./break-in.js";
 import { MeshViewer } from "./mesh-viewer.js";
 import { parseViewerBin } from "./viewer-math.js";
 import {
@@ -256,8 +257,8 @@ function resultHtml() {
       <a class="btn secondary" href="${file("clog-views.png")}" target="_blank" rel="noopener">Pictures</a>
       <a class="btn secondary" href="${file("clog.stl")}">STL</a></p>
     ${trialsHtml(r.trials)}
-    <p class="hint" style="margin:14px 0 0">Not a medical device. Walking and casual wear only, not sport; break-in as on the
-      summary sheet. ${esc(r.untested)}</p>
+    <p class="hint" style="margin:14px 0 0">Not a medical device. Walking and casual wear only, never sport, whoever signs
+      the summary sheet. ${BREAK_IN_HTML} ${esc(r.untested)}</p>
   </section>`;
 }
 

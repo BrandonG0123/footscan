@@ -145,6 +145,11 @@ answers only on the studio's own computer or with the studio key.
   way a sole scan is prepared changes, the shoe is marked stale and its
   files are refused until it is made again; a new import removes it. A
   build that fails leaves nothing to download.
+- Under the files, the page says the shoe is never for sport, whoever signs
+  the sheet, and gives the break-in in short (`web/assets/break-in.js`, the
+  same lines the studio's insole page shows): 1 hour on day one building up
+  over two weeks, a skin check of both feet after every wear, the stop rule,
+  and a link to the break-in tracker (`/care.html`).
 - **The 3-D preview** is the shoe's own solid, not a drawing of it
   (`footwear.write_preview`). *Cut it open* shows the same solid with its
   outer half taken away by one flat upright cut along the middle of the heel

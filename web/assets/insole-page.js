@@ -1,6 +1,7 @@
 // Studio: the first-fit insole in 3-D, coloured by how much it fills under the foot, with the
 // scanned sole it was made from. Every number here comes from the insole's own report.
 // Not a medical device: first fit, no posting, walking-only until a clinician signs the sheet.
+import { BREAK_IN_HTML } from "./break-in.js";
 import { MeshViewer } from "./mesh-viewer.js";
 import { answer, esc } from "./studio.js";
 import { mergeMeshes, parseViewerBin } from "./viewer-math.js";
@@ -101,7 +102,7 @@ async function init() {
         <a class="btn secondary" href="${base}summary.html" target="_blank" rel="noopener">Summary sheet</a>
         <a class="btn secondary" href="${base}print-notes.txt" target="_blank" rel="noopener">Print notes</a>
         <a class="btn secondary" href="${base}insole.stl">STL</a></p>
-      <p class="hint" style="margin:10px 0 0">Not a medical device. First fit, no posting. Walking-only break-in;
+      <p class="hint" style="margin:10px 0 0">Not a medical device. First fit, no posting. ${BREAK_IN_HTML} Walking only:
         no sport until a podiatrist or athletic trainer has signed the summary sheet.</p>
     </section>`;
   try {

@@ -293,7 +293,11 @@ insole coloured by how much it fills under the foot (light where flat, deep
 teal at the 20 mm cap), with the scanned sole it was made from, which can be
 lifted off to compare the two shapes. The summary sheet says how the foot
 was captured (scan kind, load on the foot, scan noise, how the floor was
-set) and, for a foam print, the scanned depth with a box for the calipers.
+set) and, for a foam print, the scanned depth with a box for the calipers. Under
+the files the page gives the break-in in short (`web/assets/break-in.js`: 1
+hour on day one building up over two weeks, a skin check after every wear,
+the stop rule, a link to the break-in tracker at `/care.html`) and that
+there is no sport until a clinician has signed the summary sheet.
 
 Behind the button (`src/footscan/recon/foot_prep.py`):
 
