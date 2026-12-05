@@ -4,6 +4,8 @@ compared insole against insole. All shapes here are SYNTHETIC (tests/synth.py)."
 import json
 import time
 import zipfile
+from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -64,6 +66,25 @@ def test_same_scan_names_a_file_that_differs(sole_up_file, tmp_path, monkeypatch
     monkeypatch.setattr(rep, "file_hashes", one_differs)
     r = rep.same_scan(rep.scan_from(sole_up_file, foot="right"), tmp_path, runs=2, length_mm=270.0)
     assert not r["same"] and r["differ"] == ["insole.json"] and r["files"]["insole.json"] == ["run 0", "run 1"]
+
+
+def test_a_kept_folder_from_an_earlier_run_is_emptied_so_old_files_are_not_compared(sole_up_file, tmp_path, monkeypatch):
+    """footscan repeat --keep into the same folder twice: run-1 still holds a file the last run wrote and this one
+    doesn't (a template that could not be made this time). It must not be hashed as this run's."""
+    (tmp_path / "run-1").mkdir()
+    (tmp_path / "run-1" / "insole-template.pdf").write_bytes(b"from the last time")
+
+    def make_in_place(cmd, **kw):          # a stand-in for the fresh process: writes one file
+        out = Path(cmd[-1])
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "insole.3mf").write_bytes(b"")
+        return SimpleNamespace(returncode=0, stderr="")
+
+    monkeypatch.setattr(rep.subprocess, "run", make_in_place)
+    monkeypatch.setattr(rep, "shape_hash", lambda path: "shape")
+    r = rep.same_scan(rep.scan_from(sole_up_file, foot="right"), tmp_path, runs=2, length_mm=270.0)
+    assert r["same"] and list(r["files"]) == ["insole.3mf"]
+    assert not (tmp_path / "run-1" / "insole-template.pdf").exists()
 
 
 def test_a_scan_moved_on_the_mat_makes_the_same_insole(sole_up_file, made):
