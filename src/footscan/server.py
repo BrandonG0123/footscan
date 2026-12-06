@@ -624,14 +624,20 @@ def own_network(host: str) -> bool:
 
 def make_handler(web_dir: Path = WEB_DIR, data_dir: Path = DATA_DIR, local_check=is_loopback,
                  studio_key: str | None = None, secure_cookie: bool = False,
-                 submissions_per_hour: int = SUBMISSIONS_PER_HOUR, allow_indexing: bool = True,
+                 submissions_per_hour: int = SUBMISSIONS_PER_HOUR, allow_indexing: bool | None = None,
                  public: bool = False, cert_fingerprint: str | None = None, describe_with_claude: bool = False,
                  second_look=None, tls: bool | None = None):
     """``second_look``: None, or what looks at each sole scan that passes the studio's own checks
     (second_look.look where the studio was started with --check-scans-with-claude): see check_completeness.
     ``tls``: this server itself speaks HTTPS (default: as ``secure_cookie``). They differ under --public without
     --https: the tunnel's public address is HTTPS, so cookies are Secure, but this computer's own port is plain
-    HTTP, and an address on the Wi-Fi must say so."""
+    HTTP, and an address on the Wi-Fi must say so.
+    ``allow_indexing``: default, search engines are kept out of a ``public`` site and let into any other; True with
+    ``public`` is refused (ValueError, as serve refuses it): the public site always stays noindex."""
+    if public and allow_indexing:
+        raise ValueError(PUBLIC_INDEXING_REFUSED)
+    if allow_indexing is None:
+        allow_indexing = not public
     if tls is None:
         tls = secure_cookie
     runner = recon_jobs.ReconRunner()
@@ -3024,12 +3030,12 @@ def serve(host: str = "127.0.0.1", port: int = 8765, https: bool = False, public
                           f"runs as Local Service). Start footscan serve{' --https' if https else ''} once as "
                           f"yourself to make it, then start the service.")
 
+    if public and allow_indexing:  # first: refused before anything is written (.studio_key, .certs)
+        raise SystemExit(PUBLIC_INDEXING_REFUSED)
     try:
         studio_key = load_studio_key(ROOT / ".studio_key")
     except PermissionError:
         raise read_only_checkout(ROOT / ".studio_key") from None
-    if public and allow_indexing:
-        raise SystemExit(PUBLIC_INDEXING_REFUSED)
     if allow_indexing is None:
         allow_indexing = not public  # on the internet, always hidden from search engines
     cert_fp = None

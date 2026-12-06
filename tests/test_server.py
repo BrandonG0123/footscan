@@ -676,6 +676,36 @@ def test_serve_refuses_public_with_allow_indexing_before_anything_starts(tmp_pat
     assert str(refused.value) == server.PUBLIC_INDEXING_REFUSED
 
 
+def test_serve_refuses_public_with_allow_indexing_before_writing_the_studio_key(tmp_path, monkeypatch):
+    """Refused, serve() writes nothing first: no .studio_key is made in a checkout that had none (nor .certs)."""
+    from footscan import server
+
+    monkeypatch.setattr(server, "ROOT", tmp_path)
+    with pytest.raises(SystemExit) as refused:
+        server.serve(port=0, https=True, public=True, allow_indexing=True, data_dir=tmp_path / "data")
+    assert str(refused.value) == server.PUBLIC_INDEXING_REFUSED
+    assert not (tmp_path / ".studio_key").exists() and not (tmp_path / ".certs").exists()
+
+
+def test_a_public_handler_keeps_search_engines_out_and_refuses_to_let_them_in(tmp_path):
+    """make_handler, however it is called: public, search engines are kept out by default (robots.txt disallows
+    everything, every answer says noindex), and asking it to let them in is refused, as serve() refuses it."""
+    from footscan import server
+
+    with pytest.raises(ValueError, match="noindex"):
+        make_handler(WEB_DIR, tmp_path, studio_key=KEY, public=True, allow_indexing=True)
+    httpd = StudioServer(("127.0.0.1", 0), make_handler(WEB_DIR, tmp_path, studio_key=KEY, public=True))
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    try:
+        url = f"http://127.0.0.1:{httpd.server_address[1]}"
+        st, raw, _ = call(f"{url}/robots.txt")
+        assert st == 200 and raw == b"User-agent: *\nDisallow: /\n"
+        assert call(f"{url}/")[2]["X-Robots-Tag"] == "noindex, nofollow"
+    finally:
+        httpd.shutdown()
+    assert server.make_handler(WEB_DIR, tmp_path, studio_key=KEY, allow_indexing=True)  # not public: as before
+
+
 def test_studio_path_check_is_part_based(servers):
     """Compare whole path parts: /studio-old/ is not inside /studio/ (and Windows paths use backslashes)."""
     _, phone, _ = servers
