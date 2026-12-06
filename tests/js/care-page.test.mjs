@@ -91,46 +91,56 @@ test("the day number counts calendar days, also across the clocks going forward"
 // Every day's inputs carry "disabled" in the list the page wrote.
 const allLocked = (els) => (els.days.innerHTML.match(/ disabled/g) || []).length === 14 * 3;
 
-test("starting again takes the person to the start date, says to pick it, and keeps the days shut until it is set", async () => {
+// The days whose inputs are shut, by number.
+const lockedDays = (els) => [...els.days.innerHTML.matchAll(/id="h(\d+)"[^>]*\bdisabled\b/g)].map((m) => Number(m[1]));
+
+test("starting again takes the person to the start date and says to pick it, with every day open until it is set", async () => {
   const { els } = await loadPage({ start: "2027-01-04", days: { 2: { pain: "yes" } } });
   signOff(els, "Dr A, podiatrist");
   els["btn-resume"].fire("click");
   assert.equal(document.activeElement, els.start);
   assert.equal(els["start-msg"].textContent, "Pick the day you start wearing it again.");
-  assert.ok(allLocked(els), "days open with no start date");
+  assert.deepEqual(lockedDays(els), []);
   const ago = new Date();
-  ago.setDate(ago.getDate() - 2);            // started two days ago: today is day 3, days 1 to 3 open
+  ago.setDate(ago.getDate() - 2);            // started two days ago: today is day 3, days 4 to 14 still to come
   els.start.value = `${ago.getFullYear()}-${String(ago.getMonth() + 1).padStart(2, "0")}-${String(ago.getDate()).padStart(2, "0")}`;
   els.start.fire("change");
   assert.equal(els["start-msg"].textContent, "");
-  assert.ok(!allLocked(els));
+  assert.deepEqual(lockedDays(els), [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
 });
 
-// The days whose inputs are shut, by number.
-const lockedDays = (els) => [...els.days.innerHTML.matchAll(/id="h(\d+)"[^>]*\bdisabled\b/g)].map((m) => Number(m[1]));
-
-test("entries saved with no start date keep their own day open so pain can still be reported, and the date is still asked for", async () => {
-  const { els, state } = await loadPage({ start: "", days: { 1: { hours: "1", skin: "clear" } } });
+test("with no start date a red mark on day 3 still there on day 4 stops the plan", async () => {
+  const { els, state } = await loadPage(null);
   assert.equal(els["start-msg"].textContent, "Pick the day you start wearing it.");
-  assert.deepEqual(lockedDays(els), [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
-  const pain = { dataset: { day: "1", k: "pain" }, value: "yes" };
-  els.days.fire("change", { target: pain });
-  assert.equal(state().stopped, "Day 1: something hurt.");
-  assert.ok(allLocked(els));                   // stopped: shut until the doctor's sign-off, as always
+  els.days.fire("change", { target: { dataset: { day: "3", k: "skin" }, value: "persistent" } });
+  assert.equal(state().stopped, null);
+  assert.ok(!lockedDays(els).includes(4), "day 4 shut, so the second red mark can't be reported");
+  els.days.fire("change", { target: { dataset: { day: "4", k: "skin" }, value: "persistent" } });
+  assert.equal(state().stopped, "Day 3 and day 4: a red mark was still there the next day.");
+  assert.equal(lockedDays(els).length, 14);   // stopped: shut until the doctor's sign-off, as always
 });
 
-test("clearing the start date after day 1 is logged keeps day 1 open and days 2 to 14 shut", async () => {
+test("with no start date, clearing the only value on a day leaves that day open", async () => {
+  const { els, state } = await loadPage(null);
+  els.days.fire("change", { target: { dataset: { day: "1", k: "hours" }, value: "1" } });
+  els.days.fire("change", { target: { dataset: { day: "1", k: "hours" }, value: "" } });
+  assert.equal(state().days[1].hours, "");
+  assert.deepEqual(lockedDays(els), []);
+  els.days.fire("change", { target: { dataset: { day: "1", k: "pain" }, value: "yes" } });
+  assert.equal(state().stopped, "Day 1: something hurt.");
+});
+
+test("clearing the start date opens every day again and asks for the date", async () => {
   const { els, state } = await loadPage(null);
   const now = new Date();                     // started today: day 1 open, the rest still to come
   els.start.value = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
   els.start.fire("change");
-  els.days.fire("change", { target: { dataset: { day: "1", k: "hours" }, value: "1" } });
   assert.deepEqual(lockedDays(els), [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
   els.start.value = "";
   els.start.fire("change");
   assert.equal(state().start, "");
   assert.equal(els["start-msg"].textContent, "Pick the day you start wearing it.");
-  assert.deepEqual(lockedDays(els), [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14], "days ahead opened with no start date");
+  assert.deepEqual(lockedDays(els), []);
 });
 
 test("a start date still to come says when day 1 opens", async () => {

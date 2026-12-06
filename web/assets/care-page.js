@@ -72,18 +72,14 @@ function render() {
 
   const today = dayNumber();
   $("start-msg").textContent = startMessage(today);
-  // A day with entries saved and no start date (saved before one was needed, or the date cleared after) stays open,
-  // so pain or a skin change can still be reported there and the stop rule still applies; the line above still asks
-  // for the date. Every other day stays shut until the date is set: with no date there is no today, and opening
-  // days ahead would undo the day-by-day ramp.
-  const entered = (e) => !!e && Object.values(e).some((v) => v != null && v !== "");
   const html = [];
   for (let d = 1; d <= 14; d++) {
     const [, , label] = targetFor(d);
     const e = state.days[d] || {};
+    // Days after today stay shut once a start date is set. With no start date every day stays open (the line above
+    // asks for the date): pain or a skin change must always be reportable, and the stop rule reads days side by side.
     const future = today != null && d > today;
-    // No start date, no day to fill in: a day's hours only mean something against the plan for that day.
-    const locked = !!state.stopped || future || (!state.start && !entered(e));
+    const locked = !!state.stopped || future;
     const over = e.hours != null && e.hours !== "" && Number(e.hours) > hoursCap(label);
     const persistentOnce = e.skin === "persistent";
     html.push(`<div class="card day${d === today ? " today" : ""}${locked ? " locked" : ""}">
