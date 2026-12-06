@@ -79,6 +79,9 @@ From heights to a solid
    quarter circle, ``edge_roll_mm``): where the outline cuts through the
    arch fill, the edge would otherwise be a square wall with a sharp
    corner right under the arch's border. Rounding only lowers the top.
+   Both fade in from the heel zone's end (30% of the length); on the
+   designed top's outer half from where its heel cup ends (24%), so no
+   stretch of edge past the cup stands square.
 6. **Solid**: the outline is extruded 1 mm, refined to 1.5 mm triangles,
    and every vertex's height is scaled by the top-surface height at its
    (x, y): z -> z * top(x, y). The bottom stays at 0, the top lands on the
@@ -1084,21 +1087,41 @@ def build(foot_mesh, foot: str, params: InsoleParams | None = None) -> Insole:
     # Steps 5-5c are worked out from x, the distance in from the edge and the top's rise before them (``rise``), so
     # they can be worked out at the solid's own vertices too (step 6): the rounded edge is steepest right at the
     # edge, and read off the 0.5 mm grid it came out as a sawtooth along the insole's side, up to 2 mm high
-    def heel_weight(Xa):
-        return np.clip((x0 + (p.heel_zone + 0.15) * length - Xa) / (0.15 * length), 0, 1)
+    # The heel's weight keeps the edge square and full-based where the heel cup stands: 1 back to heel_zone (30%),
+    # fading to 0 over the next 15% of the length. The designed top's heel cup ends sooner on its outer side
+    # (DESIGN_CUP_TO, 24%), and from 24% to 30% its outer edge stood square and unbevelled with no cup to hold, under a
+    # top that follows the outer side (contact_outer): the sheet's Edge row read 13.2 mm there, 58 mm from the heel, on
+    # the right sole-up scan LIDAR_nwb_relaxed_R_20261027-151404-2349 at 280 mm (cloud, 4 Dec 2026), while it said
+    # the edge was rounded. So on the designed top's outer half the same fade starts where its cup ends instead: the
+    # rounding and bevel begin at 24% and are whole by 39% (by 45% before). The inner half (where the cup reaches on
+    # to 34%) and the heel cup itself are as before. ``outer_share``: 1 on the outer half from a quarter of the way
+    # out from the middle line to the outer edge, 0 on the inner half (where each edge's rounding lies, exactly so)
+    outer_share = None
+    if p.surface == "designed":
+        from scipy.interpolate import RegularGridInterpolator
+
+        o_grid = _smooth01(-2.0 * np.nan_to_num(_across(in_out, Y, foot), nan=0.0))
+        outer_share = RegularGridInterpolator((ys, xs), o_grid, bounds_error=False, fill_value=0.0)
+
+    def heel_weight(Xa, Ya):
+        start = np.full(np.shape(Xa), p.heel_zone)
+        if outer_share is not None:
+            o = outer_share(np.c_[np.ravel(Ya), np.ravel(Xa)]).reshape(np.shape(Xa))
+            start = start + (min(DESIGN_CUP_TO[1], p.heel_zone) - p.heel_zone) * o
+        return np.clip((x0 + (start + 0.15) * length - Xa) / (0.15 * length), 0, 1)
 
     def base_full(Xa):   # the base's thickness along the foot, tapering to the toes, before any bevel
         t = np.clip((Xa - (x0 + p.taper_from * length)) / ((1 - p.taper_from) * length), 0, 1)
         return p.base_mm + (p.toe_base_mm - p.base_mm) * t
 
-    def base_at(Xa, d, walled=0.0):
+    def base_at(Xa, Ya, d, walled=0.0):
         base = base_full(Xa)
         b = np.clip(d / p.edge_bevel_mm, 0, 1)
         bevel = p.edge_mm + (base - p.edge_mm) * b * b * (3 - 2 * b)
         # the heel keeps its full base under the cup wall, blended into the bevel along the heel's weight (switched
         # over where the weight reached 0, the side stepped 1.8 mm down there, just past the heel); so does the arch
         # wall (_wall_weight: its underside is already off the shoe's footbed, leaning out)
-        w = np.maximum(heel_weight(Xa), walled)
+        w = np.maximum(heel_weight(Xa, Ya), walled)
         return np.minimum(base, bevel) + (base - np.minimum(base, bevel)) * w
 
     # 4b. the arch wall ("designed"): past the inner edge along the midfoot, the top goes on up the inside of the shoe
@@ -1115,7 +1138,7 @@ def build(foot_mesh, foot: str, params: InsoleParams | None = None) -> Insole:
     d_fp = d_in if arch_wall is None else np.where(shapely.contains_xy(footprint, X, Y),
                                                    shapely.distance(footprint.exterior, shapely.points(X, Y)), 0.0)
     walled = _wall_weight(arch_wall, X, Y)
-    base = base_at(X, d_fp, walled)
+    base = base_at(X, Y, d_fp, walled)
 
     # 5b. the top's corner at the outline, rounded (beyond the heel). Where the outline cuts through the arch fill
     # (a shoe's or the generic outline is narrower than the foot's arch, as on a flat foot), the edge stood as a
@@ -1127,12 +1150,12 @@ def build(foot_mesh, foot: str, params: InsoleParams | None = None) -> Insole:
     # comes closer than the relief to the sole. The heel zone keeps its cup wall as it is (the radius fades in
     # with the heel's weight), so the cup holds the heel to its full depth
     # Along the arch wall the rim is rounded to ARCH_WALL_RIM_MM instead (_wall_weight blends the two radii)
-    def roll_at(Xa, d, walled=0.0):
-        r_roll = p.edge_roll_mm * (1.0 - heel_weight(Xa)) * (1.0 - walled) + ARCH_WALL_RIM_MM * walled
+    def roll_at(Xa, Ya, d, walled=0.0):
+        r_roll = p.edge_roll_mm * (1.0 - heel_weight(Xa, Ya)) * (1.0 - walled) + ARCH_WALL_RIM_MM * walled
         k = np.clip(r_roll - d, 0.0, None)  # how far inside the rounded band a point is, from its inner end
         return r_roll - np.sqrt(np.clip(r_roll * r_roll - k * k, 0.0, None))
 
-    roll = roll_at(X, d_fp, walled)
+    roll = roll_at(X, Y, d_fp, walled)
     rise = np.maximum(fill, wall)
     above = np.maximum(rise - roll, 0.0)
 
@@ -1186,8 +1209,8 @@ def build(foot_mesh, foot: str, params: InsoleParams | None = None) -> Insole:
         v = np.array(v, dtype=float, copy=True)
         d = shapely.distance(footprint.exterior, shapely.points(v[:, 0], v[:, 1]))
         w = _wall_weight(arch_wall, v[:, 0], v[:, 1])
-        h = base_at(v[:, 0], d, w) + forefoot(np.maximum(interp(np.c_[v[:, 1], v[:, 0]]) - roll_at(v[:, 0], d, w), 0.0),
-                                              v[:, 0])
+        h = base_at(v[:, 0], v[:, 1], d, w) + forefoot(
+            np.maximum(interp(np.c_[v[:, 1], v[:, 0]]) - roll_at(v[:, 0], v[:, 1], d, w), 0.0), v[:, 0])
         low = np.zeros(len(v)) if arch_wall is None else underside(v[:, 0], v[:, 1])
         # only on the wall, past the outline (low > 0): elsewhere the requested base and edge stand as they are
         h = np.where(low > 0, np.maximum(h, low + ARCH_WALL_THINNEST_MM), h)
@@ -1310,7 +1333,8 @@ def build(foot_mesh, foot: str, params: InsoleParams | None = None) -> Insole:
         # (contact_outer) the outer edge is measured from where the heel cup's outer side ends (DESIGN_CUP_TO): the
         # top stands tallest there: 13.2 mm with the base, 58 mm from the back of the heel, on the right sole-up scan
         # LIDAR_nwb_relaxed_R_20261027-151404-2349 at 280 mm, standard (cloud, 4 Dec 2026), where measuring from the
-        # heel zone's end alone said 7.0 mm on the inner side
+        # heel zone's end alone said 7.0 mm on the inner side. That run was before the outer edge's rounding and bevel
+        # started at 24% (step 5): it stood square there then
         edge_beyond_heel=edge_height(
             mesh, outline, x0 + (p.heel_zone + 0.15) * length, foot, footprint,
             outer_from_x=(x0 + DESIGN_CUP_TO[1] * length if p.surface == "designed" and p.contact_outer else None),
@@ -2122,10 +2146,18 @@ def heel_row(r: dict, p: InsoleParams) -> str:
 
 def edge_row(r: dict, p: InsoleParams) -> str:
     """The sheet's line on the insole's edge beyond the heel: its rounding, and how tall it stands at its tallest
-    (where the arch fill reaches the outline, the arch border is a place to check the skin for pressure marks)."""
+    (where the arch fill reaches the outline, the arch border is a place to check the skin for pressure marks).
+    For the designed top it says where the rounding and bevel start on each side (build() step 5: on the outer side
+    where the designed heel cup ends, DESIGN_CUP_TO) and how far they take to fade in."""
     e = r.get("edge_beyond_heel")
     rounding = (f"top corner rounded to {p.edge_roll_mm:g} mm beyond the heel" if p.edge_roll_mm > 0 else
                 "square (not rounded)")
+    taper = r.get("base_taper_x_mm")
+    if p.edge_roll_mm > 0 and p.surface == "designed" and taper:
+        L = taper[1] - taper[0]
+        rounding += (f" (the rounding and the edge's bevel fade in over {0.15 * L:.0f} mm, starting "
+                     f"{min(DESIGN_CUP_TO[1], p.heel_zone) * L:.0f} mm from the back of the heel on the outer side, just "
+                     f"past the heel cup's outer side, and {p.heel_zone * L:.0f} mm on the inner side)")
     if not e:
         return rounding
     f = e.get("from_mm") or {}
