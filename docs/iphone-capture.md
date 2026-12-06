@@ -191,8 +191,8 @@ the simulator (see *Tests*).
   the studio's list that it is still waiting for its model) instead of making
   another empty one.
 - **No studio in reach.** A scan waiting on a studio that didn't answer goes
-  again by itself when the phone joins a network (a Wi-Fi, or Tailscale
-  coming on), every so often while the app is open (after 2 minutes, then
+  again by itself when the phone joins a network (a Wi-Fi, including moving
+  from one Wi-Fi to another, or Tailscale coming on), every so often while the app is open (after 2 minutes, then
   less often, up to every 16, so a silent studio doesn't cost a whole upload
   every 2 minutes), and when the app comes back to the front. Pulling the home screen down tries straight away. Until
   one gets through, the dot on the studio button (top left) is amber, not

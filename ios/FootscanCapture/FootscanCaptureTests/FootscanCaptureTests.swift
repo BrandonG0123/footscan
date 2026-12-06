@@ -449,6 +449,16 @@ struct NetworkChanges {
         #expect(NetworkWatch.worthTrying(from: none, to: cellular))
     }
 
+    @Test func movingFromOneWiFiToAnotherIsWorthATry() {
+        // Wi-Fi before and after: only the router the path goes through tells the café's from the home one
+        let cafe = Sig(satisfied: true, wifi: true, cellular: false, wired: false, other: false,
+                       interfaces: ["en0#12"], gateways: ["10.0.0.1:0"])
+        var home = cafe
+        home.gateways = ["192.168.11.1:0"]
+        #expect(NetworkWatch.worthTrying(from: cafe, to: home))
+        #expect(!NetworkWatch.worthTrying(from: home, to: home))
+    }
+
     @Test func losingTheNetworkTheFirstReadingAndNoChangeAreNot() {
         #expect(!NetworkWatch.worthTrying(from: wifi, to: none))
         #expect(!NetworkWatch.worthTrying(from: nil, to: wifi))  // just launched: nothing changed yet
