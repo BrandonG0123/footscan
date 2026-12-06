@@ -334,7 +334,8 @@ $("btn-plan-back").addEventListener("click", () => {
 });
 
 // The mat prints two check bars (10 cm and 4 in) so any ruler works. A
-// printer's "fit to page" is out by 3-6%, far more than a ruler's error.
+// printer's "fit to page" shrinks it by 2.7% (a Letter page on A4) to 5.9% (A4 on Letter), more with the
+// printer's margins: far more than a ruler's error.
 let matBars = null;
 async function loadMatBars() {
   if (!matBars) {

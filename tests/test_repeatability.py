@@ -97,3 +97,13 @@ def test_cli_end_to_end(tmp_path):
     text = out.read_text()
     assert "Not a medical device" in text
     assert "| ahi | right | scan |" in text
+
+
+def test_a_hand_filled_row_cut_short_is_read_or_skipped_not_a_crash(tmp_path):
+    """A row that stops before the value column is skipped; one that stops before load_kg has no load."""
+    path = tmp_path / "trials.csv"
+    path.write_text("subject,foot,measure,value,load_kg\n"
+                    "s1,right,ahi\n"
+                    "s1,right,ahi,0.31\n", encoding="utf-8")
+    rows = read_rows([path])
+    assert len(rows) == 1 and rows[0]["value"] == 0.31 and rows[0]["load_kg"] is None

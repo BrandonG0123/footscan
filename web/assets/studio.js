@@ -8,6 +8,11 @@ export const STATUS = {
 
 export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
+// Whose foot a capture is, for comparing scans: "" for the owner, else the name with its spaces tidied and its
+// case folded, as people.person_of does on the studio's side (which refuses to compare two people's feet).
+// Upper then lower case folds as Python's casefold does for the likes of ß and ς.
+export const personOf = (c) => String(c?.person ?? "").split(/\s+/).filter(Boolean).join(" ").toUpperCase().toLowerCase();
+
 export function fmtDate(iso) {
   if (!iso) return "—";
   const d = new Date(iso);

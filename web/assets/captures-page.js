@@ -1,5 +1,5 @@
 // Studio: the capture library (captures.html): each capture's card, Make insole, saved shoes, comparisons.
-import { ask, esc } from "/assets/studio.js";
+import { ask, esc, personOf } from "/assets/studio.js";
 const $ = (id) => document.getElementById(id);
 const KIND_BADGE = { sole_up: `<span class="badge">sole up</span>`, sole_hanging: `<span class="badge">legs flat</span>`,
   impression: `<span class="badge">foam print</span>` };
@@ -359,7 +359,9 @@ document.addEventListener("submit", async (e) => {
 // Repeatability: compare this scan with another of the same foot (recon/compare.py)
 function compareHtml(c) {
   if (!c.foot || !(c.mesh || c.status === "complete")) return "";
-  const others = all.filter((o) => o.capture_id !== c.capture_id && o.foot === c.foot && (o.mesh || o.status === "complete"));
+  // the same person's scans only: the studio refuses to compare two people's feet
+  const others = all.filter((o) => o.capture_id !== c.capture_id && o.foot === c.foot && personOf(o) === personOf(c)
+    && (o.mesh || o.status === "complete"));
   if (!others.length) return "";
   return `<p class="btn-row" style="margin:8px 0 0">
     <select data-compare-with="${esc(c.capture_id)}" aria-label="Another scan of the same foot to compare with">
@@ -523,7 +525,8 @@ document.addEventListener("click", async (e) => {
 });
 
 // The pictures of the models (thumb.png), asked for two at a time, newest first: the studio draws each the first
-// time (a second or so), and a library of 30 new scans asking at once would fill every connection the browser
+// time (about 1 s of one core for a SYNTHETIC 4.9 MB model, as thumbnails.py records), and a library of 30 new
+// scans asking at once would fill every connection the browser
 // keeps to the studio, so Make insole would wait behind them. One already fetched is shown at once.
 const thumbs = new Map(); // src -> "queued" | "loading" | "done" | "failed"
 let thumbsLoading = 0;

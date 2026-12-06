@@ -145,7 +145,9 @@ def register(scan_pts: np.ndarray, ref) -> tuple[np.ndarray, dict]:
             best = (T, rms, inl)
     T, rms, inl = best
     tilt = np.degrees(np.arccos(np.clip(T[2, 2], -1, 1)))
-    return T, dict(icp_rms_mm=round(rms, 4), tilt_from_floor_deg=round(float(tilt), 3),
+    # rms stays infinite when too few scan points ever came near the object to line it up: recorded as null (JSON
+    # has no Infinity), and evaluate() warns
+    return T, dict(icp_rms_mm=round(rms, 4) if np.isfinite(rms) else None, tilt_from_floor_deg=round(float(tilt), 3),
                    scan_within_2mm=round(inl, 4))
 
 
@@ -363,6 +365,9 @@ def evaluate(scan_mesh, floor_pts: np.ndarray | None = None, calipers: dict | No
     if missing:
         warnings.append(f"couldn't measure on the scan: {', '.join(missing)} (that part of the surface is missing "
                         "or far from where it should be)")
+    if reg["icp_rms_mm"] is None:
+        warnings.append("the scan couldn't be lined up with the object: too few of its points came near it, so it "
+                        "was left where it started and the surface figures say little")
     if reg["scan_within_2mm"] < 0.9:
         warnings.append(f"only {100 * reg['scan_within_2mm']:.0f}% of the scan lies within 2 mm of the object once "
                         "lined up: the scan is badly off (wrong scale?) or includes something else")

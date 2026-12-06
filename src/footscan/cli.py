@@ -132,7 +132,11 @@ def cmd_accuracy(args) -> int:
     calipers = json.loads(Path(args.calipers).read_text(encoding="utf-8-sig")) if args.calipers else None
     report = pipeline.recompute_accuracy(args.capture, calipers)
     a = report["accuracy"]["surface_deviation"]
-    print(f"accuracy vs calibration object: median {a['median_mm']} mm, 95th percentile {a['p95_mm']} mm")
+    # every figure names what it was run on, and a synthetic capture says so
+    print(f"{args.capture}: accuracy vs calibration object: median {a['median_mm']} mm, "
+          f"95th percentile {a['p95_mm']} mm")
+    if report.get("synthetic"):
+        print("  (SYNTHETIC capture: this tests the code, not a real phone)")
     return 0
 
 
@@ -452,7 +456,10 @@ def cmd_shoe(args) -> int:
 def cmd_export_measures(args) -> int:
     from .landmarks import export_rows, list_picks
 
-    folders = sorted(p.parent for p in (Path(args.data) / "captures").glob("*/capture.json"))
+    from .server import DATA_DIR
+
+    data = Path(args.data) if args.data else DATA_DIR  # the checkout's data/, wherever this is run from
+    folders = sorted(p.parent for p in (data / "captures").glob("*/capture.json"))
     rows = export_rows(folders)
     stale = sum(1 for f in folders for r in list_picks(f) if r.get("stale"))
     out = Path(args.output)
@@ -716,7 +723,7 @@ def main(argv=None) -> int:
     rp.set_defaults(func=cmd_repeat)
 
     ex = sub.add_parser("export-measures", help="landmark picks of research captures -> repeatability CSV")
-    ex.add_argument("--data", default="data", help="data folder (default: data/)")
+    ex.add_argument("--data", help="data folder (default: the checkout's data/, as footscan serve)")
     ex.add_argument("-o", "--output", required=True)
     ex.set_defaults(func=cmd_export_measures)
 

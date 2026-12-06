@@ -164,6 +164,14 @@ def test_outlier_and_debris_removal():
     assert not keep[-50:].any() and keep[:-50].mean() > 0.99
 
 
+@pytest.mark.parametrize("above_floor", [0, 3])
+def test_a_point_cloud_with_almost_nothing_above_the_floor_says_so(above_floor):
+    P = np.c_[np.random.default_rng(0).uniform(0, 100, (2000, 2)), np.zeros(2000)]  # all on the floor
+    P[:above_floor, 2] = 20.0
+    with pytest.raises(RuntimeError, match=f"only {above_floor} points above the floor"):
+        mesh.run(P, np.tile([0.0, 0.0, 1.0], (len(P), 1)), log=lambda *a: None)
+
+
 def test_poisson_surface_of_a_sphere_has_the_right_radius():
     rng = np.random.default_rng(6)
     v = rng.normal(size=(30000, 3))
@@ -205,6 +213,21 @@ def test_alignment_never_hides_a_scale_error():
     assert dims["length"]["scan_minus_reference_mm"] == pytest.approx(1.5, abs=0.1)
     assert dims["terrace_high"]["scan_minus_reference_mm"] == pytest.approx(0.35, abs=0.05)
     assert a["surface_deviation"]["median_mm"] > 0.1
+
+
+def test_a_scan_that_cant_be_lined_up_records_no_fit_and_says_so_in_valid_json():
+    """Nothing near the object (here a block floating 500 mm above the table): ICP never gets going, and its fit
+    is recorded as null with a warning, not as Infinity, which isn't JSON."""
+    import json
+
+    import trimesh
+
+    block = trimesh.creation.box(extents=[150, 70, 20])
+    block.apply_translation([75, 35, 510])
+    a = accuracy.evaluate(block, n_samples=5000)
+    assert a["registration"]["icp_rms_mm"] is None
+    assert any("couldn't be lined up" in w for w in a["warnings"])
+    json.dumps(a["registration"], allow_nan=False)
 
 
 def test_caliper_values_become_the_reference_and_print_errors_are_flagged():
@@ -279,3 +302,76 @@ def test_fallback_search_box_reaches_the_lower_leg():
     board = {"sheet_mm": [215.9, 279.4]}
     lo, hi, centre, source = dense.subject_box(rec, board, 15.0, max_height=250.0)
     assert source.startswith("mat area") and hi[2] == 250.0
+
+
+@pytest.mark.parametrize("synthetic", [True, False])
+def test_footscan_accuracy_names_the_capture_and_says_when_it_is_synthetic(tmp_path, monkeypatch, capsys, synthetic):
+    from footscan.cli import main
+    from footscan.recon import pipeline
+
+    report = {"accuracy": {"surface_deviation": {"median_mm": 0.1, "p95_mm": 0.2}}, "synthetic": synthetic}
+    monkeypatch.setattr(pipeline, "recompute_accuracy", lambda capture, calipers: report)
+    capture = str(tmp_path / "calib-capture")
+    assert main(["accuracy", capture]) == 0
+    out = capsys.readouterr().out
+    assert out.startswith(f"{capture}: accuracy vs calibration object")
+    assert ("SYNTHETIC" in out) is synthetic
+
+
+# --------------------------------------------------------------------------
+# photos as COLMAP reads them
+# --------------------------------------------------------------------------
+def _jpeg(img, orientation=None) -> bytes:
+    """A JPEG of ``img``; with ``orientation``, carrying that EXIF orientation tag (6: turn 90 degrees to view)."""
+    import struct
+
+    import cv2
+
+    data = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 95])[1].tobytes()
+    if orientation is None:
+        return data
+    tiff = (b"II*\x00" + struct.pack("<IH", 8, 1) + struct.pack("<HHIHH", 0x0112, 3, 1, orientation, 0)
+            + struct.pack("<I", 0))
+    payload = b"Exif\x00\x00" + tiff
+    return data[:2] + b"\xff\xe1" + struct.pack(">H", len(payload) + 2) + payload + data[2:]
+
+
+def test_photos_a_few_pixels_apart_in_size_are_not_one_camera(tmp_path):
+    """4032 and 4030 wide read alike at an eighth of the size; COLMAP would take them as one camera."""
+    from footscan.recon import pipeline
+
+    names = ["a.jpg", "b.jpg", "c.jpg"]
+    for n, w in zip(names, (4032, 4032, 4030)):
+        (tmp_path / n).write_bytes(_jpeg(np.full((24, w), 128, np.uint8)))
+    _, kept, info = pipeline.stage_images(tmp_path, names, tmp_path / "recon")
+    assert kept == ["a.jpg", "b.jpg"] and info["excluded"] == ["c.jpg"]
+
+
+def test_a_photo_with_an_exif_turn_is_staged_and_read_as_stored_as_colmap_reads_it(tmp_path):
+    """COLMAP doesn't apply the EXIF orientation tag (OpenCV does, unless told not to): a 40 x 30 frame tagged
+    "turn 90 degrees" is the same camera as the untagged 40 x 30 ones, not a sideways one to turn back, and the
+    mat's markers are found in its pixels as stored."""
+    import cv2
+
+    from footscan.recon import markers, pipeline
+
+    img = np.zeros((30, 40), np.uint8)
+    img[:10] = 255
+    (tmp_path / "a.jpg").write_bytes(_jpeg(img))
+    (tmp_path / "b.jpg").write_bytes(_jpeg(img, orientation=6))
+    _, kept, info = pipeline.stage_images(tmp_path, ["a.jpg", "b.jpg"], tmp_path / "recon")
+    assert kept == ["a.jpg", "b.jpg"] and info == {"rotated": [], "excluded": []}
+    assert markers.imread_as_stored(tmp_path / "b.jpg", cv2.IMREAD_GRAYSCALE).shape == (30, 40)
+
+
+def test_every_photo_the_reconstruction_measures_is_read_as_stored():
+    """The marker corners and the depth maps are measured against COLMAP's cameras, so no step reads a photo
+    with OpenCV's default (EXIF turn applied)."""
+    from pathlib import Path
+
+    import footscan.recon as recon
+
+    for name in ("markers.py", "dense.py", "pipeline.py"):
+        text = (Path(recon.__file__).parent / name).read_text(encoding="utf-8")
+        calls = text.count("cv2.imread(")
+        assert calls == (1 if name == "markers.py" else 0), name  # markers.imread_as_stored's own

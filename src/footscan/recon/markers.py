@@ -111,13 +111,26 @@ def _apparent_side(quad: np.ndarray) -> float:
     return float(np.sqrt(abs(np.dot(x, np.roll(y, -1)) - np.dot(y, np.roll(x, -1))) / 2))
 
 
+def imread_as_stored(path, flags: int):
+    """A photo's pixels as the file stores them, the way COLMAP reads them (None if it can't be read).
+
+    OpenCV turns a photo by its EXIF orientation tag unless told not to; COLMAP doesn't (checked with pycolmap
+    4.2.1 on a SYNTHETIC 40 x 30 JPEG tagged "turn 90 degrees": COLMAP read it 40 wide, OpenCV's default 30
+    wide). Every step that measures
+    pixels against COLMAP's cameras (the mat's marker corners, the depth maps) has to see the same layout, or its
+    points land turned against the camera that is meant to have seen them."""
+    import cv2
+
+    return cv2.imread(str(path), flags | cv2.IMREAD_IGNORE_ORIENTATION)
+
+
 def detect_images(image_dir: Path, names: list[str], paper: str) -> dict[str, list[Detection]]:
     import cv2
 
     det = make_detector()
     out = {}
     for name in names:
-        gray = cv2.imread(str(Path(image_dir) / name), cv2.IMREAD_GRAYSCALE)
+        gray = imread_as_stored(Path(image_dir) / name, cv2.IMREAD_GRAYSCALE)
         if gray is None:
             raise FileNotFoundError(name)
         out[name] = detect(gray, paper, name, det)
@@ -136,7 +149,7 @@ def guess_paper(image_dir: Path, names: list[str], sample: int = 8) -> str | Non
     votes = {"letter": 0, "a4": 0}
     step = max(1, len(names) // sample)
     for name in names[::step]:
-        gray = cv2.imread(str(Path(image_dir) / name), cv2.IMREAD_GRAYSCALE)
+        gray = imread_as_stored(Path(image_dir) / name, cv2.IMREAD_GRAYSCALE)
         if gray is None:
             continue
         for paper in votes:

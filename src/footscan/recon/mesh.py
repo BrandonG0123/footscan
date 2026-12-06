@@ -236,6 +236,8 @@ def run(P: np.ndarray, N: np.ndarray, cfg: MeshConfig = MeshConfig(), log=print)
     t0 = time.time()
     subject, floor = split_floor(P, cfg)
     S, SN = P[subject], N[subject]
+    if len(S) < 500:  # checked before the clean-up too: its neighbour search and grid need points to work on
+        raise RuntimeError(f"only {len(S)} points above the floor; not enough for a surface")
     ok = remove_outliers(S, cfg.outlier_k, cfg.outlier_std)
     n_out = int((~ok).sum())
     S, SN = S[ok], SN[ok]

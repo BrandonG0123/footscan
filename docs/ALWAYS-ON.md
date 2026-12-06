@@ -70,7 +70,8 @@ prints the start-up file for this computer, filled in with this checkout's
 paths, and the numbered steps to install it. It installs nothing itself.
 
 - **Windows** (tank): a service through NSSM, plus a firewall rule for Private
-  networks only. The commands copy `nssm.exe` to `C:\Program Files\nssm` first:
+  networks only (pasting the commands again replaces that rule rather than
+  adding a second one). The commands copy `nssm.exe` to `C:\Program Files\nssm` first:
   it is the service's own program, and every `nssm` you type later runs it as
   administrator, so it must not sit in your own folder, where winget puts it. (A service installed from winget's copy: copy `nssm.exe` there, then point the
   service at it with

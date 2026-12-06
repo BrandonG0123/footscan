@@ -234,3 +234,21 @@ def test_clicks_on_a_model_rebuilt_meanwhile_are_refused(tmp_path):
     assert not (folder / "landmarks" / "pick-1.json").exists()
     current = L.sha256(folder / "recon" / "mesh.ply")
     assert L.save_pick(folder, 1, {"landmarks": placed(0.0), "mesh_sha256": current}, ident)["stale"] is False
+
+
+def test_export_measures_reads_the_checkouts_data_folder_wherever_it_is_run_from(tmp_path, monkeypatch):
+    """Without --data, export-measures reads the same data/ as footscan serve, not a data/ in the current folder."""
+    from footscan import server
+    from footscan.cli import main
+
+    data = tmp_path / "checkout" / "data"
+    (data / "captures" / "cap-1").mkdir(parents=True)
+    (data / "captures" / "cap-1" / "capture.json").write_text("{}")
+    elsewhere = tmp_path / "elsewhere"
+    (elsewhere / "data" / "captures").mkdir(parents=True)
+    monkeypatch.setattr(server, "DATA_DIR", data)
+    monkeypatch.chdir(elsewhere)
+    seen = []
+    monkeypatch.setattr(L, "export_rows", lambda folders: seen.extend(folders) or [])
+    assert main(["export-measures", "-o", str(tmp_path / "out.csv")]) == 0
+    assert seen == [data / "captures" / "cap-1"]

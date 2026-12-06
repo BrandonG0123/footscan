@@ -71,6 +71,7 @@ import hmac
 import http.cookies
 import ipaddress
 import json
+import math
 import mimetypes
 import ntpath
 import os
@@ -329,9 +330,15 @@ def validate_mat_check(body: dict) -> dict:
     try:
         value = float(body.get("mat_check_value"))
     except (TypeError, ValueError):
-        raise BadRequest(f"mat_check_value: measure the {bar['label']} bar on the printed scan mat") from None
+        value = math.nan
+    # "NaN" and "Infinity" parse as floats but are no reading, and NaN would pass the size check below (every
+    # comparison with it is false) and then be stored, making submission.json invalid JSON.
+    if not math.isfinite(value):
+        raise BadRequest(f"mat_check_value: measure the {bar['label']} bar on the printed scan mat")
     measured_mm = value * (bar["length_mm"] / bar["value"])
-    # Fit-to-page scaling is out by 3-6 %; a ruler reads to about half a millimetre.
+    # "Fit to page" shrinks the page to the printer's paper: a Letter page on A4 by 2.7 % (215.9 -> 210 mm
+    # wide), an A4 page on Letter by 5.9 % (297 -> 279.4 mm tall), more with the printer's margins. That is
+    # 2.7-5.9 mm on the 100 mm bar, where a ruler reads to about half a millimetre.
     if abs(measured_mm - bar["length_mm"]) > mat_mod.CHECK_TOLERANCE_MM:
         raise BadRequest("mat_check_value: the scan mat was printed at the wrong size; print at 100% / actual size")
     return dict(value=value, unit=unit, mm=round(measured_mm, 2), expected_mm=bar["length_mm"])
@@ -346,6 +353,15 @@ def new_id(prefix: str, data_dir: Path) -> str:
 
 
 # ---- handler ---------------------------------------------------------------
+
+def same_secret(given: str, expected: str) -> bool:
+    """Compare a key or token someone sent with ours in constant time.
+
+    Compared as UTF-8 bytes: hmac.compare_digest refuses two str values unless both are plain ASCII, and a
+    header, cookie or ?key= can carry any character, so a stray accented letter would raise instead of being a
+    wrong key (a JSON error where the locked page should be)."""
+    return hmac.compare_digest(given.encode("utf-8", "surrogateescape"), expected.encode("utf-8", "surrogateescape"))
+
 
 def is_loopback(handler) -> bool:
     """True only for a request made directly on this computer.
@@ -582,9 +598,14 @@ def make_handler(web_dir: Path = WEB_DIR, data_dir: Path = DATA_DIR, local_check
                  studio_key: str | None = None, secure_cookie: bool = False,
                  submissions_per_hour: int = SUBMISSIONS_PER_HOUR, allow_indexing: bool = True,
                  public: bool = False, cert_fingerprint: str | None = None, describe_with_claude: bool = False,
-                 second_look=None):
+                 second_look=None, tls: bool | None = None):
     """``second_look``: None, or what looks at each sole scan that passes the studio's own checks
-    (second_look.look where the studio was started with --check-scans-with-claude): see check_completeness."""
+    (second_look.look where the studio was started with --check-scans-with-claude): see check_completeness.
+    ``tls``: this server itself speaks HTTPS (default: as ``secure_cookie``). They differ under --public without
+    --https: the tunnel's public address is HTTPS, so cookies are Secure, but this computer's own port is plain
+    HTTP, and an address on the Wi-Fi must say so."""
+    if tls is None:
+        tls = secure_cookie
     runner = recon_jobs.ReconRunner()
     # This computer's Tailscale address, asked of the tailscale command at most once a minute: a stuck
     # tailscaled costs 3 s a try (on Windows up to 5 s more reading Tailscale's adapter), and each "Show the
@@ -806,7 +827,7 @@ def make_handler(web_dir: Path = WEB_DIR, data_dir: Path = DATA_DIR, local_check
                 return False
             jar = http.cookies.SimpleCookie(self.headers.get("Cookie", ""))
             got = jar.get("footscan_studio")
-            return bool(got) and hmac.compare_digest(got.value, studio_key)
+            return bool(got) and same_secret(got.value, studio_key)
 
         def has_studio_key(self) -> bool:
             """Key in a header or in ?key=. Cookies can be blocked or cleared
@@ -815,10 +836,10 @@ def make_handler(web_dir: Path = WEB_DIR, data_dir: Path = DATA_DIR, local_check
             if not studio_key:
                 return False
             header = self.headers.get("X-Studio-Key", "")
-            if header and hmac.compare_digest(header, studio_key):
+            if header and same_secret(header, studio_key):
                 return True
             given = query_param(self.path, "key")
-            return bool(given) and hmac.compare_digest(given, studio_key)
+            return bool(given) and same_secret(given, studio_key)
 
         def host_is_loopback_name(self) -> bool:
             """The address the browser typed is this computer's own name.
@@ -843,7 +864,7 @@ def make_handler(web_dir: Path = WEB_DIR, data_dir: Path = DATA_DIR, local_check
             agent = self.headers.get("User-Agent", "")
             if not sent or not studio_key or "CFNetwork" not in agent or "Mozilla" in agent:
                 return
-            ok = hmac.compare_digest(sent.encode("utf-8", "surrogateescape"), studio_key.encode("utf-8"))
+            ok = same_secret(sent, studio_key)
             app_seen.note(ok, self.client_id(), method, path)
 
         def is_operator(self) -> bool:
@@ -1360,7 +1381,7 @@ def make_handler(web_dir: Path = WEB_DIR, data_dir: Path = DATA_DIR, local_check
                 checkout=checkout_version(ROOT), python=sys.version.split()[0],
                 system=f"{platform.system()} {platform.release()}".strip(),
                 started=started_at, up_s=round(time.monotonic() - started_clock),
-                address=dict(host=host, port=port, https=secure_cookie, public=public,
+                address=dict(host=host, port=port, https=tls, public=public,
                              phones_can_connect=self.studio_info()["phones_can_connect"],
                              tailscale=self.other_addresses(None) if host in ("0.0.0.0", "::") else []),
                 data=dict(folder=str(data_dir), disk=disk,
@@ -1384,13 +1405,13 @@ def make_handler(web_dir: Path = WEB_DIR, data_dir: Path = DATA_DIR, local_check
 
         def studio_info(self) -> dict:
             host, port = self.server.server_address[:2]
-            scheme = "https" if secure_cookie else "http"
+            scheme = "https" if tls else "http"
             reachable = host not in ("127.0.0.1", "localhost", "::1")
             ip = lan_ip() if host in ("0.0.0.0", "::") else host
             return dict(
                 scan_url=f"{scheme}://{ip}:{port}/" if reachable and ip else None,
-                https=secure_cookie,
-                phones_can_connect=reachable and secure_cookie,
+                https=tls,
+                phones_can_connect=reachable and tls,
             )
 
         # -- customer submissions ------------------------------------------
@@ -1405,7 +1426,7 @@ def make_handler(web_dir: Path = WEB_DIR, data_dir: Path = DATA_DIR, local_check
         def require_token(self, meta: dict):
             token = self.headers.get("X-Upload-Token", "")
             expected = meta.get("upload_token")
-            if not expected or not hmac.compare_digest(token, expected):
+            if not expected or not same_secret(token, expected):
                 raise Forbidden("upload closed or invalid upload token")
 
         def api_submissions(self, method: str, p: list[str]):
@@ -2937,7 +2958,7 @@ def serve(host: str = "127.0.0.1", port: int = 8765, https: bool = False, public
                            secure_cookie=https or public, local_check=never_local if public else is_loopback,
                            allow_indexing=allow_indexing, public=public, cert_fingerprint=cert_fp,
                            describe_with_claude=describe_with_claude,
-                           second_look=_second_look_by_claude if check_scans_with_claude else None)
+                           second_look=_second_look_by_claude if check_scans_with_claude else None, tls=https)
     ctx = None
     if https:
         ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)

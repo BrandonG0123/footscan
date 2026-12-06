@@ -125,6 +125,8 @@ def test_restarting_a_foot_clears_old_frames(servers):
     ({"mat_check_value": 4}, "wrong size"),                        # an inch reading against the cm bar
     ({"mat_check_value": 3.7, "mat_check_unit": "in"}, "wrong size"),
     ({"mat_check_value": 10, "mat_check_unit": "furlong"}, "mat_check_unit"),
+    ({"mat_check_value": "NaN"}, "mat_check_value"),               # not a reading; would make invalid JSON
+    ({"mat_check_value": "Infinity"}, "mat_check_value"),
 ])
 def test_submission_validation(servers, patch, msg):
     _, phone, _ = servers
@@ -192,6 +194,18 @@ def test_studio_key_opens_the_studio_from_any_device(servers):
     assert call(f"{phone}/api/submissions?key={KEY}")[0] == 200
     assert call(f"{phone}/api/submissions", headers={"X-Studio-Key": "wrong"})[0] == 403
     assert call(f"{phone}/api/submissions", headers={"Cookie": "footscan_studio=wrong"})[0] == 403
+
+
+def test_a_key_or_token_with_non_ascii_characters_is_just_a_wrong_key(servers):
+    """A wrong key with an accented letter in it gets the same locked page and 403 as any wrong key."""
+    _, phone, _ = servers
+    status, page, headers = call(f"{phone}/studio/?key=caf%C3%A9")
+    assert status == 403 and b"Studio locked" in page
+    assert call(f"{phone}/api/submissions", headers={"X-Studio-Key": "caf\u00e9"})[0] == 403
+    assert call(f"{phone}/api/submissions", headers={"Cookie": "footscan_studio=caf\u00e9"})[0] == 403
+    sub = body(call(f"{phone}/api/submissions", "POST", PERSON))
+    tok = {"X-Upload-Token": "caf\u00e9"}
+    assert call(f"{phone}/api/submissions/{sub['id']}/scans/right-swb/start", "POST", {}, tok)[0] == 403
 
 
 def test_research_capture_roundtrip(servers):
@@ -489,6 +503,7 @@ def test_calipers_saved_and_validated(servers):
     cid = make_capture(op)
     assert call(f"{op}/api/captures/{cid}/calipers", "PUT", {"length": "abc"})[0] == 400
     assert call(f"{op}/api/captures/{cid}/calipers", "PUT", {"length": 9999})[0] == 400
+    assert call(f"{op}/api/captures/{cid}/calipers", "PUT", {"length": True})[0] == 400  # not 1 mm
     st, raw, _ = call(f"{op}/api/captures/{cid}/calipers", "PUT", {"length": "149.82", "width": "", "base": 10.04})
     assert st == 200
     saved = json.loads((data / "captures" / cid / "calipers.json").read_text())
@@ -2885,3 +2900,34 @@ def test_the_owners_default_saved_shoe_isnt_put_on_another_persons_foot(servers)
                 {"Content-Type": "application/octet-stream"})[0] == 200
     r = body(call(f"{op}/api/captures/{cid}/insole", "POST", {}))
     assert r["shoe"] is None and r["outline_shape"] == "generic", r
+
+
+def test_a_public_studio_without_https_says_its_own_port_is_plain_http(tmp_path, monkeypatch):
+    """--public alone: the tunnel's address is HTTPS (so cookies are Secure), but this computer's port is not, so
+    the studio's own address must not be reported as https."""
+    from footscan import server
+
+    made = {}
+    real = server.make_handler
+
+    def keep(*a, **k):
+        made["handler"] = real(*a, **k)
+        return made["handler"]
+
+    def stop(self, *a, **k):
+        self.server_close()
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(server, "load_studio_key", lambda path: KEY)
+    monkeypatch.setattr(server, "make_handler", keep)
+    serve_forever = server.StudioServer.serve_forever
+    monkeypatch.setattr(server.StudioServer, "serve_forever", stop)
+    server.serve(port=0, public=True, data_dir=tmp_path)
+    monkeypatch.setattr(server.StudioServer, "serve_forever", serve_forever)
+    httpd = StudioServer(("127.0.0.1", 0), made["handler"])
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    try:
+        info = body(call(f"http://127.0.0.1:{httpd.server_address[1]}/api/studio", headers={"X-Studio-Key": KEY}))
+        assert info["https"] is False and info["phones_can_connect"] is False
+    finally:
+        httpd.shutdown()
