@@ -106,6 +106,16 @@ test("starting again takes the person to the start date, says to pick it, and ke
   assert.ok(!allLocked(els));
 });
 
+test("entries saved with no start date keep the days open so pain can still be reported, and the date is still asked for", async () => {
+  const { els, state } = await loadPage({ start: "", days: { 1: { hours: "1", skin: "clear" } } });
+  assert.equal(els["start-msg"].textContent, "Pick the day you start wearing it.");
+  assert.ok(!allLocked(els), "days shut with entries already saved");
+  const pain = { dataset: { day: "2", k: "pain" }, value: "yes" };
+  els.days.fire("change", { target: pain });
+  assert.equal(state().stopped, "Day 2: something hurt.");
+  assert.ok(allLocked(els));                   // stopped: shut until the doctor's sign-off, as always
+});
+
 test("a start date still to come says when day 1 opens", async () => {
   const { els } = await loadPage(null);
   assert.equal(els["start-msg"].textContent, "Pick the day you start wearing it.");
