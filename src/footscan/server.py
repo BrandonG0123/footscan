@@ -2581,10 +2581,10 @@ def other_scans(captures_dir: Path, meta: dict) -> list[dict]:
     completeness.against_others.
 
     Scans kept from before this check have no measures yet, and ones prepared another way (their
-    ``measured_as`` isn't foot_prep.prep_version(kind)) have stale ones: they're measured now and the measures
+    ``measured_as`` isn't completeness.measure_version(kind)) have stale ones: they're measured now and the measures
     saved with them. One the check finds incomplete itself is passed over for the next newest (compared
     with a scan that's short itself, a short scan would pass)."""
-    from .recon import completeness, foot_prep
+    from .recon import completeness
 
     newest: dict[str, dict] = {}
     for m in list_captures(captures_dir):  # newest first
@@ -2595,7 +2595,7 @@ def other_scans(captures_dir: Path, meta: dict) -> list[dict]:
         if m.get("status") != "complete" or not (folder / "mesh.ply").is_file():
             continue
         c = m.get("completeness")
-        version = foot_prep.prep_version(m.get("scan_kind"))
+        version = completeness.measure_version(m.get("scan_kind"))
         if c and "error" in c and c.get("measured_as") == version:
             continue  # couldn't be measured this way before: not tried again on every upload
         if not c or "measures" not in c or c["measures"].get("measured_as") != version:
@@ -2662,7 +2662,7 @@ def check_completeness(captures_dir: Path, folder: Path, meta: dict, second_look
                     checked=now_iso())
     except Exception as e:  # noqa: BLE001 - our own failure never blocks a scan
         out = dict(error=f"the completeness check couldn't run ({type(e).__name__}: {e})",
-                   measured_as=foot_prep.prep_version(meta.get("scan_kind")), checked=now_iso())
+                   measured_as=completeness.measure_version(meta.get("scan_kind")), checked=now_iso())
         # The preparation ran and only the measuring broke: what the preparation found (a rolled forefoot, a torn
         # edge, the heel's underside missing) is still known, and still refuses the scan.
         if info is not None and (refused := completeness.from_prep(info)):

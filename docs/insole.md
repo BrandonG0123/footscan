@@ -482,6 +482,11 @@ before are measured again before a length comparison, and a sole scan's
 insole made before then shows as out of date until it's made again
 (`foot_prep.prep_version(kind)`, one per scan kind: changed again on 30 Oct
 for both sole kinds, and legs-flat scans also for how one leg is read).
+Saved measures are also taken again when the measuring itself changes
+(`completeness.MEASURES_VERSION`, saved with the preparation's as
+`measured_as`; changed on 6 Dec 2026 for the toe-tips reading and the
+two-foot-sized-pieces refusal); that doesn't make an insole out of date,
+which goes by the preparation alone.
 
 **Noted, not refused: the tips of the toes weren't scanned** (30 Nov 2026).
 Looking down at a sole that faces the ceiling, the phone sees the underside of

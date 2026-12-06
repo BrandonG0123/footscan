@@ -199,8 +199,25 @@ def measure(placed, kind: str | None = None) -> dict:
         ball_at=round(float((ys[int(np.argmax(widths))] - y0) / L), 2),
         toe_tip_above_floor_mm=round(float(front[:, 2].min()), 1) if len(front) else None,
         toe_tips=None if (t := _toe_tips(placed)) is None else round(t, 2),
-        measured_as=foot_prep.prep_version(kind),  # see server.other_scans: measures taken another way are taken again
+        measured_as=measure_version(kind),  # see server.other_scans: measures taken another way are taken again
     )
+
+
+# How ``measure`` reads a prepared foot, apart from the preparation itself (foot_prep.prep_version). Change it, always
+# to a string never used before, when a change here (or to what the arrival check refuses for, saved with the
+# measures) would read a saved scan differently: saved measures are then taken again (server.other_scans), and
+# insoles, which go by foot_prep.prep_version alone, aren't made stale for nothing.
+# 2026-12-06: toe tips read from the cut's piece in line with the front-most toe, open runs included (R4-2, R5-6,
+# R5-7); two foot-sized pieces of a sole scan refused (R4-1, R5-3)
+MEASURES_VERSION = "2026-12-06: toe tips read at the front-most toe's own piece of each cut"
+
+
+def measure_version(kind: str | None = None) -> str:
+    """What saved measures of a scan of this ``kind`` were taken with: the preparation (foot_prep.prep_version)
+    and the measuring (``MEASURES_VERSION``). Saved as ``measured_as``."""
+    from . import foot_prep
+
+    return f"{foot_prep.prep_version(kind)}; measured {MEASURES_VERSION}"
 
 
 def foot_sized(length_mm: float, width_mm: float) -> bool:
