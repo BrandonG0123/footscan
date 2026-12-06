@@ -1264,7 +1264,7 @@ def test_the_command_writes_a_pair_from_one_scan_and_refuses_nonsense(tmp_path, 
     assert "right clog's trial pieces: no trial piece could be cut" in said.err and "Traceback" not in said.err
     assert "The shoe's own files above are written" in said.err
     assert (tmp_path / "refused" / "right-clog.3mf").exists() and not list((tmp_path / "refused").glob("*trial*"))
-    assert said.out.rstrip().endswith("break-in as on the summary sheet.") and "NOT A MEDICAL DEVICE" in said.out   # still the last word
+    assert said.out.rstrip().endswith("stop on any new pain, numbness or tingling.") and "NOT A MEDICAL DEVICE" in said.out   # still the last word
     monkeypatch.undo()
     # one piece left out (faked: the second piece's closed-surface step fails) is a warning, and the rest are written
     real, cut = fw._closed_mesh, []
