@@ -1,5 +1,5 @@
 // Studio: the capture library (captures.html): each capture's card, Make insole, saved shoes, comparisons.
-import { BREAK_IN_HTML } from "/assets/break-in.js";
+import { safetyNote } from "/assets/break-in.js";
 import { ask, esc, personOf } from "/assets/studio.js";
 const $ = (id) => document.getElementById(id);
 const KIND_BADGE = { sole_up: `<span class="badge">sole up</span>`, sole_hanging: `<span class="badge">legs flat</span>`,
@@ -421,13 +421,13 @@ function insoleHtml(id, r) {
       ${esc(r.shoe.fit.room_past_toes_mm)} mm past the toes${r.shoe.fit.overhang.max_mm > 1
         ? `; the foot is over its edge by up to ${esc(r.shoe.fit.overhang.max_mm)} mm at the ${esc(r.shoe.fit.overhang.where)}` : "; the foot is inside it all round"}.</p>` : ""}
     ${warn ? `<ul class="checklist" style="margin:6px 0;color:var(--warn)">${warn}</ul>` : ""}
+    ${safetyNote("Not a medical device. No sport until a clinician has signed the summary sheet.")}
     <p class="btn-row" style="margin:8px 0 0">
       <a class="btn" href="${base}insole.3mf">3MF for Bambu Studio</a>
       <a class="btn secondary" href="/studio/insole.html?capture=${encodeURIComponent(id)}">3D preview</a>
       <a class="btn secondary" href="${base}summary.html" target="_blank" rel="noopener">Summary sheet</a>
       <a class="btn secondary" href="${base}print-notes.txt" target="_blank" rel="noopener">Print notes</a>
       <a class="btn secondary" href="${base}insole.stl">STL</a></p>
-    <p class="hint" style="margin:8px 0 0">Not a medical device. ${BREAK_IN_HTML} No sport until a clinician has signed the summary sheet.</p>
   </div>`;
 }
 

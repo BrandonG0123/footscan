@@ -26,8 +26,8 @@ test("the scan page's sport tick and its after-sending steps both say the summar
 for (const page of ["web/index.html", "web/assets/break-in.js", "web/assets/captures-page.js"]) {
   test(`${page}'s break-in line says to check the skin after each wear and to stop on new pain`, () => {
     const text = read(page);
-    assert.match(text, /BREAK_IN_HTML|check (my|the) skin|Check the skin/);
-    if (!/BREAK_IN_HTML/.test(text) || page.endsWith("break-in.js")) {
+    assert.match(text, /BREAK_IN_HTML|safetyNote\(|check (my|the) skin|Check the skin/);
+    if (!/BREAK_IN_HTML|safetyNote\(/.test(text) || page.endsWith("break-in.js")) {
       assert.match(text, /(check (my|the) skin|Check the skin)/i);
       assert.match(text, /new pain/);
     }

@@ -5,7 +5,7 @@
 // Every number shown comes from the shoe's own report; the lists and limits come from the generator
 // (/api/footwear/options). Not a medical device: walking and casual wear only, never sport, and nothing from
 // this design has been printed or worn yet (the page says so in the generator's own words).
-import { BREAK_IN_HTML } from "./break-in.js";
+import { safetyNote } from "./break-in.js";
 import { MeshViewer } from "./mesh-viewer.js";
 import { parseViewerBin } from "./viewer-math.js";
 import {
@@ -250,6 +250,8 @@ function resultHtml() {
     ${fb ? `<p class="hint" style="margin:12px 0 0">The upper is a standard shape in this foot's size; the footbed follows the
       scanned sole${letOut ? `, and ${esc(letOut)}` : ""}.</p>` : ""}
     ${warn ? `<ul class="checklist" style="margin:12px 0 0;color:var(--warn)">${warn}</ul>` : ""}
+    ${safetyNote("Not a medical device. Walking and casual wear only: never for sport, even with a signed summary sheet.",
+      esc(r.untested))}
     <p class="btn-row" style="margin:14px 0 0">
       <a class="btn" href="${file("clog.3mf")}">3MF for Bambu Studio</a>
       <a class="btn secondary" href="${file("summary.html")}" target="_blank" rel="noopener">Summary sheet</a>
@@ -257,8 +259,6 @@ function resultHtml() {
       <a class="btn secondary" href="${file("clog-views.png")}" target="_blank" rel="noopener">Pictures</a>
       <a class="btn secondary" href="${file("clog.stl")}">STL</a></p>
     ${trialsHtml(r.trials)}
-    <p class="hint" style="margin:14px 0 0">Not a medical device. Walking and casual wear only, never sport, whoever signs
-      the summary sheet. ${BREAK_IN_HTML} ${esc(r.untested)}</p>
   </section>`;
 }
 
