@@ -96,7 +96,8 @@ function mountLayout() {
     not the same as insoles a doctor prescribes, and are not a replacement for them. The wrong shape under a foot can
     cause knee, hip or back problems. No sport in it until a foot doctor (podiatrist), sports doctor, physical
     therapist or certified athletic trainer has checked it and signed its summary sheet. Wear it a little at a time,
-    and stop if anything hurts.</p></div>`;
+    check your skin after each wear, and stop for any new pain, numbness or tingling, or a red mark still there the
+    next day.</p></div>`;
 
   document.body.prepend(header);
   document.body.prepend(strip);

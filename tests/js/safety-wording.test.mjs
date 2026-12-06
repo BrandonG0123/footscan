@@ -43,3 +43,16 @@ test("the phone's short safety strip on the customer pages says no sport until a
   assert.match(customer, /No sport until a clinician signs the summary sheet/);
   assert.doesNotMatch(customer, /before sport/);
 });
+
+// The footer on every page and the scan page's "What happens now" steps carry the short break-in too: each names
+// the skin check and the stop signs, not only "stop if anything hurts".
+test("the footer's and the done page's break-in lines say to check the skin and name the stop signs", () => {
+  const footer = read("web/assets/layout.js").match(/footer\.innerHTML = `(.*?)`;/)?.[1];
+  const done = read("web/index.html").match(/<section class="view" id="v-done"(.*?)<\/section>/)?.[1];
+  for (const [name, text] of [["footer", footer], ["done page", done]]) {
+    assert.ok(text, `${name} not found`);
+    assert.match(text, /check your skin after each wear/, name);
+    assert.match(text, /new pain, numbness or tingling, or a red mark still there the next day/, name);
+    assert.doesNotMatch(text, /stop if anything hurts/, name);
+  }
+});
