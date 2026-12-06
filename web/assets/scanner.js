@@ -30,15 +30,31 @@ const TOO_FAST_DEG_PER_S = 35;  // turning faster than this leaves gaps and blur
 const MAT_FRESH_MS = 600;
 const MIN_MAT_MARKERS = 2;
 const RAD = Math.PI / 180;
+// The most photos one scan can send: the studio refuses frame 201 (MAX_FRAMES in src/footscan/server.py).
+export const MAX_FRAMES = 200;
+// How long saving waits for the last photos to finish turning into JPEGs before it gives up and offers Try again.
+const ENCODE_WAIT_MS = 20000;
 
 let boardsPromise = null;
-/** The printable mat's board definitions (both paper sizes), fetched once. */
+/** The printable mat's board definitions (both paper sizes). Fetched once when they load; a failed or empty
+ * load isn't kept, so the next scan asks again instead of scanning without the mat for the rest of the visit. */
 export function loadBoards() {
   boardsPromise ??= Promise.all(["letter", "a4"].map((p) =>
     fetch(`/mat/footscan-mat-${p}.json`).then((r) => (r.ok ? r.json() : null)).catch(() => null),
-  )).then((list) => list.filter(Boolean));
+  )).then((list) => {
+    const boards = list.filter(Boolean);
+    if (!boards.length) boardsPromise = null;
+    return boards;
+  });
   return boardsPromise;
 }
+
+/** Whether the mat can be looked for: its definitions loaded and the marker finder (js-aruco2) is on the page. */
+export function matDetectionReady(boards) {
+  return !!globalThis.AR && boards.length > 0;
+}
+export const MAT_NOT_LOADED =
+  "Couldn't load what the scan mat looks like, so the camera can't find it. Check your internet connection, then try again.";
 
 export async function requestMotionPermission() {
   // iOS only grants motion sensors in response to a tap, so call this from a click handler.
@@ -69,7 +85,8 @@ export class Scanner {
     this.detector = globalThis.AR && this.boards.length
       ? new globalThis.AR.Detector({ dictionaryName: "ARUCO_MIP_36h12", maxHammingDistance: MAX_HAMMING })
       : null;
-    this.requireMat = requireMat && !!this.detector;
+    // A scan that needs the mat never quietly goes on without it: check matDetectionReady before making one.
+    this.requireMat = requireMat;
     this.frames = [];
     this.coverage = new Coverage();
     this.judge = new SharpnessJudge();
@@ -291,7 +308,8 @@ export class Scanner {
     }
     const tooFast = this.capturing && angularSpeed(this.viewSamples, now) > TOO_FAST_DEG_PER_S;
 
-    if (this.capturing && now - this.lastOpportunityAt >= CHECK_INTERVAL_MS) {
+    const full = this.keptFrames().length >= MAX_FRAMES;
+    if (this.capturing && !full && now - this.lastOpportunityAt >= CHECK_INTERVAL_MS) {
       const matOk = !this.requireMat || matVisible;
       const keep = matOk && shouldCapture({
         sharpOk: sharp.ok, exposureOk: exposure.ok, now, lastCaptureAt: this.lastCaptureAt,
@@ -324,7 +342,7 @@ export class Scanner {
     const progress = Math.min(kept / this.targetFrames, completeness ?? 1);
     const matMarkers = this.mat && now - this.mat.at < MAT_FRESH_MS ? this.mat.markers.length : 0;
     const steer = this.capturing && !done ? steerTo(view, next) : { arrived: false, angle: null, text: "" };
-    const guidance = this.guidance({ sharp, exposure, hasView, cell, next, kept, done, matVisible, now, tooFast });
+    const guidance = this.guidance({ sharp, exposure, hasView, cell, next, kept, done, matVisible, now, tooFast, full });
     this.speak({ guidance, steer, done, sharp, exposure, matVisible, tooFast });
 
     this.onUpdate({
@@ -368,13 +386,15 @@ export class Scanner {
     this.cues.say(steer.text || guidance.text);
   }
 
-  guidance({ sharp, exposure, hasView, cell, next, kept, done, matVisible, now, tooFast = false }) {
+  guidance({ sharp, exposure, hasView, cell, next, kept, done, matVisible, now, tooFast = false, full = false }) {
     if (!this.started) {
       return this.requireMat && !matVisible
         ? { text: "Point the phone at the mat so you can see the black squares, then tap Start.", tone: "" }
         : { text: `Stand behind ${this.foot === "left" || this.foot === "right" ? "the heel" : "it"}, then tap Start.`, tone: "" };
     }
     if (!this.capturing) return { text: "Paused.", tone: "" };
+    if (full && !done)
+      return { text: `That's as many photos as one scan can send (${MAX_FRAMES}), and a side is still missing. Start again and go round more slowly.`, tone: "bad" };
     if (!exposure.ok) return { text: exposure.message, tone: "bad" };
     if (!sharp.ok) return { text: sharp.message, tone: "bad" };
     if (tooFast && !done) return { text: "Slow down a little. Move the phone smoothly.", tone: "bad" };
@@ -401,6 +421,14 @@ export class Scanner {
     if (info.cell && before < 1 && this.coverage.fill(info.cell) >= 1) this.cues.cellDone();
     else this.cues.shutter();
     this.grab.toBlob((blob) => {
+      if (!blob) {
+        // The browser couldn't make a JPEG of this photo (it can run out of memory): leave it out, so saving
+        // doesn't wait for it, and so it doesn't count towards the coverage.
+        frame.excluded = true;
+        frame.failed = true;
+        this.recount();
+        return;
+      }
       frame.blob = blob;
       frame.url = URL.createObjectURL(blob);
     }, "image/jpeg", 0.92);
@@ -433,8 +461,13 @@ export class Scanner {
     };
   }
 
-  /** Waits until every kept frame has finished JPEG encoding. */
-  async ready() {
-    while (this.keptFrames().some((f) => !f.blob)) await new Promise((r) => setTimeout(r, 50));
+  /** Waits until every kept frame has finished JPEG encoding. Rejects if that takes longer than timeoutMs, so
+   * saving shows Try again instead of waiting for ever. */
+  async ready(timeoutMs = ENCODE_WAIT_MS) {
+    const until = performance.now() + timeoutMs;
+    while (this.keptFrames().some((f) => !f.blob)) {
+      if (performance.now() > until) throw Object.assign(new Error("the photos took too long to get ready"), { encoding: true });
+      await new Promise((r) => setTimeout(r, 50));
+    }
   }
 }

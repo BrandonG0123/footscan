@@ -126,16 +126,22 @@ export class Cues {
 /** Keeps the screen on while scanning, where the browser allows it. */
 export class ScreenAwake {
   async acquire() {
+    // Wanted until release(). The request below takes a moment: if scanning ended meanwhile, the lock that
+    // arrives is let go at once, and the screen isn't kept on after the scan.
+    this.wanted = true;
     try {
-      this.lock = await navigator.wakeLock?.request("screen");
+      const lock = await navigator.wakeLock?.request("screen");
+      if (!this.wanted) { lock?.release()?.catch?.(() => {}); return; }
+      this.lock = lock;
       this.onVisible ??= () => {
-        if (document.visibilityState === "visible" && this.lock?.released !== false) this.acquire();
+        if (this.wanted && document.visibilityState === "visible" && this.lock?.released !== false) this.acquire();
       };
       document.addEventListener("visibilitychange", this.onVisible);
     } catch { /* not supported, or denied: the screen may dim */ }
   }
 
   release() {
+    this.wanted = false;
     try { this.lock?.release(); } catch { /* ignore */ }
     this.lock = null;
     if (this.onVisible) document.removeEventListener("visibilitychange", this.onVisible);

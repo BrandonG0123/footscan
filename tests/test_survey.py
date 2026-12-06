@@ -100,3 +100,10 @@ def test_before_wear_flags():
     pain = next(f for f in r["flags"] if f["code"] == "pain")
     assert "knee and back" in pain["studio"]
     assert all(f["customer"] for f in r["flags"] if f["level"] == "before_wear")
+
+
+def test_guardian_question_points_to_the_four_points_on_the_first_page():
+    # The four safety points are ticked on the first page ("About you"), not above this question.
+    label = QUESTIONS["guardian"]["label"]
+    assert "four points on the first page" in label
+    assert "above" not in label

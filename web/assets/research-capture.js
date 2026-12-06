@@ -1,7 +1,7 @@
 // Studio research capture (Phase 0): condition + session metadata, full
 // quality readouts, frame review, save to the research library.
 import { CoverageMap } from "./coverage-map.js";
-import { Scanner, cameraErrorMessage, loadBoards, requestMotionPermission } from "./scanner.js";
+import { MAT_NOT_LOADED, Scanner, cameraErrorMessage, loadBoards, matDetectionReady, requestMotionPermission } from "./scanner.js";
 import { createStageView } from "./stage-view.js";
 import { renderSteer, wireSoundToggle } from "./scan-ui.js";
 import { withStudioKey } from "./studio.js";
@@ -110,6 +110,10 @@ async function startLive(simulated) {
   const map = new CoverageMap($("map"), setup.foot);
   const boards = await loadBoards();
   const needsMat = setup.condition !== "object";
+  if (needsMat && !matDetectionReady(boards)) {
+    $("setup-errors").textContent = MAT_NOT_LOADED;
+    return;
+  }
 
   scanner = new Scanner({
     stage: $("stage"), simulated, targetFrames: TARGET_FRAMES, boards, requireMat: needsMat, foot: setup.foot,

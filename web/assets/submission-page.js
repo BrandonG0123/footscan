@@ -5,7 +5,7 @@ let schema = null;
 const root = document.getElementById("root");
 const ACK_TEXT = {
   not_medical_device: "Understands it is not a medical device",
-  clinician_review: "Will have a clinician check it before sport",
+  clinician_review: "Will have a clinician check it and sign its summary sheet before sport",
   break_in: "Will follow the break-in guide and stop on new pain",
   photo_consent: "Agreed to foot photos being stored",
 };
