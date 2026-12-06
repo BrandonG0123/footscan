@@ -13,23 +13,29 @@ export const STALE_SHORT = {
 // last attempt failed. A sole scan with a rolled forefoot makes no insole: Make insole refuses it (refused
 // "rolled"), and one made from it before that refusal ("rolled") can't be downloaded. Made again, that scan makes
 // no insole (the fill would be a wedge, posting), so that foot is scanned again instead: never made again from
-// here, nor counted as failed. A new scan is a new capture; the old one stays in the library.
+// here, nor counted as failed. A new scan is a new capture; the old one stays in the library. A refusal whose kind
+// of scan is prepared another way since comes stale (server.REFUSED_PREPARED_SINCE): to make again, not failed.
 export const needsAttention = (c) => Boolean(c.insole?.stale || c.insole?.error);
 export const needsRescan = (c) => (Boolean(c.insole?.stale) && c.insole.stale_reason === "rolled")
   || c.insole?.refused === "rolled";
 export const remakeable = (c) => Boolean(c.insole?.stale) && !needsRescan(c);
-const failed = (c) => Boolean(c.insole?.error) && !needsRescan(c);
+const failed = (c) => Boolean(c.insole?.error) && !c.insole.stale && !needsRescan(c);
+// a scan Make insole refused (it has an error, so no insole was made from it), not an insole made before the refusal
+const refusedScan = (c) => needsRescan(c) && Boolean(c.insole?.error);
 
 // The library's summary of them: a short headline, then one line per group (scan again first), plain text
-// (nothing in it comes from a capture)
+// (nothing in it comes from a capture). The headline counts scans Make insole refused apart from insoles: none was
+// made from them.
 export function attentionSummary(captures) {
   const remake = captures.filter(remakeable), rescan = captures.filter(needsRescan), broke = captures.filter(failed);
   const s = (k) => (k === 1 ? "" : "s");
   const why = {};
   for (const c of remake) why[c.insole.stale_reason] = (why[c.insole.stale_reason] || 0) + 1;
   const reasons = Object.entries(why).map(([k, m]) => `${STALE_SHORT[k] || "it no longer matches"} (${m})`).join("; ");
-  const n = remake.length + broke.length + rescan.length;
-  const headline = n ? `${n} insole${s(n)} can't be downloaded` : "Every insole is up to date.";
+  const scans = rescan.filter(refusedScan).length;
+  const n = remake.length + broke.length + rescan.length - scans;
+  const said = [n ? `${n} insole${s(n)} can't be downloaded` : "", scans ? `${scans} scan${s(scans)} to take again` : ""];
+  const headline = said.filter(Boolean).join("; ") || "Every insole is up to date.";
   const lines = [
     rescan.length ? `${rescan.length} to scan again: the sole scan's forefoot was rolled onto one edge, so it makes no `
       + "insole (it would put a wedge under the raised side). Scan that foot again with the ball of the foot level; "
@@ -37,7 +43,7 @@ export function attentionSummary(captures) {
     remake.length ? `${remake.length} out of date, to make again: ${reasons}.` : "",
     broke.length ? `${broke.length} failed the last time; the card says why.` : "",
   ].filter(Boolean);
-  return { headline, lines, remake, rescan, failed: broke, shown: Boolean(n) };
+  return { headline, lines, remake, rescan, failed: broke, shown: Boolean(n + scans) };
 }
 
 // A sole scan whose forefoot was rolled onto one edge makes no insole (server.rolled_rescan's words): what to do

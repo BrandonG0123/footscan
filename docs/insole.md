@@ -305,8 +305,11 @@ made again, that scan makes no insole. Its card has a **Scan again** badge,
 offers no Make insole, Remake or printed shoe, and says what to do (scan that
 foot again), what was found and why, and the retake steps. A new scan is a new
 capture; the old one stays in the library (there is no way to remove it from
-the studio yet). The status page counts these apart too. **Show only these**
-hides the rest.
+the studio yet). The status page counts these apart too, and a scan Make
+insole refused apart from the insoles (no insole was made from it): "1 scan to
+take again". A refused scan whose kind of scan is prepared another way since
+is counted to make again, and **Make the out-of-date ones again** makes it.
+**Show only these** hides the rest.
 
 **3D preview** (the card's *3D preview* button, `studio/insole.html`): the
 insole coloured by how much it fills under the foot (light where flat, deep
@@ -361,7 +364,8 @@ Two more, for the sole scans:
   "rolled"`, with the roll and the preparation that read it), so the card
   says to scan again instead of offering Make insole, and the 3D preview
   gives the same words; if the way sole scans are prepared changes, Make
-  insole is offered again (the new preparation may read the ball level). An
+  insole is offered again (the new preparation may read the ball level), and
+  the library counts it with the insoles to make again. An
   insole made from such a scan before Make insole refused one (its saved
   warnings include this one) can't be downloaded either, and its card reads
   the same: scan that foot again, with the same retake steps

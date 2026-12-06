@@ -1446,8 +1446,14 @@ def make_handler(web_dir: Path = WEB_DIR, data_dir: Path = DATA_DIR, local_check
                           # a rolled forefoot's (rolled_rescan) is neither: made again, its scan makes no insole
                           insoles=len(insoles),
                           insoles_out_of_date=sum(1 for i in insoles if i.get("stale") and not i.get("rescan")),
-                          insoles_failed=sum(1 for i in made if "error" in i and not i.get("rescan")),
-                          insoles_to_scan_again=sum(1 for i in made if i.get("rescan")),
+                          insoles_failed=sum(1 for i in made if "error" in i and not i.get("rescan")
+                                             and not i.get("stale")),
+                          insoles_to_scan_again=sum(1 for i in insoles if i.get("rescan")),
+                          # sole scans Make insole refused (rolled): no insole was made from them, so they are
+                          # counted apart from the insoles. To take again; or, prepared another way since, to
+                          # make the insole again (REFUSED_PREPARED_SINCE)
+                          scans_to_take_again=sum(1 for i in made if "error" in i and i.get("rescan")),
+                          scans_to_make_again=sum(1 for i in made if "error" in i and i.get("stale")),
                           shoes_saved=len(shoes_mod.listed(shoes_dir)),
                           submissions=len(list_submissions(submissions_dir))),
                 claude=dict(check_scans=second_look is not None, describe_shoes=describe_with_claude,
@@ -2893,7 +2899,10 @@ def listed_capture(folder: Path, meta: dict) -> dict:
         if why == "rolled":
             meta["insole"]["stale_message"] = foot_prep.rolled_forefoot_said(rescan)
     elif (meta.get("insole") or {}).get("refused") == "rolled":  # prepared another way since: try it again
-        meta["insole"] = {**{k: v for k, v in meta["insole"].items() if k != "refused"}, "error": REFUSED_PREPARED_SINCE}
+        # still no insole (the error), but out of date like one whose preparation changed: the library counts it to
+        # make again (and Make the out-of-date ones again makes it), not as failed
+        meta["insole"] = {**{k: v for k, v in meta["insole"].items() if k != "refused"}, "error": REFUSED_PREPARED_SINCE,
+                          "stale": True, "stale_reason": "prep", "stale_message": REFUSED_PREPARED_SINCE}
     if meta.get("clog") and clog_is_stale(folder, meta):
         meta["clog"] = {**meta["clog"], "stale": True}
     return meta

@@ -39,9 +39,30 @@ test("a scan Make insole refused for a rolled forefoot is counted to scan again,
   const sum = attentionSummary([refused, { capture_id: "f", insole: { error: "couldn't read the model" } }]);
   assert.deepEqual(sum.rescan.map((c) => c.capture_id), ["r"]);
   assert.deepEqual(sum.failed.map((c) => c.capture_id), ["f"]);
-  assert.equal(sum.headline, "2 insoles can't be downloaded");
+  // no insole was made from the refused scan: it is a scan to take again, not an insole
+  assert.equal(sum.headline, "1 insole can't be downloaded; 1 scan to take again");
   assert.match(sum.lines[0], /^1 to scan again: /);
   assert.equal(sum.lines[1], "1 failed the last time; the card says why.");
+});
+
+test("a refused scan beside good insoles isn't called an insole that can't be downloaded", () => {
+  const refused = { capture_id: "r", insole: { error: "No insole from this scan: …", refused: "rolled" } };
+  const sum = attentionSummary([{ capture_id: "a", insole: {} }, { capture_id: "b", insole: {} }, refused]);
+  assert.equal(sum.shown, true);
+  assert.equal(sum.headline, "1 scan to take again");
+  // an insole made from a rolled forefoot before the refusal is a real insole, and still counted as one
+  assert.equal(attentionSummary([refused, stale("m", "rolled")]).headline, "1 insole can't be downloaded; 1 scan to take again");
+});
+
+test("a refused scan prepared another way since is counted to make again, and Make the out-of-date ones again makes it", () => {
+  // as server.listed_capture lists it (REFUSED_PREPARED_SINCE): no insole yet, out of date like a "prep" one
+  const since = { capture_id: "p", insole: { error: "Make insole refused this scan: … make the insole again to see whether it still is.",
+    stale: true, stale_reason: "prep", stale_message: "…" } };
+  assert.ok(needsAttention(since) && remakeable(since) && !needsRescan(since));
+  const sum = attentionSummary([since]);
+  assert.deepEqual(sum.remake.map((c) => c.capture_id), ["p"]);
+  assert.deepEqual(sum.failed, []);
+  assert.deepEqual(sum.lines, [`1 out of date, to make again: ${STALE_SHORT.prep} (1).`]);
 });
 
 test("an insole whose top is from before the designed footbed is counted under its own reason", () => {

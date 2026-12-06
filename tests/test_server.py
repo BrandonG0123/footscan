@@ -1975,8 +1975,8 @@ def _sole_capture_with_insole_record(op, data, record):
 def test_a_scan_make_insole_refused_for_a_rolled_forefoot_is_listed_to_scan_again_until_its_preparation_changes(servers):
     """Make insole's refusal of a rolled forefoot is kept as a reason (refused "rolled", by how much, and the
     preparation that read it): listed with what to do (scan that foot again), why and the retake steps, and counted
-    on the status page to scan again, not as failed. Prepared another way since, the new preparation may read the
-    ball level: it is offered to make again. SYNTHETIC sole-up capture; the record is written as Make insole would."""
+    on the status page as a scan to take again, not as an insole or a failed one. Prepared another way since, the
+    new preparation may read the ball level: it is listed to make again (out of date), and counted so. SYNTHETIC sole-up capture; the record is written as Make insole would."""
     from footscan.recon import foot_prep
 
     op, _, data = servers
@@ -1989,8 +1989,10 @@ def test_a_scan_make_insole_refused_for_a_rolled_forefoot_is_listed_to_scan_agai
     st, raw, _ = call(f"{op}/api/captures/{cid}/insole/insole.3mf")
     assert st == 409 and json.loads(raw)["error"] == foot_prep.rolled_forefoot_said(listed["rescan"])
     assert json.loads(raw)["rescan"] == listed["rescan"]  # in parts too, for the 3-D page
+    # no insole was made from it: a scan to take again, not an insole (nor a failed one)
     status = body(call(f"{op}/api/studio/status"))["data"]
-    assert (status["insoles_to_scan_again"], status["insoles_failed"], status["insoles_out_of_date"]) == (1, 0, 0)
+    assert (status["scans_to_take_again"], status["insoles_to_scan_again"], status["insoles_failed"],
+            status["insoles_out_of_date"], status["insoles"]) == (1, 0, 0, 0, 0)
 
     meta_file = data / "captures" / cid / "capture.json"
     meta = json.loads(meta_file.read_text())
@@ -1998,7 +2000,10 @@ def test_a_scan_make_insole_refused_for_a_rolled_forefoot_is_listed_to_scan_agai
     meta_file.write_text(json.dumps(meta))
     listed = [c for c in body(call(f"{op}/api/captures")) if c["capture_id"] == cid][0]["insole"]
     assert "refused" not in listed and "rescan" not in listed and "prepared has changed" in listed["error"]
-    assert body(call(f"{op}/api/studio/status"))["data"]["insoles_failed"] == 1
+    # to make again, as its words say (the library's Make the out-of-date ones again makes it), not failed
+    assert (listed["stale"], listed["stale_reason"]) == (True, "prep")
+    status = body(call(f"{op}/api/studio/status"))["data"]
+    assert (status["scans_to_make_again"], status["scans_to_take_again"], status["insoles_failed"]) == (1, 0, 0)
 
 
 def test_a_refused_rolled_forefoot_says_the_same_mm_in_the_refusal_the_card_and_the_download(servers, monkeypatch):
