@@ -138,7 +138,8 @@ def main() -> int:
     scan = load_geometry(a.scan)
     cases = [("real scan, as it is", scan, False)]
     cases += [(f"real scan, {k}", (lambda cut=cut: damaged(scan, cut, a.foot)), True) for k, cut in DAMAGE.items()]
-    cases += [(f"{name} (heel underside lost)", load_geometry(path), True)
+    # loaded inside each case's own try (run), like the damaged copies: a rebuild that can't be read is an error row
+    cases += [(f"{name} (heel underside lost)", (lambda path=path: load_geometry(path)), True)
               for name, path in (m.split("=", 1) for m in a.mac_rebuild)]
 
     rows = run(cases, a.foot, out, ask=None if a.dry_run else ask_claude)

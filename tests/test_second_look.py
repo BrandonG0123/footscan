@@ -254,6 +254,32 @@ def test_a_damaged_case_that_cant_be_made_is_recorded_and_the_others_still_run(t
     assert rows[0]["error"] == "RuntimeError: couldn't prepare this cut" and rows[1]["case"] == "b"
 
 
+def test_a_mac_rebuild_that_cant_be_read_is_recorded_and_the_others_still_run(monkeypatch, tmp_path):
+    """--mac-rebuild files are read inside each case's own try, as the damaged copies are made: one that can't be
+    read is an error row, not a crash before any case has run."""
+    ev = _eval_script()
+    rows = []
+
+    def load(path):
+        if path == "bad.obj":
+            raise ValueError("not a mesh")
+        return "mesh"
+
+    def case(name, mesh, faulty, foot, out, ask):
+        return dict(case=name, faulty=faulty, footscan_flagged=faulty)
+
+    run = ev.run
+    monkeypatch.setattr(ev, "load_geometry", load)
+    monkeypatch.setattr(ev, "DAMAGE", {})
+    monkeypatch.setattr(ev, "run", lambda cases, foot, out, ask: rows.extend(run(cases, foot, out, ask, case=case)) or rows)
+    monkeypatch.setattr("sys.argv", ["second_look_eval.py", "scan.obj", "--foot", "right", "--dry-run",
+                                     "--mac-rebuild", "bad=bad.obj", "--mac-rebuild", "good=good.obj",
+                                     "-o", str(tmp_path)])
+    ev.main()
+    assert [r["case"] for r in rows if "error" not in r] == ["real scan, as it is", "good (heel underside lost)"]
+    assert [r["error"] for r in rows if "error" in r] == ["ValueError: not a mesh"]
+
+
 def test_each_pixel_keeps_the_point_nearest_the_camera_whatever_order_the_points_come_in():
     """pictures.py: several points land in one pixel; the nearest (largest depth) is the one drawn, decided by a
     sort, not by which of numpy's repeated writes happens to land last."""
