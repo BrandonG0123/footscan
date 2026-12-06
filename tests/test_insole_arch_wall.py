@@ -562,6 +562,19 @@ def test_the_edge_row_says_where_the_bevel_starts_on_a_designed_top_with_a_squar
     assert plain == "square (not rounded)"
 
 
+def test_the_edge_row_says_nothing_of_a_bevel_when_the_base_has_tapered_to_the_edge_by_where_the_fade_starts():
+    """build() bevels the edge down from the base as it tapers toward the toes (base_full), not from base_mm: a base
+    that has already thinned to edge_mm by where the fade starts (24% on the outer side) has no bevel past the heel,
+    and the sheet says nothing of one. Still thicker than the edge there, it is bevelled, and the sheet says so."""
+    L = 250.0
+    r = dict(base_taper_x_mm=[10.0, 10.0 + L])
+    tapered = dict(surface="designed", edge_roll_mm=0.0, base_mm=3.0, toe_base_mm=2.0, edge_mm=2.8)
+    # tapering from the heel: 2.76 mm at 24%, below the 2.8 mm edge
+    assert insole.edge_row(r, insole.InsoleParams(**tapered, taper_from=0.0)) == "square (not rounded)"
+    # tapering from 20%: 2.95 mm at 24%, so the edge thins a little past there
+    assert "; the edge's bevel fades in over" in insole.edge_row(r, insole.InsoleParams(**tapered, taper_from=0.2))
+
+
 def test_a_mirrored_insole_puts_its_raised_outer_side_on_its_own_outer_side(curled):
     """A left insole mirrored from a right one (insole.mirrored): the outer side's highest point is reported on the
     left insole's outer side (+y), the mirror of the right's, at the same height and distance from the heel."""

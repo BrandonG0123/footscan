@@ -1044,7 +1044,9 @@ whose cup reaches on to 34%, nor anything forward of 45%; between 30% and
 45% the outer edge is lowered a little more than before, since the fade
 is further along there. It only ever lowers the top. The sheet's *Edge*
 line says where the rounding and bevel start on each side (the bevel's
-start alone when the edge isn't rounded, `edge_roll_mm` 0). SYNTHETIC
+start alone when the edge isn't rounded, `edge_roll_mm` 0; no bevel when
+the base, tapering toward the toes, is already no thicker than `edge_mm`
+by 24%). SYNTHETIC
 (curved_foot, right, outer border curled 6 mm, designed, generic outline
 at 275 mm; foot 250 mm long, 6 Dec 2026), the outer edge's top just
 inside the outline: at 24-27% of the length at most 5.99 mm off the table

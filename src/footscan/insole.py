@@ -2156,8 +2156,14 @@ def edge_row(r: dict, p: InsoleParams) -> str:
                 "square (not rounded)")
     taper = r.get("base_taper_x_mm")
     # both start where build() step 5 says, whichever there is: the rounding (edge_roll_mm), and the bevel wherever
-    # the edge thins (edge_mm below base_mm). A square edge can still be bevelled
-    fades = [w for w, on in (("rounding", p.edge_roll_mm > 0), ("edge's bevel", p.edge_mm < p.base_mm)) if on]
+    # the edge thins (edge_mm below the base there). A square edge can still be bevelled. build() bevels down from
+    # the base as it tapers (base_full: base_mm, then from taper_from on down to toe_base_mm at the toes), which only
+    # ever thins forward, so it is thickest where the fade starts on the outer side: no thinner than the base there,
+    # the edge has no bevel anywhere past the heel
+    start = min(DESIGN_CUP_TO[1], p.heel_zone)
+    t = 0.0 if start <= p.taper_from else min((start - p.taper_from) / (1 - p.taper_from), 1.0)
+    base_at_start = p.base_mm + (p.toe_base_mm - p.base_mm) * t
+    fades = [w for w, on in (("rounding", p.edge_roll_mm > 0), ("edge's bevel", p.edge_mm < base_at_start)) if on]
     if fades and p.surface == "designed" and taper:
         L = taper[1] - taper[0]
         what = "the rounding and the edge's bevel fade" if len(fades) == 2 else f"the {fades[0]} fades"
