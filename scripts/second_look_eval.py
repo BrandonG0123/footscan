@@ -65,9 +65,11 @@ DAMAGE = {  # name: (cut in the prepared frame: x across from the middle (mm), y
 
 
 def footscan_checks(scan, foot: str) -> list[str]:
-    # the foot's own outline: what footscan says about the scan, not about how it fits an outline
+    # the foot's own outline: what footscan says about the scan, not about how it fits an outline.
+    # refuse_rolled=False: a rolled forefoot is one of the arrival refusals one_case records itself
+    # (completeness.refusals); Make insole's own refusal of it would end the case before that is read
     ins, _ = foot_prep.insole_from_object_capture(scan, foot, kind="sole_up",
-                                                  params=InsoleParams(foot_outline=True))
+                                                  params=InsoleParams(foot_outline=True), refuse_rolled=False)
     return ins.report["warnings"]
 
 

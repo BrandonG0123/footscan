@@ -215,6 +215,19 @@ def test_the_evaluation_asks_claude_only_about_a_scan_the_studio_itself_would_no
     assert feet == ["left", "left"]                       # the foot given, not always the right one
 
 
+def test_the_evaluation_records_a_rolled_forefoot_as_the_studio_refusing_it_not_as_an_error(tmp_path):
+    """A SYNTHETIC sole-up scan whose forefoot is rolled 15 degrees (test_insole._rolled_forefoot_scan): Make insole
+    makes no insole from it, but the evaluation reads footscan's warnings without that refusal, so the case reaches
+    the arrival check and is recorded as flagged by footscan, refused on arrival, not an error row."""
+    from test_insole import _rolled_forefoot_scan
+
+    ev = _eval_script()
+    row = ev.one_case("rolled", _rolled_forefoot_scan(15.0), True, "right", tmp_path)
+    assert "error" not in row and row["footscan_flagged"] is True
+    assert any(r.startswith("THE FOREFOOT WAS ROLLED ONTO ONE EDGE") for r in row["studio_refused"])
+    assert any(w.startswith("THE FOREFOOT WAS ROLLED ONTO ONE EDGE") for w in row["footscan_warnings"])
+
+
 def test_the_evaluation_needs_the_foot_named(monkeypatch, capsys):
     ev = _eval_script()
     monkeypatch.setattr("sys.argv", ["second_look_eval.py", "scan.obj", "--dry-run"])

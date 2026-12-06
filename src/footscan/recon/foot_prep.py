@@ -1624,7 +1624,7 @@ def insole_from_object_capture(mesh, foot: str, up: str = "y", params=None, kind
 
     A sole scan whose forefoot was rolled onto one edge makes no insole: FootPrepError, saying why and what to do
     next time (``rolled_forefoot_refusal``). ``refuse_rolled=False`` makes it anyway, only for callers that read the
-    scan rather than print the insole (scripts/accuracy_eval.py) or that refuse it themselves in their own words
+    scan rather than print the insole (scripts/accuracy_eval.py, scripts/second_look_eval.py) or that refuse it themselves in their own words
     (footwear.from_scan, through footwear.unfit_for_a_footbed). The arrival check's other refusals (an end missing,
     torn) stay warnings here (plausibility)."""
     from .. import insole
