@@ -201,3 +201,22 @@ def test_footscan_repeat_refuses_to_compare_two_peoples_feet(tmp_path, capsys):
                                                           **({"person": person} if person else {}))))
     assert main(["repeat", str(tmp_path / "A"), str(tmp_path / "B")]) == 1
     assert "two people's feet" in capsys.readouterr().err
+
+
+def test_the_repeat_length_is_the_review_specs_shoe_length():
+    # `footscan repeat` makes insoles at one length; the review packet checks every insole against the spec's shoe
+    # length. If the two disagree, every repeat insole fails its own review on length.
+    from footscan import review
+    spec = json.loads((review.SPEC_PATH).read_text())
+    assert rep.DEFAULT_LENGTH_MM == spec["target_length_mm"] == review.DEFAULT_SPEC["target_length_mm"]
+
+
+def test_footscan_repeat_defaults_to_the_review_specs_length(monkeypatch):
+    seen = {}
+    monkeypatch.setattr("footscan.cli.cmd_repeat", lambda args: seen.setdefault("length", args.length) and 0)
+    try:
+        main(["repeat", "nowhere"])
+    except SystemExit:
+        pass
+    from footscan import review
+    assert seen.get("length") == json.loads(review.SPEC_PATH.read_text())["target_length_mm"]

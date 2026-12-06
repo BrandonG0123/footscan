@@ -49,7 +49,12 @@ import numpy as np
 TARGET_MM = 1.0          # the goal: two scans of one foot give insoles within this on arch height and heel cup
 EDGE_MM = 3.0            # the top is compared this far in from both outlines (the rounded edge falls steeply)
 GRID_MM = 1.0
-DEFAULT_LENGTH_MM = 280.0  # one length for both insoles, so their outlines are the same shape (the length the owner prints at, not a shoe size)
+# One length for both insoles, so their outlines are the same shape: the owner's shoe's insole length, the same
+# number review-spec.json checks every new insole against (ASICS Gel Resolution X, US men's 9.5: 27.5 cm on the
+# size chart; a chart number, not a ruler measurement of the stock insole, which would settle it). Prints from
+# 18 Nov to 4 Dec 2026 were made at 280 mm, a working length nothing recorded a source for; 275 has one, and an
+# insole a little short still drops into the shoe where one a little long rides up at the toe.
+DEFAULT_LENGTH_MM = 275.0
 
 
 @dataclass(frozen=True)

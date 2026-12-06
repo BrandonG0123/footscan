@@ -24,6 +24,7 @@ from .measures import MEASURES, measure_scan
 from .report import SAFETY_BANNER, build_report
 from .shoes import DEFAULT_DIR as SHOES_DIR
 from .repeatability import read_rows
+from .insole_repeat import DEFAULT_LENGTH_MM as REPEAT_LENGTH_MM
 
 FIELDS = ["foot", "condition", "source", "session", "capture_id", "pick", "load_kg", "measure", "value", "scan_id"]
 
@@ -707,8 +708,9 @@ def main(argv=None) -> int:
     rp.add_argument("a", help="a studio capture folder (data/captures/<id>) or a scan file (OBJ/PLY, as the iPhone "
                               "app hands it over; give --foot)")
     rp.add_argument("b", nargs="?", help="a second scan of the same foot: compare the two insoles")
-    rp.add_argument("--length", type=float, default=280.0,
-                    help="the insole's length, mm, the generic outline (default 280): one length for both scans, "
+    rp.add_argument("--length", type=float, default=REPEAT_LENGTH_MM,
+                    help=f"the insole's length, mm, the generic outline (default {REPEAT_LENGTH_MM:g}, the review "
+                         "spec's shoe): one length for both scans, "
                          "so the outlines are the same shape")
     rp.add_argument("--from-foot", action="store_true", help="size the outline from each foot instead (as Make "
                                                              "insole does with no shoe or length given)")

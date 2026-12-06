@@ -105,6 +105,17 @@ differently, still replaces it.
 
 No saved shoe exists yet: the stock ASICS insole hasn't been scanned.
 
+**Which length (decided 6 Dec 2026).** Insoles for the owner's shoe are made
+at **275 mm**, the length `review-spec.json` checks them against. It comes
+from the ASICS size chart (US men's 9.5 = 27.5 cm), not from a ruler on the
+stock insole. The pairs printed from 18 Nov to 4 Dec were made at 280 mm, a
+working length nothing recorded a source for, and the review flagged their
+length every time. 275 has a source; it leaves 15 mm past the owner's right
+foot (260 mm standing, by ruler, 5 Nov); and an insole a little short still
+drops into the shoe, where one a little long rides up at the toe. The stock
+ASICS insole measured with a ruler (or scanned as a saved shoe) is what would
+confirm it; if it reads otherwise, that number replaces 275 in the spec.
+
 ## Without a saved shoe: the generic insole outline
 
 With no saved shoe (and no shoe's-insole scan), the outline is the
@@ -621,8 +632,9 @@ poses, and the same repeat-scan measure foot-scanner makers publish
 `footscan compare` asks whether two *scans* agree; `footscan repeat`
 (`src/footscan/insole_repeat.py`) asks the same of the *insoles* made from them,
 made as the studio makes them (its top and build), at one length for both
-(`--length`, default 280 mm, so the outline is the same shape; `--from-foot`
-sizes each from its own foot instead).
+(`--length`, default 275 mm, the review spec's shoe, so the outline is the
+same shape and passes its own length check; `--from-foot` sizes each from its
+own foot instead).
 
 - **One scan**: the insole is made three times, each in a fresh Python
   process with a different hash seed, and every file it writes (3MF, STL,
