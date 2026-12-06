@@ -1,5 +1,6 @@
 // Studio: the capture library (captures.html): each capture's card, Make insole, saved shoes, comparisons.
 import { safetyNote } from "/assets/break-in.js";
+import { attentionSummary, needsAttention, needsRescan, remakeable } from "/assets/insole-attention.js";
 import { ask, esc, personOf } from "/assets/studio.js";
 const $ = (id) => document.getElementById(id);
 const KIND_BADGE = { sole_up: `<span class="badge">sole up</span>`, sole_hanging: `<span class="badge">legs flat</span>`,
@@ -28,33 +29,19 @@ let onlyAttention = false;      // show only the scans whose insole needs making
 let remaking = null;            // {done, of} while "Make them all again" runs
 let note = "";                  // one line of news for the top of the list (a shoe saved, insoles remade)
 
-// An insole that can't be downloaded until it's made again: it no longer matches what it was made from
-// (STALE_MESSAGES on the server says why), or the last attempt failed
-const needsAttention = (c) => Boolean(c.insole?.stale || c.insole?.error);
-const STALE_SHORT = {
-  model: "the 3D model was replaced or rebuilt", shoe: "the shoe it was cut to was saved again or removed",
-  prep: "the way sole scans are prepared has changed", outline: "cut to the foot's own outline, from before the generic outline",
-  rolled: "made from a scan with a rolled forefoot: scan that foot again",
-};
-
 function renderAttention() {
-  const stale = all.filter((c) => c.insole?.stale), failed = all.filter((c) => c.insole?.error);
-  const why = {};
-  for (const c of stale) why[c.insole.stale_reason] = (why[c.insole.stale_reason] || 0) + 1;
-  const n = stale.length + failed.length;
+  const sum = attentionSummary(all);
   const parts = [];
   if (note) parts.push(`<div class="callout brand" style="margin-bottom:12px"><p>${esc(note)}</p></div>`);
-  if (n || onlyAttention) {
-    const reasons = Object.entries(why).map(([k, m]) => `${esc(STALE_SHORT[k] || "it no longer matches")} (${m})`).join("; ");
+  if (sum.shown || onlyAttention) {
     parts.push(`<div class="callout warn" style="margin-bottom:16px">
-      <p><strong>${n === 0 ? "Every insole is up to date." : `${n} insole${n === 1 ? "" : "s"} can't be downloaded until made again`}</strong>
-      ${stale.length ? `<br><span class="hint">${stale.length} out of date: ${reasons}.</span>` : ""}
-      ${failed.length ? `<br><span class="hint">${failed.length} failed the last time; the card says why.</span>` : ""}
+      <p><strong>${esc(sum.headline)}</strong>
+      ${sum.lines.map((line) => `<br><span class="hint">${esc(line)}</span>`).join("")}
       ${remaking ? `<br><span class="hint">Making them again: ${remaking.done} of ${remaking.of} done…</span>` : ""}</p>
       <p class="btn-row" style="margin:10px 0 0">
-        ${stale.length ? `<button class="btn" type="button" id="remake-all" ${remaking || building.size ? "disabled" : ""}>Make the out-of-date ones again</button>` : ""}
+        ${sum.remake.length ? `<button class="btn" type="button" id="remake-all" ${remaking || building.size ? "disabled" : ""}>Make the out-of-date ones again</button>` : ""}
         <button class="btn secondary" type="button" id="only-attention" aria-pressed="${onlyAttention}">${onlyAttention ? "Show every scan" : "Show only these"}</button></p>
-      <p class="hint" style="margin:8px 0 0">Each is made again with the outline and length it was made with. One cut to a shoe that is no longer saved is left for you to choose.</p></div>`);
+      ${sum.remake.length ? `<p class="hint" style="margin:8px 0 0">Each is made again with the outline and length it was made with. One cut to a shoe that is no longer saved is left for you to choose.</p>` : ""}</div>`);
   }
   $("attention").innerHTML = parts.join("");
 }
@@ -133,11 +120,12 @@ function render() {
         ${c.condition === "shoe_insole" && c.mesh
           ? `<button class="btn secondary" type="button" data-save-shoe="${esc(c.capture_id)}" aria-expanded="${Boolean(shoeForms[c.capture_id]?.open)}">Save as a shoe</button>` : ""}
         ${c.foot && (c.frame_files?.length || c.mesh)
-          ? `${shoePicker(c)}<span class="shoe-len"><input type="number" inputmode="decimal" min="150" max="360" step="1"
+          // a rolled forefoot's insole: made again, the scan makes no insole, so the card's step is scanning again
+          ? `${needsRescan(c) ? "" : `${shoePicker(c)}<span class="shoe-len"><input type="number" inputmode="decimal" min="150" max="360" step="1"
                placeholder="shoe insole, mm" aria-label="Shoe insole length in mm (optional)" data-length-for="${esc(c.capture_id)}"
                value="${c.insole && !c.insole.error ? (c.insole.shoe_length_mm ?? "") : outlineChoice(c) === "generic" ? lastShoeLength() : ""}" style="width:9.5em" ${takesLength(outlineChoice(c)) ? "" : "disabled"}></span>
              <button class="btn secondary" type="button" data-insole="${esc(c.capture_id)}" ${building.has(c.capture_id) ? "disabled" : ""}>${
-               building.has(c.capture_id) ? "Making the insole…" : c.insole && !c.insole.error ? "Remake insole" : "Make insole"}</button>
+               building.has(c.capture_id) ? "Making the insole…" : c.insole && !c.insole.error ? "Remake insole" : "Make insole"}</button>`}
              <a class="btn secondary" href="/studio/clog.html?capture=${encodeURIComponent(c.capture_id)}">${c.clog && !c.clog.error ? "Printed shoe" : "Make printed shoe"}</a>` : ""}</p>
       ${c.condition === "shoe_insole" && c.mesh ? saveShoeForm(c) : ""}
       <div class="insole-out" id="insole-${esc(c.capture_id)}">${c.insole ? insoleHtml(c.capture_id, c.insole) : ""}</div>
@@ -505,7 +493,8 @@ document.addEventListener("click", async (e) => {
     $("f-cond").value = ""; $("f-foot").value = ""; $("f-text").value = ""; onlyAttention = false; refilter(); return;
   }
   if (!e.target.closest("#remake-all") || remaking) return;
-  const stale = all.filter((c) => c.insole?.stale && !building.has(c.capture_id));
+  // (not a rolled forefoot's: made again, its scan makes no insole; that foot is scanned again instead)
+  const stale = all.filter((c) => remakeable(c) && !building.has(c.capture_id));
   const todo = stale.map((c) => [c, remakeChoice(c)]).filter(([, pick]) => pick !== null);
   const skipped = stale.length - todo.length;
   remaking = { done: 0, of: todo.length };

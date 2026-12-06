@@ -298,7 +298,10 @@ generic one) can't be downloaded; its card says why. The top of the library
 counts them, with **Make the out-of-date ones again**: each is made again, one
 at a time, with the outline and length it was made with. One cut to a shoe
 that is no longer saved is left alone for you to choose an outline, never cut
-to another shoe instead. **Show only these** hides the rest.
+to another shoe instead. One made from a sole scan with a rolled forefoot is
+counted apart and never made again from there (its card offers no Remake
+either): made again, that scan makes no insole, so the step is scanning that
+foot again. **Show only these** hides the rest.
 
 **3D preview** (the card's *3D preview* button, `studio/insole.html`): the
 insole coloured by how much it fills under the foot (light where flat, deep
