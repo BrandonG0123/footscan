@@ -99,7 +99,9 @@ struct CaptureView: View {
             }
         }
         .onAppear {
-            releaseScreen = KeepAlive.screen() // no dimming halfway round
+            // no dimming halfway round; onAppear can come twice without an onDisappear between, and a second claim
+            // would leave the first never let go (the screen kept on after the capture)
+            if releaseScreen == nil { releaseScreen = KeepAlive.screen() }
             start()
         }
         .onDisappear { releaseScreen?(); releaseScreen = nil }
