@@ -4,7 +4,7 @@ import { test } from "node:test";
 
 import { readFileSync } from "node:fs";
 
-import { attentionSummary, needsAttention, needsRescan, remakeable, rescanHtml, STALE_SHORT } from "../../web/assets/insole-attention.js";
+import { attentionSummary, earlierClogHtml, needsAttention, needsRescan, remakeable, rescanHtml, STALE_SHORT } from "../../web/assets/insole-attention.js";
 
 const stale = (id, reason) => ({ capture_id: id, insole: { stale: true, stale_reason: reason } });
 const page = readFileSync(new URL("../../web/assets/captures-page.js", import.meta.url), "utf8");
@@ -96,4 +96,16 @@ test("a rolled forefoot's card offers no printed shoe either, and shows its head
   assert.ok(html.indexOf("9 mm higher.") < html.indexOf("Before scanning again:"));
   assert.match(html, /<ol[^>]*><li>Relax the ankle\.<\/li><li>Lay a book across it\.<\/li><\/ol>/);
   assert.match(page, /needsRescan\(c\) \? `<span class="badge warn">Scan again<\/span>` : remakeable\(c\) \? `<span class="badge warn">Out of date<\/span>`/);
+});
+
+test("a card that says to scan again shows a printed shoe made before without a link to open or make it again", () => {
+  const clog = page.slice(page.indexOf("function clogHtml("), page.indexOf("function clogHtml(") + 200);
+  assert.match(clog, /if \(needsRescan\(c\)\) return earlierClogHtml\(r\);/);
+  const made = earlierClogHtml({ style: "classic", length_mm: 270, width_mm: 100 });
+  assert.match(made, /made from this scan before such a scan was refused: .*so don't print it\./);
+  const older = earlierClogHtml({ style: "classic", stale: true });
+  assert.match(older, /earlier 3D model of this capture: it no longer matches, and none is made from this scan\./);
+  for (const html of [made, older]) assert.ok(!html.includes("<a ") && !html.includes("open it") && !html.includes("Make it again"));
+  assert.equal(earlierClogHtml(undefined), "");
+  assert.equal(earlierClogHtml({ error: "x" }), "");
 });

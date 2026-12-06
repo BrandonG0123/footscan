@@ -56,3 +56,14 @@ export function rescanHtml(w) {
     <p class="hint" style="margin:6px 0 2px">Before scanning again:</p>
     <ol class="hint" style="margin:0;padding-left:1.3em">${(w.steps || []).map((t) => `<li>${esc(t)}</li>`).join("")}</ol></div>`;
 }
+
+// The printed shoe line on a card that says to scan again (``rescanHtml``): no shoe is made from that scan (the
+// clog page refuses it, footwear.unfit_for_a_footbed), so a shoe made from this capture before isn't offered as one
+// to open or make again. Made from this model before the refusal, its footbed has the same wedge; made from an
+// earlier model (stale), it no longer matches. "" when there is no shoe (or only a failed attempt).
+export function earlierClogHtml(clog) {
+  if (!clog || clog.error) return "";
+  return `<p class="hint" style="color:var(--warn);margin:8px 0 0">${clog.stale
+    ? "A printed shoe was made from an earlier 3D model of this capture: it no longer matches, and none is made from this scan."
+    : "A printed shoe was made from this scan before such a scan was refused: its footbed has the same wedge under the raised side, so don't print it."}</p>`;
+}

@@ -303,7 +303,10 @@ insole refused it or an insole was made from it before that refusal, is
 counted apart, first, as one to scan again, and never made again from there:
 made again, that scan makes no insole. Its card has a **Scan again** badge,
 offers no Make insole, Remake or printed shoe, and says what to do (scan that
-foot again), what was found and why, and the retake steps. A new scan is a new
+foot again), what was found and why, and the retake steps. A printed shoe
+made from that capture before is not offered to open or make again there: the
+card says it was made before such a scan was refused and not to print it (or,
+from an earlier model, that it no longer matches). A new scan is a new
 capture; the old one stays in the library (there is no way to remove it from
 the studio yet). The status page counts these apart too, and a scan Make
 insole refused apart from the insoles (no insole was made from it): "1 scan to

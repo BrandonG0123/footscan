@@ -1,6 +1,6 @@
 // Studio: the capture library (captures.html): each capture's card, Make insole, saved shoes, comparisons.
 import { safetyNote } from "/assets/break-in.js";
-import { attentionSummary, needsAttention, needsRescan, remakeable, rescanHtml } from "/assets/insole-attention.js";
+import { attentionSummary, earlierClogHtml, needsAttention, needsRescan, remakeable, rescanHtml } from "/assets/insole-attention.js";
 import { ask, esc, personOf } from "/assets/studio.js";
 const $ = (id) => document.getElementById(id);
 const KIND_BADGE = { sole_up: `<span class="badge">sole up</span>`, sole_hanging: `<span class="badge">legs flat</span>`,
@@ -384,6 +384,7 @@ document.addEventListener("click", async (e) => {
 function clogHtml(c) {
   const r = c.clog;
   if (!r || r.error) return "";
+  if (needsRescan(c)) return earlierClogHtml(r);  // no shoe from this scan: never an open or Make it again link
   const page = `/studio/clog.html?capture=${encodeURIComponent(c.capture_id)}`;
   if (r.stale) return `<p class="hint" style="color:var(--warn);margin:8px 0 0">The 3D model has changed since this capture's printed
     shoe was made, so it no longer matches. <a href="${page}">Make it again</a>.</p>`;
