@@ -357,3 +357,18 @@ def test_toe_tips_reads_only_the_piece_in_line_with_the_front_most_toe():
     other = trimesh.creation.box(extents=(60.0, 230.0, 60.0))
     other.apply_translation((150.0, 115.0, 30.0))
     assert completeness._toe_tips(trimesh.util.concatenate([foot, other])) == pytest.approx(1.0, abs=0.01)
+
+
+def test_toe_tips_reads_the_toes_own_open_cut_not_a_closed_piece_beside_it():
+    """SYNTHETIC: the foot is a 20 mm thick box open at the top (its cuts are open runs, no closed loops), and beside
+    it a closed 60 mm tall block stops 20 mm short of its front. 30 mm back the cut crosses both; the block's is the
+    only closed loop there, and read alone it gave 20 / 60 = 0.33. The foot's own open run: 1.0."""
+    import trimesh
+
+    foot = synth.refined(trimesh.creation.box(extents=(90.0, 250.0, 20.0)), 4.0)
+    foot.apply_translation((0.0, 125.0, 10.0))
+    foot.update_faces(foot.face_normals[:, 2] < 0.9)
+    foot.remove_unreferenced_vertices()
+    other = trimesh.creation.box(extents=(60.0, 230.0, 60.0))
+    other.apply_translation((150.0, 115.0, 30.0))
+    assert completeness._toe_tips(trimesh.util.concatenate([foot, other])) == pytest.approx(1.0, abs=0.05)

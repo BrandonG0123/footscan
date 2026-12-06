@@ -490,7 +490,11 @@ whole SYNTHETIC toes 1.0 (0.92 and 0.68 raised 20 and 35 degrees and laid
 flat); the real sole-up scans 2349 0.25 and 89df 0.30. The legs-flat 2190
 (refused anyway: both feet in it) reads 0.56, not caught though its toe tops
 look guessed too. The thickness is read from a cut through the mesh, so long
-guessed triangles count where they are. Below 0.5 Make
+guessed triangles count where they are. Since 5 Dec 2026 each cut reads only
+its connected piece in line with the toe that reaches furthest (a closed loop,
+or an open run where the scan is open there), not separate toes or the other
+foot beside it; the real-scan figures above were read across the whole cut
+before that and haven't been read again. Below 0.5 Make
 insole says the scan reads short and to check its length with a ruler, and the
 arrival check keeps the line under `completeness.notes` with the scan (it isn't
 sent back to the phone, nor shown to Claude's look on arrival). It refuses
