@@ -1094,8 +1094,9 @@ def build(foot_mesh, foot: str, params: InsoleParams | None = None) -> Insole:
     # the right sole-up scan LIDAR_nwb_relaxed_R_20261027-151404-2349 at 280 mm (cloud, 4 Dec 2026), while it said
     # the edge was rounded. So on the designed top's outer half the same fade starts where its cup ends instead: the
     # rounding and bevel begin at 24% and are whole by 39% (by 45% before). The inner half (where the cup reaches on
-    # to 34%) and the heel cup itself are as before. ``outer_share``: 1 on the outer half from a quarter of the way
-    # out from the middle line to the outer edge, 0 on the inner half (where each edge's rounding lies, exactly so)
+    # to 34%) and the heel cup itself are as before. ``outer_share``: 0 on the middle line and the whole inner half,
+    # rising smoothly on the outer half to 0.5 a quarter of the way out from the middle line to the outer edge and to
+    # 1 halfway out, 1 from there to the outer edge (at each edge, where its rounding lies, it is exactly 1 or 0)
     outer_share = None
     if p.surface == "designed":
         from scipy.interpolate import RegularGridInterpolator
