@@ -11,6 +11,18 @@ import synth
 from footscan.recon import completeness, foot_prep
 
 
+@pytest.fixture(autouse=True)
+def _free_meshes():
+    """Free each test's meshes when it ends. What a preparation leaves behind is held in reference cycles, freed only
+    by the cycle collector, which runs by how many objects were made, not how big they are: without this the file's
+    two-piece preparations piled up to 13.6 GB (sampled) on a 15 GB Linux box (6 Dec 2026, killed in the 45th test of
+    53); with it the run stayed under 1.8 GB."""
+    yield
+    import gc
+
+    gc.collect()
+
+
 def _measured(mesh):
     placed, info = foot_prep.prepare_sole_up(synth.sole_up_capture(mesh))
     return completeness.measure(placed), info
