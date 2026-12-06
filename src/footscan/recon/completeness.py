@@ -95,6 +95,17 @@ def _along_its_length(poly):
     return affinity.rotate(poly, np.degrees(np.arctan2(axis[0], axis[1])), origin=tuple(mu))
 
 
+def _outline(placed):
+    """A prepared foot seen from above (``insole.silhouette``) turned along its own length (``_along_its_length``),
+    and its width (``_width_at``) every millimetre along it: (outline, where along y, widths there)."""
+    from .. import insole
+
+    poly = _along_its_length(insole.silhouette(placed))
+    _, y0, _, y1 = poly.bounds
+    ys = np.arange(y0 + 0.5, y1, 1.0)
+    return poly, ys, np.array([_width_at(poly, y) for y in ys])
+
+
 def _end_share(poly, end: int, width: float) -> float:
     """How square one end is: the outline's width ``END_PROBE_MM`` in from that end (``end`` +1 the toes,
     -1 the heel), as a share of ``width`` (the toes: the widest the foot is anywhere; the heel: the widest
@@ -158,11 +169,9 @@ def measure(placed, kind: str | None = None) -> dict:
     from .. import insole
     from . import foot_prep
 
-    poly = _along_its_length(insole.silhouette(placed))
+    poly, ys, widths = _outline(placed)
     _, y0, _, y1 = poly.bounds
     L = y1 - y0
-    ys = np.arange(y0 + 0.5, y1, 1.0)
-    widths = np.array([_width_at(poly, y) for y in ys])
     W = float(widths.max())
     W_heel = float(widths[ys < y0 + HEEL_SHARE * L].max())  # the heel, narrower than the ball
     V = np.asarray(placed.vertices)
@@ -190,12 +199,10 @@ def foot_sized(length_mm: float, width_mm: float) -> bool:
 
 def outline_size(placed) -> tuple[float, float]:
     """A prepared piece's outline seen from above (``insole.silhouette``, turned along its own length): its length
-    and its widest width (mm), measured as ``measure`` measures them."""
-    from .. import insole
-
-    poly = _along_its_length(insole.silhouette(placed))
+    and its widest width (mm), measured and rounded as ``measure`` measures them, so the two agree at the limits."""
+    poly, _, widths = _outline(placed)
     _, y0, _, y1 = poly.bounds
-    return float(y1 - y0), max(_width_at(poly, y) for y in np.arange(y0 + 0.5, y1, 1.0))
+    return round(float(y1 - y0), 1), round(float(widths.max()), 1)
 
 
 def problems(m: dict) -> list[str]:

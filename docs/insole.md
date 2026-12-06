@@ -445,7 +445,10 @@ the retake and Import 3D lists under the error. What refuses a scan:
   be the wrong foot: two pieces both look like this foot, the biggest looks
   like the other foot, or two or more pieces are the size of a foot (those
   same limits). A very flat foot's arch reads level, so with both flat feet
-  in view neither says which foot it is: refused. With only one foot-sized
+  in view neither says which foot it is: refused, unless the biggest reads
+  level and every other piece reads as the other foot (then the biggest is
+  this foot, kept with a warning). A piece whose outline can't be measured
+  (almost nothing of it near the floor) isn't counted as foot-sized. With only one foot-sized
   piece (a flat foot beside part of the bed) the biggest is kept with a
   warning to check it is this foot, not refused. Make insole doesn't refuse:
   it keeps the biggest and warns, and says not to print it where the arrival
@@ -453,7 +456,8 @@ the retake and Import 3D lists under the error. What refuses a scan:
   4% bigger left `shaped_foot` side by side, asked for the right, used to
   keep the left; now the right. Two flat slab feet side by side (one
   mirrored, 4% bigger): refused; a flat foot beside a 200 x 150 mm slab:
-  kept with a warning.
+  kept with a warning; a flat foot made 4% bigger beside a left
+  `shaped_foot`, asked for the right: the flat foot kept with a warning.
 - **The studio couldn't prepare it at all** (no foot found on the floor).
 
 The end-shape thresholds were set on SYNTHETIC scans (tests/synth.py's

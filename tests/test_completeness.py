@@ -324,6 +324,50 @@ def test_two_flat_feet_side_by_side_are_refused_on_arrival_not_the_biggest_kept(
     assert len(refused) == 1 and completeness.retake_advice(refused[0])["code"] == "not_one_foot"
 
 
+def test_a_flat_foot_beside_a_piece_that_reads_as_the_other_foot_is_kept_with_a_warning_not_refused():
+    """SYNTHETIC: a flat slab foot made 4% bigger (its arch reads level) and, beside it, a shaped left foot (its arch
+    reads left), with the right foot asked for. Both are foot-sized, but the other piece says it is the other foot,
+    so the biggest is this one: kept with a warning, not refused."""
+    import trimesh
+
+    one, other = _flat_foot(), synth.shaped_foot("left")
+    one.apply_scale(1.04)
+    other.apply_translation([0.0, 130.0 - other.bounds[0, 1], 0.0])
+    placed, info = foot_prep.prepare_sole_up(synth.sole_up_capture(trimesh.util.concatenate([one, other])),
+                                             foot="right")
+    assert foot_prep._looks_like(placed) is None
+    assert completeness.outline_size(placed) == pytest.approx((260.0, 104.0), abs=3.0)  # the flat foot, not the 250
+    assert not info.get("pieces_unclear") and completeness.from_prep(info) == []
+    assert "look like a left foot" in info["pieces_warning"] and "Don't print" not in info["pieces_warning"]
+
+
+def test_a_piece_whose_outline_cant_be_measured_counts_as_not_foot_sized_not_a_crash(monkeypatch):
+    """SYNTHETIC right and 4% bigger left shaped feet, no foot named, with every piece's outline after the first
+    unmeasurable (as one with almost nothing near the floor is: insole.silhouette refuses it). The preparation
+    doesn't fail: that piece isn't counted as a foot, so only one piece is foot-sized and the biggest is kept with
+    a warning."""
+    from footscan import insole
+
+    measure, calls = completeness.outline_size, []
+
+    def first_only(placed):
+        calls.append(1)
+        if len(calls) > 1:
+            raise insole.InsoleError("almost nothing of the foot near the floor")
+        return measure(placed)
+
+    monkeypatch.setattr(completeness, "outline_size", first_only)
+    _, info = foot_prep.prepare_sole_up(_two_feet_side_by_side("left"))
+    assert len(calls) == 2
+    assert not info.get("pieces_unclear") and "pieces_warning" in info
+
+
+def test_outline_size_is_rounded_as_measure_rounds_length_and_width():
+    placed, _ = foot_prep.prepare_sole_up(synth.sole_up_capture(synth.shaped_foot("right")))
+    m = completeness.measure(placed)
+    assert completeness.outline_size(placed) == (m["length_mm"], m["width_mm"])
+
+
 def test_open_edges_crossing_the_torn_scan_height_count_for_their_part_below_it():
     """One open triangle, its corners at the floor and 80 mm up: its bottom edge (10 mm) is all below 40 mm, its two
     rising edges (80 and 80.6 mm) half below. Counting only edges wholly below would give 10 mm."""

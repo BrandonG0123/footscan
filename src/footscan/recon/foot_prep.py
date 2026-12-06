@@ -1018,8 +1018,9 @@ def _finish_unloaded(m, info, track, trim_mm, foot: str | None = None):
     than one piece looks like ``foot`` (which is this foot?), the biggest looks like the other foot, or two or more
     pieces are foot-sized (``completeness.foot_sized``: the arrival check's length and width limits). Both feet of
     someone with very flat feet read level, so neither says which foot it is: two foot-sized pieces are refused
-    whatever their arches say. Only one foot-sized piece (a flat foot beside part of the bed) is no reason to
-    refuse: the biggest is kept with a warning to check it is this foot. (Make insole doesn't refuse: it keeps the
+    whatever their arches say, unless the biggest reads level and every other piece reads as the other foot (then
+    the biggest is this foot, kept with a warning). Only one foot-sized piece (a flat foot beside part of the bed)
+    is no reason to refuse: the biggest is kept with a warning to check it is this foot. (Make insole doesn't refuse: it keeps the
     biggest and warns, and the warning says not to print it when the arrival check would refuse.)
     """
     m = _densify(m, info)
@@ -1049,17 +1050,36 @@ def _finish_unloaded(m, info, track, trim_mm, foot: str | None = None):
         return placed, pinfo
     placed, pinfo, looks = results[0]
     other_foot = {"left": "right", "right": "left"}.get(foot)
-    feet = sum(completeness.foot_sized(*completeness.outline_size(r[0])) for r in results)
-    if len(match) > 1 or (other_foot is not None and looks == other_foot) or feet > 1:
+    # The biggest reads level (a flat foot) and every other piece reads as the other foot: then the biggest is this
+    # one, even with two foot-sized pieces.
+    told_apart = (other_foot is not None and looks is None and len(results) > 1
+                  and all(r[2] == other_foot for r in results[1:]))
+    feet = sum(_foot_sized(r[0]) for r in results)
+    if len(match) > 1 or (other_foot is not None and looks == other_foot) or (feet > 1 and not told_apart):
         pinfo["pieces_unclear"] = True
         pinfo["pieces_warning"] = ("the scan had more than one large piece that could be a foot and it isn't clear "
                                    f"which is the {foot or 'chosen'} foot: the biggest was used, and it may be the "
                                    "wrong foot. Don't print this insole. Scan again with only this foot in view")
+    elif told_apart:
+        pinfo["pieces_warning"] = (f"the scan had more than one large piece: the others look like a {other_foot} foot "
+                                   "and the biggest's arch reads level, so the biggest was used. Check the outline "
+                                   "is this foot; next time scan with only this foot in view")
     else:
         pinfo["pieces_warning"] = ("the scan had more than one large piece, no more than one of them the size of a "
                                    "foot (the rest may be part of the bed): the biggest was used. Check the outline "
                                    "is this foot; next time scan with only this foot in view")
     return placed, pinfo
+
+
+def _foot_sized(placed) -> bool:
+    """Is a prepared piece's outline the size of one adult foot (``completeness.foot_sized``)? A piece whose outline
+    can't be measured (almost nothing of it near the floor, or too small to have a length) isn't."""
+    from .. import insole
+
+    try:
+        return completeness.foot_sized(*completeness.outline_size(placed))
+    except (insole.InsoleError, ValueError, ZeroDivisionError):
+        return False
 
 
 def _place_unloaded(m, info, track, trim_mm):
