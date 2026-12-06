@@ -111,6 +111,8 @@ struct HomeView: View {
     @State private var retake: [RetakeAdvice] = []
     /// Delete, from a card's long-press menu: asked first, as on the scan's own page.
     @State private var deleting: Scan?
+    /// The scan started building or sending while Delete was being confirmed: it wasn't deleted, and the person is told.
+    @State private var deleteRefused = false
     /// The camera is off for this app (the intro's "Not now", or turned off in Settings): say so, with the way to
     /// turn it on, instead of opening a capture that can't see.
     @State private var cameraOff: CameraAccess?
@@ -226,9 +228,16 @@ struct HomeView: View {
         .confirmationDialog("Delete this scan from the phone?",
                             isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
                             titleVisibility: .visible, presenting: deleting) { scan in
-            Button("Delete", role: .destructive) { withAnimation { library.delete(scan) } }
+            Button("Delete", role: .destructive) {
+                withAnimation { if !library.delete(scan) { deleteRefused = true } }
+            }
         } message: { scan in
             Text(scan.deleteWarning)
+        }
+        .alert("The scan wasn't deleted", isPresented: $deleteRefused) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(ScanLibrary.deleteRefusedMessage)
         }
     }
 

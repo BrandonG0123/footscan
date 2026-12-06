@@ -173,7 +173,9 @@ the simulator (see *Tests*).
   capture's X asks *Stop this scan?*. A scan stopped that way keeps its
   photos, says *Stopped early*, and isn't nagged about on the home screen. A
   capture cancelled before its first photo leaves nothing behind. Delete, from
-  a card's menu or the scan's page, says what will be gone first.
+  a card's menu or the scan's page, says what will be gone first. A scan that
+  started building or sending while Delete was being confirmed isn't deleted:
+  the app says so, and the scan's page stays open.
 - **Camera not allowed.** Before a scan opens the camera, the app checks that
   Footscan may use it. If not, the home screen says so, with Open Settings
   (or, when Screen Time or a device profile blocks it, says that instead).

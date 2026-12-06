@@ -91,14 +91,28 @@ final class ScanLibrary {
 
     /// Deleting waits for the scan's work to finish: the model build and the
     /// upload carry on in the background and need its files until they're done.
-    func delete(_ scan: Scan) {
-        guard work[scan.folder] == nil else { return }
+    /// false: something started on it meanwhile, and nothing was deleted.
+    @discardableResult func delete(_ scan: Scan) -> Bool {
+        guard work[scan.folder] == nil else { return false }
         ScanStore.delete(scan)
-        work[scan.folder] = nil
-        problems[scan.folder] = nil
-        interrupted.remove(scan.folder)
-        resumes[scan.folder] = nil
+        forget(scan.folder)
         reload()
+        return true
+    }
+
+    /// What a delete that was refused says (the scan's page and a card's menu).
+    nonisolated static let deleteRefusedMessage = "The scan started building or sending meanwhile. Delete it once that has finished."
+
+    /// Everything kept about a deleted scan's folder, so a send that failed before it was deleted doesn't keep the
+    /// studio's dot amber or the Reconnect offer up for a scan that's gone.
+    private func forget(_ folder: URL) {
+        work[folder] = nil
+        problems[folder] = nil
+        interrupted.remove(folder)
+        resumes[folder] = nil
+        unreachable.remove(folder)
+        reconnect.remove(folder)
+        uploaded[folder] = nil
     }
 
     /// Give a scan a name, or take its name away (an empty one). Not while something is running on it: the build and
@@ -118,6 +132,9 @@ final class ScanLibrary {
         problems = [:]
         interrupted = []
         resumes = [:]
+        unreachable = []
+        reconnect = []
+        uploaded = [:]
         reload()
     }
 

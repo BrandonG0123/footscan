@@ -15,6 +15,8 @@ struct ScanDetailView: View {
     @State private var loadText = ""
     @State private var showStudio = false
     @State private var confirmDelete = false
+    /// The scan started building or sending while Delete was being confirmed: it wasn't deleted, and the page stays.
+    @State private var deleteRefused = false
     @State private var preview: URL?
     @State private var naming: Scan?
     @FocusState private var loadFocused: Bool
@@ -76,9 +78,14 @@ struct ScanDetailView: View {
         .sheet(isPresented: $showStudio) { StudioView() }
         .quickLookPreview($preview)
         .confirmationDialog("Delete this scan from the phone?", isPresented: $confirmDelete, titleVisibility: .visible) {
-            Button("Delete", role: .destructive) { library.delete(scan); dismiss() }
+            Button("Delete", role: .destructive) { if library.delete(scan) { dismiss() } else { deleteRefused = true } }
         } message: {
             Text(scan.deleteWarning)
+        }
+        .alert("The scan wasn't deleted", isPresented: $deleteRefused) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(ScanLibrary.deleteRefusedMessage)
         }
         .onAppear { if let l = rec?.loadKg { loadText = ScaleReading.text(kilograms: l, unit: settings.scaleUnit) } }
         // a scan built before the phone checked models (or by an older check) is checked when it's opened
