@@ -1533,6 +1533,41 @@ def test_a_rolled_forefoot_is_still_refused_when_measuring_the_ends_breaks(tmp_p
     assert any(p.startswith("THE FOREFOOT WAS ROLLED ONTO ONE EDGE") for p in check["problems"])
 
 
+def test_make_insole_refuses_a_sole_scan_with_a_rolled_forefoot_and_keeps_no_earlier_insole(servers, monkeypatch):
+    """SYNTHETIC sole-up scans (test_insole._rolled_forefoot_scan), kept as scans were before the studio checked them
+    on arrival. Rolled 15 degrees, the insole would fill under the raised side of the ball, a wedge: Make insole says
+    why and how to scan again, and an insole made from the same model before the rule (faked: the rule switched off)
+    is removed. Rolled 5 degrees, which the floor levels, it still makes an insole."""
+    from test_insole import _rolled_forefoot_scan
+
+    from footscan import server
+    from footscan.recon import foot_prep
+
+    op, _, data = servers
+    obj = {"Content-Type": "application/octet-stream"}
+    monkeypatch.setattr(server, "check_completeness", lambda *a, **k: None)                   # before it checked
+    level, rolled = _new_sole_capture(op, "right"), _new_sole_capture(op, "right")
+    for cid, deg in ((level, 5.0), (rolled, 15.0)):
+        scan = _rolled_forefoot_scan(deg).export(file_type="obj").encode()
+        assert call(f"{op}/api/captures/{cid}/mesh?ext=obj&up=y", "PUT", scan, obj)[0] == 200
+    monkeypatch.setattr(foot_prep, "rolled_forefoot_refusal", lambda info, kind: None)       # before this rule
+    assert "error" not in body(call(f"{op}/api/captures/{rolled}/insole", "POST", {"length_mm": 270}))
+    assert call(f"{op}/api/captures/{rolled}/insole/insole.3mf")[0] == 200
+    monkeypatch.undo()
+
+    st, raw, _ = call(f"{op}/api/captures/{rolled}/insole", "POST", {"length_mm": 270})
+    assert st == 200, raw
+    said = json.loads(raw)["error"]
+    assert said.startswith("no insole is made from this sole scan: a first fit never adds posting or correction")
+    assert "THE FOREFOOT WAS ROLLED ONTO ONE EDGE" in said and "lay a book" in said
+    assert not (data / "captures" / rolled / "insole").exists()
+    assert call(f"{op}/api/captures/{rolled}/insole/insole.3mf")[0] == 409
+
+    made = body(call(f"{op}/api/captures/{level}/insole", "POST", {"length_mm": 270}))
+    assert "error" not in made and not any("ROLLED" in w for w in made["warnings"])
+    assert call(f"{op}/api/captures/{level}/insole/insole.3mf")[0] == 200
+
+
 def test_a_refusal_gives_one_set_of_steps_per_kind_of_problem():
     """Shorter than both feet's scans is two lines but one thing to change: the phone shows its steps once."""
     from footscan.server import IncompleteScan

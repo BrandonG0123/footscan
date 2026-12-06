@@ -153,6 +153,20 @@ def test_footscan_repeat_refuses_to_compare_a_left_foot_with_a_right(sole_up_fil
     assert "compare one foot's scans" in capsys.readouterr().err
 
 
+def test_footscan_repeat_makes_no_insole_from_a_sole_scan_with_a_rolled_forefoot(sole_up_file, tmp_path, capsys):
+    """A SYNTHETIC sole-up scan whose forefoot is rolled 15 degrees onto its outer edge (test_insole's): the insole
+    would carry a wedge under it, so the command makes none and says why and how to scan again."""
+    from test_insole import _rolled_forefoot_scan
+
+    rolled = tmp_path / "rolled.obj"
+    _rolled_forefoot_scan(15.0).export(rolled)
+    assert main(["repeat", str(rolled), str(sole_up_file), "--foot", "right"]) == 1
+    said = capsys.readouterr()
+    assert said.err.startswith("footscan repeat: no insole is made from this sole scan: a first fit never adds posting")
+    assert "THE FOREFOOT WAS ROLLED ONTO ONE EDGE" in said.err and "lay a book" in said.err
+    assert "Traceback" not in said.err and not said.out
+
+
 def test_moved_keeps_the_shape():
     import trimesh
 

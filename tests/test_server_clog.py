@@ -469,6 +469,6 @@ def test_a_sole_scan_the_studio_would_refuse_today_makes_no_shoe_and_keeps_none(
     assert not (data / "captures" / cid / "clog").exists()
     assert call(f"{op}/api/captures/{cid}/clog/clog.3mf")[0] == 409
     assert _listed(op, cid)["clog"] == r
-    # and it can still make an insole, with the warning the insole generator has always given
+    # nor an insole: it would carry the same wedge (test_server's test of Make insole on such a scan)
     st, raw, _ = call(f"{op}/api/captures/{cid}/insole", "POST", {})
-    assert st == 200 and any(w.startswith("THE FOREFOOT WAS ROLLED") for w in json.loads(raw)["warnings"]), raw
+    assert st == 200 and json.loads(raw)["error"].startswith("no insole is made from this sole scan"), raw

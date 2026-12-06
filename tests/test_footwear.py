@@ -1206,9 +1206,8 @@ def test_what_makes_a_sole_scan_unfit_for_a_footbed_is_what_the_studio_refuses_o
 
 def test_a_sole_scan_with_a_rolled_forefoot_makes_no_shoe():
     """SYNTHETIC sole-up scans. Under a forefoot rolled onto one edge the fill is higher on the raised side: a
-    wedge across the shoe's floor, which a first fit must not have. The insole generator warns and still writes
-    its insole; a shoe's footbed can't be taken out, so there is no shoe. A roll the floor levels (5 degrees)
-    makes one."""
+    wedge across the shoe's floor, which a first fit must not have, so there is no shoe (and no insole either:
+    test_insole). A roll the floor levels (5 degrees) makes one."""
     from test_insole import _rolled_forefoot_scan
 
     with pytest.raises(fw.UnfitScan) as refused:

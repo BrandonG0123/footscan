@@ -1601,13 +1601,40 @@ def _lid(mesh, trim_mm: float):
     return trimesh.util.concatenate([mesh, *lids]) if lids else mesh
 
 
-def insole_from_object_capture(mesh, foot: str, up: str = "y", params=None, kind: str = "foot"):
-    """Object Capture scan (a foot, a sole-up foot or a foam print) -> first-fit insole, with the prep decisions in its report."""
+def rolled_forefoot_refusal(info: dict, kind: str) -> str | None:
+    """Why no insole is made from this prepared sole scan, or None: its forefoot was rolled onto one edge, in the
+    words (and with the retake steps) the studio's arrival check refuses such a scan with
+    (completeness.rolled_forefoot, completeness.retake_advice). Only for the kinds the arrival check reads
+    (completeness.CHECKED_KINDS). Standing, both sides of the ball rest on the floor, so the insole would fill under
+    the raised side: a wedge across the forefoot, which is posting, and a first fit never adds posting or
+    correction (docs/SAFETY.md). A warning wasn't enough: the files would still be there to print."""
+    if kind not in completeness.CHECKED_KINDS:
+        return None
+    line = completeness.rolled_forefoot(info)
+    if not line:
+        return None
+    steps = completeness.retake_advice(line)["steps"]
+    return ("no insole is made from this sole scan: a first fit never adds posting or correction (docs/SAFETY.md), "
+            "and from this scan it would. " + line + " Before scanning again: " + " ".join(steps))
+
+
+def insole_from_object_capture(mesh, foot: str, up: str = "y", params=None, kind: str = "foot",
+                               refuse_rolled: bool = True):
+    """Object Capture scan (a foot, a sole-up foot or a foam print) -> first-fit insole, with the prep decisions in its report.
+
+    A sole scan whose forefoot was rolled onto one edge makes no insole: FootPrepError, saying why and what to do
+    next time (``rolled_forefoot_refusal``). ``refuse_rolled=False`` makes it anyway, only for callers that read the
+    scan rather than print the insole (scripts/accuracy_eval.py) or that refuse it themselves in their own words
+    (footwear.from_scan, through footwear.unfit_for_a_footbed). The arrival check's other refusals (an end missing,
+    torn) stay warnings here (plausibility)."""
     from .. import insole
 
     if kind not in PREPARE:
         raise FootPrepError(f"kind must be one of {sorted(PREPARE)}")
     placed, info = PREPARE[kind](mesh, up, foot=foot)
+    refused = rolled_forefoot_refusal(info, kind) if refuse_rolled else None
+    if refused:
+        raise FootPrepError(refused)
     if kind in ("sole_up", "sole_hanging"):
         # relaxed in the air the toes hang up off the floor; standing they lie flat: no fill under them
         from dataclasses import replace

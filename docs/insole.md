@@ -341,7 +341,13 @@ Two more, for the sole scans:
   wedge. The first real left sole-up scan had 8.6 mm (its right pair 1.2 mm)
   until 25 Nov; that came from where the floor was put, not from the foot
   (below: rested where the sole stands, it reads 1.0 mm, and 2349 0.0 mm).
-  A sole scan this rolled is also refused when it arrives (see below).
+  A sole scan this rolled is refused when it arrives (see below), and Make
+  insole (and `footscan repeat`) makes no insole from one kept before that
+  check: no files, an insole made from it earlier is removed, and the error
+  says why (a first fit never adds posting or correction) with the arrival
+  check's own line and retake steps (`foot_prep.rolled_forefoot_refusal`,
+  from `completeness.rolled_forefoot`, the one rule both use). The other
+  arrival refusals (an end missing, torn) are still warnings here.
 - A legs-flat scan with **both feet** in it keeps only the chosen foot: the
   two are cut apart down the gap between the shins, and the result says so.
   Where the feet touched, the inner side is missing, which the torn-scan
@@ -437,7 +443,8 @@ the retake and Import 3D lists under the error. What refuses a scan:
   near the floor), which only warned before.
 - **The forefoot was rolled onto one edge** (more than 5 mm between the two
   sides of the ball once the floor is set): the insole would put a wedge
-  under the raised side, and a first fit has no posting.
+  under the raised side, and a first fit has no posting. The only one of
+  these that Make insole refuses too, for a scan kept before the check.
 - **Much shorter than another scan**: more than 12 mm shorter than the
   newest kept sole scan of the other foot, or of the same foot. Object
   Capture closes a gap it never saw with a guessed surface, and an end that

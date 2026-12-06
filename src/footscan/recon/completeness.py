@@ -311,8 +311,9 @@ def from_prep(info: dict) -> list[str]:
     underside (the back of the scan far above the floor), open edges near the floor (a torn-off part), a
     front too steep to be toes hanging up (left as scanned, so short), more than one large piece with none
     clearly this foot (foot_prep._finish_unloaded), and a forefoot rolled onto one edge
-    (the insole would fill under the raised side: a wedge, which a first fit must not have). Make insole
-    warns about the same (foot_prep.plausibility); on arrival they refuse the scan."""
+    (the insole would fill under the raised side: a wedge, which a first fit must not have). On arrival they refuse
+    the scan. Make insole refuses the rolled forefoot too (``rolled_forefoot``) and warns about the rest
+    (foot_prep.plausibility)."""
     from . import foot_prep
 
     out = []
@@ -337,13 +338,26 @@ def from_prep(info: dict) -> list[str]:
         out.append("THIS ISN'T ONE WHOLE FOOT: the scan is in more than one large piece, and it isn't clear which "
                    "one is this foot. Both feet may have been caught, or part of the bed. Scan again with only this "
                    "foot in view, the other foot well out of the way.")
+    rolled = rolled_forefoot(info)
+    if rolled:
+        out.append(rolled)
+    return out
+
+
+def rolled_forefoot(info: dict) -> str | None:
+    """The refusal for a forefoot rolled onto one edge (one side of the ball of the foot more than
+    foot_prep.BALL_ROLL_WARN_MM above the other once the floor is set), or None. One of ``from_prep``'s, and the
+    one Make insole refuses too (foot_prep.insole_from_object_capture): standing, both sides rest on the floor, so
+    the insole would fill under the raised side, a wedge, and a first fit never adds posting."""
+    from . import foot_prep
+
     sides = info.get("ball_sides_above_floor_mm")
     if sides and abs(sides["plus_x"] - sides["minus_x"]) > foot_prep.BALL_ROLL_WARN_MM:
-        out.append(f"THE FOREFOOT WAS ROLLED ONTO ONE EDGE: one side of the ball of the foot is "
-                   f"{abs(sides['plus_x'] - sides['minus_x']):.0f} mm higher than the other, so the insole would put "
-                   "a wedge under it. Scan again with the ball of the foot level: a book laid across it touches both "
-                   "sides.")
-    return out
+        return (f"THE FOREFOOT WAS ROLLED ONTO ONE EDGE: one side of the ball of the foot is "
+                f"{abs(sides['plus_x'] - sides['minus_x']):.0f} mm higher than the other, so the insole would put "
+                "a wedge under it. Scan again with the ball of the foot level: a book laid across it touches both "
+                "sides.")
+    return None
 
 
 def refusals(measures: dict | None, info: dict) -> list[str]:

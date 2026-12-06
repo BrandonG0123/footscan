@@ -1115,14 +1115,24 @@ def _rolled_forefoot_scan(deg: float):
     return _as_object_capture(m)
 
 
-def test_a_forefoot_rolled_further_than_the_floor_can_level_is_flagged():
+def test_a_forefoot_rolled_further_than_the_floor_can_level_makes_no_insole():
     """Relaxed, the left foot of the first real sole-up pair rolled onto its outer edge: after the floor was
     set, one side of its ball sat 8.6 mm above the other (the right foot: 1.2 mm), and the insole would have
-    filled under it, a wedge. A forefoot turned 15 degrees is flagged; 5 degrees, which the tripod floor
-    levels, isn't."""
-    from footscan.recon import foot_prep
+    filled under it, a wedge: posting, which a first fit never adds. A SYNTHETIC forefoot turned 15 degrees makes
+    no insole, refused in the arrival check's words with its retake steps (one rule: completeness.rolled_forefoot);
+    5 degrees, which the tripod floor levels, makes one. Read without the refusal (as accuracy_eval reads a scan),
+    the roll is still measured and warned about."""
+    from footscan.recon import completeness, foot_prep
 
-    rolled, _ = foot_prep.insole_from_object_capture(_rolled_forefoot_scan(15.0), "right", kind="sole_up")
+    with pytest.raises(foot_prep.FootPrepError) as refused:
+        foot_prep.insole_from_object_capture(_rolled_forefoot_scan(15.0), "right", kind="sole_up")
+    said = str(refused.value)
+    assert said.startswith("no insole is made from this sole scan: a first fit never adds posting or correction")
+    assert "THE FOREFOOT WAS ROLLED ONTO ONE EDGE" in said and "Scan again with the ball of the foot level" in said
+    assert all(step in said for step in completeness.retake_advice("THE FOREFOOT WAS ROLLED ONTO ONE EDGE")["steps"])
+
+    rolled, _ = foot_prep.insole_from_object_capture(_rolled_forefoot_scan(15.0), "right", kind="sole_up",
+                                                     refuse_rolled=False)
     sides = rolled.report["prep"]["ball_sides_above_floor_mm"]
     assert abs(sides["plus_x"] - sides["minus_x"]) > foot_prep.BALL_ROLL_WARN_MM
     assert any(w.startswith("THE FOREFOOT WAS ROLLED") for w in rolled.report["warnings"])

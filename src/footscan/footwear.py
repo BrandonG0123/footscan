@@ -1348,10 +1348,10 @@ def unfit_for_a_footbed(prep: dict, kind: str) -> list[str]:
 
     ``prep``: what the scan's preparation found (``insole.report["prep"]``, foot_prep.insole_from_object_capture).
 
-    The insole generator warns about these and still writes its insole ("Don't print this insole"): an insole is
-    a small print that is looked at on its own. A shoe's footbed can't be taken out of it. Under a rolled forefoot
-    the fill is higher on the raised side, a wedge across the shoe's floor, and a first fit has no posting
-    (docs/SAFETY.md); with part of the foot missing, the footbed and the walls let out to the scan follow a foot
+    The insole generator refuses the rolled forefoot too (foot_prep.rolled_forefoot_refusal, the same line), and
+    warns about the rest and still writes its insole: an insole is a small print that is looked at on its own. A
+    shoe's footbed can't be taken out of it. Under a rolled forefoot the fill is higher on the raised side, a wedge
+    across the shoe's floor, and a first fit has no posting (docs/SAFETY.md); with part of the foot missing, the footbed and the walls let out to the scan follow a foot
     that isn't all there. The studio refuses such a scan when it arrives, so this is for the scans it kept before
     it checked, and for the command line. (Compared with the person's other scans, completeness.against_others,
     is the studio's alone: one scan can't say that.)
@@ -1377,7 +1377,10 @@ def from_scan(mesh, foot: str, params: ShoeParams | None = None, kind: str = "ma
     else:
         from .recon import foot_prep
 
-        ins, _ = foot_prep.insole_from_object_capture(mesh, foot, up=up, params=insole_params, kind=kind)
+        # refuse_rolled=False: a rolled forefoot is refused just below, with the rest of the arrival check's list,
+        # in the shoe's words
+        ins, _ = foot_prep.insole_from_object_capture(mesh, foot, up=up, params=insole_params, kind=kind,
+                                                      refuse_rolled=False)
         unfit = unfit_for_a_footbed(ins.report.get("prep") or {}, kind)
         if unfit:
             raise UnfitScan("no shoe is made from this sole scan: its footbed is built into the shoe and can't be "

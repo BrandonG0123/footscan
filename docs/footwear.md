@@ -80,7 +80,8 @@ ruler's length, is sized for a foot 5% wider than it reads too.
 **A sole scan the studio would refuse makes no shoe.** A sole scan missing
 its toes or its heel, torn open near the floor, or with its forefoot rolled
 onto one edge is refused by the studio when it arrives (docs/insole.md).
-Given such a scan anyway, the insole generator warns ("Don't print this
+Given such a scan anyway, the insole generator refuses the rolled forefoot
+too (a wedge is posting), and for the rest warns ("Don't print this
 insole") and still writes its insole, a small print that is looked at on
 its own. The shoe generator makes nothing (`footwear.unfit_for_a_footbed`,
 the same checks in the same words): a shoe's footbed can't be taken out of
