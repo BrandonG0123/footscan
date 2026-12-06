@@ -79,7 +79,8 @@
     .q .choice { grid-template-columns: auto 1fr; }
     .q.invalid .choices, .q.invalid input[type="text"], .q.invalid input[type="number"] { outline: 2px solid var(--stop); outline-offset: 3px; border-radius: var(--radius-sm); }
     .q .q-error { color: var(--stop); font-size: 0.88rem; font-weight: 600; margin: 0; }
-    .q .q-error:empty { display: none; }
+    .q .q-error:empty, .q .q-status:empty { display: none; }
+    .q .q-status { margin: 0; }
     /* Brought into view below the sticky header when it has a problem (app.js showErrors). */
     .q { scroll-margin-top: 96px; scroll-margin-bottom: 110px; }
     .confirm { display: flex; gap: 12px; align-items: flex-start; font-weight: 400; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius-sm); cursor: pointer; }

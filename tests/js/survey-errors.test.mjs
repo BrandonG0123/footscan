@@ -26,3 +26,9 @@ test("the line under the form doesn't rely on colour, and the studio's words are
   assert.match(app, /const CHECK_BELOW = "Please check the answers marked below\.";/);
   assert.doesNotMatch(app, /Please check this answer: \$\{msg\}/);
 });
+
+test("a question with a limit greys out the boxes it can't take and says how many are picked", () => {
+  assert.match(read("web/assets/style.css"), /\.choice:has\(input:disabled\) \{ color: var\(--muted\); cursor: not-allowed; \}/);
+  assert.match(app, /<p class="hint q-status" id="q-status-\$\{q\.id\}" role="status"><\/p>/);
+  assert.match(app, /n >= q\.max_select \? `\$\{n\} picked\. Untick one to choose another\.` : ""/);
+});

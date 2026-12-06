@@ -144,7 +144,8 @@ function renderSection() {
         const checked = q.type === "single" ? a === v : (a || []).includes(v);
         return `<label class="choice"><input type="${type}" name="${q.id}" value="${esc(v)}"${checked ? " checked" : ""}><span>${esc(label)}</span></label>`;
       }).join("");
-      return `<fieldset class="q" data-q="${q.id}"><legend>${esc(q.label)}</legend>${hint}${qError(q)}<div class="choices">${opts}</div></fieldset>`;
+      const status = q.max_select ? `<p class="hint q-status" id="q-status-${q.id}" role="status"></p>` : "";
+      return `<fieldset class="q" data-q="${q.id}"><legend>${esc(q.label)}</legend>${hint}${qError(q)}<div class="choices">${opts}</div>${status}</fieldset>`;
     }
     if (q.type === "confirm") {
       return `<div class="q" data-q="${q.id}">${qError(q)}<label class="confirm"><input type="checkbox" name="${q.id}"${a ? " checked" : ""}><span>${esc(q.label)}</span></label></div>`;
@@ -165,12 +166,15 @@ function renderSection() {
 // push a line under them off the screen). Its id ties it to the question's inputs (aria-describedby).
 const qError = (q) => `<p class="q-error" id="q-error-${q.id}"></p>`;
 
-// With max_select boxes ticked, the rest of that question's boxes are turned off until one is unticked.
+// With max_select boxes ticked, the rest of that question's boxes are turned off until one is unticked, and the
+// line under the boxes says so (greyed-out boxes alone don't say why they can't be ticked).
 function applyMaxSelect(q) {
   if (!q.max_select) return;
   const boxes = [...$("survey-form").querySelectorAll(`input[name="${q.id}"]`)];
   const n = boxes.filter((b) => b.checked).length;
   for (const b of boxes) b.disabled = !b.checked && n >= q.max_select;
+  const status = $(`q-status-${q.id}`);
+  if (status) status.textContent = n >= q.max_select ? `${n} picked. Untick one to choose another.` : "";
 }
 
 function readAnswer(q) {
