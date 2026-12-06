@@ -5,13 +5,14 @@
 // photos didn't show, it fills in with a smooth guess. So a model can look
 // fine on the phone and still be no use. Two real cases from 17 Nov 2026:
 //
-// - A left sole-up scan (a cousin's foot) whose sole faced about 40 degrees
-//   to the side instead of the ceiling. The studio turned it so its sole was
-//   down and read a thin blade, 231 x 61 mm, with the ball of the foot rolled
-//   12 mm; it was refused, but only after it had been sent, and the person
-//   had gone.
+// - The cousin's 2026-11-17 left sole-up scan, whose sole faced about 40
+//   degrees to the side instead of the ceiling (its capture id isn't
+//   recorded in this repo). The studio turned it so its sole was down and
+//   read a thin blade, 231 x 61 mm, with the ball of the foot rolled 12 mm;
+//   it was refused, but only after it had been sent, and the person had gone.
 // - The calibration block, whose underside the phone never saw: it made up a
-//   wedge reaching about 36 mm under the block's real base.
+//   wedge reaching about 36 mm under the block's real base
+//   (LIDAR_calibration_X_20261117-102255-bff2).
 //
 // The studio's checks (src/footscan/recon/completeness.py, foot_prep.py) stay
 // the ones that decide; this is a quicker, rougher look so that the obvious
@@ -236,7 +237,7 @@ extension ScanCheck {
         // What counts as wrong.
         // The sole facing the side: SYNTHETIC whole feet (tests/synth.py's shaped and curved feet, turned as a
         // phone hands them over) read 1-5 degrees, the same feet turned 15 and 30 degrees about their length read
-        // 20 and 30-37; the cousin's real scan 40.4.
+        // 20 and 30-37; the cousin's 2026-11-17 left sole scan (real; capture id not recorded in this repo) 40.4.
         static let sidewaysDeg = 25.0
         // Square ends and the size of one foot: the studio's own (completeness.TOE_END_SQUARE, HEEL_END_SQUARE,
         // foot_prep.FOOT_LENGTH_MM, FOOT_RATIO). Measured the phone's way, SYNTHETIC: toes whole 0.31-0.39 (bent up

@@ -158,7 +158,8 @@ struct SoleUpCheck {
 
     @Test(arguments: [35.0, -35.0])
     func aSoleFacingTheSideSaysScanAgainWithTheSoleUp(_ sideways: Double) throws {
-        // the cousin's real scan of 17 Nov 2026 read 40 degrees this way (scratch run of the same steps in Python)
+        // the cousin's 2026-11-17 left sole scan (real; its capture id isn't recorded in this repo) read 40 degrees
+        // this way (scratch run of the same steps in Python)
         let m = try #require(ScanCheck.SoleUp.measure(Shapes.soleUp(Shapes.foot(), sideways: sideways)))
         #expect(abs(m.sidewaysDeg) > ScanCheck.SoleUp.sidewaysDeg, "\(m)")
         let found = ScanCheck.SoleUp.findings(m)
