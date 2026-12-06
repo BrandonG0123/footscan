@@ -1262,6 +1262,18 @@ struct ScaleReadingTests {
         #expect(ScaleReading.kilograms(ScaleReading.text(kilograms: kg, unit: .lb), unit: .lb) == kg)
     }
 
+    @Test func everyPoundReadingToATenthShowsBackAsTypedAndSendsTheSameKilograms() {
+        // saved to 0.01 kg, 140 lb (63.50 kg) used to come back as 139.99 lb
+        #expect(ScaleReading.text(kilograms: ScaleReading.kilograms("140", unit: .lb)!, unit: .lb) == "140")
+        for tenths in 10...8800 { // 1 lb to 880 lb in 0.1 lb steps
+            let typed = tenths % 10 == 0 ? "\(tenths / 10)" : "\(tenths / 10).\(tenths % 10)"
+            let kg = ScaleReading.kilograms(typed, unit: .lb)!
+            let shown = ScaleReading.text(kilograms: kg, unit: .lb)
+            #expect(shown == typed)
+            #expect(ScaleReading.kilograms(shown, unit: .lb) == kg)
+        }
+    }
+
     @Test func theLineUnderTheBoxShowsWhatIsSent() {
         #expect(ScaleReading.sentAs(ScaleReading.kilograms("150", unit: .lb)!) == "Sent to the studio as 68.04 kg")
     }

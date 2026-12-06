@@ -40,9 +40,14 @@ enum ScaleReading {
         return kg > 0 && kg < studioLimitKg ? kg : nil
     }
 
-    /// A saved reading shown back in `unit`, to 0.01 without trailing zeros ("68.25", "150"), so that sending it
-    /// again sends the same number rather than one rounded on the way back into the box.
-    static func text(kilograms kg: Double, unit: ScaleUnit) -> String { plain(unit.fromKilograms(kg)) }
+    /// A saved reading shown back in `unit` without trailing zeros ("68.25", "150"), so that sending it again sends
+    /// the same number rather than one rounded on the way back into the box. Kilograms to 0.01, as saved. Pounds to
+    /// 0.1: the saved kilograms are rounded to 0.01 kg, up to 0.011 lb away from what was typed, so 140 lb (63.50 kg)
+    /// came back as 139.99 lb at 0.01. To 0.1 every reading typed to 0.1 lb (as bathroom scales show it) comes
+    /// back exactly as typed, and sends the same kilograms again.
+    static func text(kilograms kg: Double, unit: ScaleUnit) -> String {
+        plain(unit.fromKilograms(kg), places: unit == .kg ? 2 : 1)
+    }
 
     /// What the reading comes to in kilograms, shown under the box, so the number the studio will get is on
     /// screen before Send whichever unit is set (switching the unit keeps the number as typed and changes its
@@ -54,9 +59,9 @@ enum ScaleReading {
         unit == .kg ? "\(plain(kg)) kg" : "\(plain(kg)) kg (\(text(kilograms: kg, unit: .lb)) lb)"
     }
 
-    /// To 0.01, without trailing zeros: 68.04 → "68.04", 68.5 → "68.5", 150.0011 → "150".
-    private static func plain(_ v: Double) -> String {
-        var s = String(format: "%.2f", v)
+    /// To 0.01 (or `places`), without trailing zeros: 68.04 → "68.04", 68.5 → "68.5", 150.0011 → "150".
+    private static func plain(_ v: Double, places: Int = 2) -> String {
+        var s = String(format: "%.\(places)f", v)
         while s.hasSuffix("0") { s.removeLast() }
         if s.hasSuffix(".") { s.removeLast() }
         return s

@@ -221,8 +221,9 @@ the simulator (see *Tests*).
   screenshot: the code in it holds the studio's key.
 - **Scale in pounds.** The scale-reading box for a seated foot scan has a
   kg / lb switch (it starts from the phone's region). Pounds are turned into
-  kilograms before anything is sent, and the box shows the kg figure the
-  studio will get.
+  kilograms before anything is sent (to 0.01 kg), and the box shows the kg
+  figure the studio will get. A reopened scan shows a pounds reading to 0.1 lb,
+  so a reading typed to 0.1 lb comes back as typed.
 - **Delete all.** Settings' *Delete all scans* says how many scans haven't
   been sent to the studio, and so will be gone for good.
 - **A link for another studio.** A `footscan-capture://` link (from the
