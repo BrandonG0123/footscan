@@ -1217,6 +1217,21 @@ struct Ring {
 
 // MARK: - the scale reading
 
+// MARK: - the safety points
+
+@Suite("The safety points the person ticks")
+struct SafetyAcknowledgments {
+    @Test func theBreakInPointSaysToCheckTheSkinAndStopForPainNumbnessOrTingling() throws {
+        // docs/SAFETY.md requirement 2: a skin check after every wear session; stop for new pain, numbness, tingling
+        let breakIn = try #require(OnboardingView.acknowledgments.first(where: { $0.0.contains("a little at a time") }))
+        #expect(breakIn.1.contains("One hour on day one"))
+        #expect(breakIn.1.contains("check my skin after each wear"))
+        #expect(breakIn.1.contains("new pain"))
+        #expect(breakIn.1.contains("numbness"))
+        #expect(breakIn.1.contains("tingling"))
+    }
+}
+
 @Suite("Scale reading in kg or lb")
 struct ScaleReadingTests {
     @Test func poundsAreSentAsKilograms() {

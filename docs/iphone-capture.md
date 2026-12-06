@@ -3,6 +3,12 @@
 > Not a medical device. See [SAFETY.md](SAFETY.md). This app measures how
 > accurate LiDAR scanning is; it designs and treats nothing.
 
+On first launch the app asks for four safety points to be ticked (Settings >
+Safety shows them again): not a medical device; a clinician checks it before
+sport; wear it a little at a time (one hour on day one, more each day for two
+weeks, a skin check after each wear, and stop for any new pain, numbness or
+tingling, as in [SAFETY.md](SAFETY.md) requirement 2); scans sent are kept.
+
 Step 1 of moving footscan to an iPhone app: before building a whole app,
 find out whether LiDAR scanning is more accurate than footscan's photo
 pipeline. `ios/FootscanCapture` is a small app that scans with Apple's
