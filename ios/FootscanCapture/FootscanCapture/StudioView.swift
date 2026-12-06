@@ -12,6 +12,9 @@ final class StudioConnection {
     /// Goes up by one on every successful connect, including reconnecting to
     /// the same studio, so waiting scans can be sent then.
     private(set) var connections = 0
+    /// Goes up by one on every Disconnect. A connect or a test still waiting on the studio when it happened drops
+    /// its answer, so a studio the person disconnected from isn't connected again (with its key saved) a moment later.
+    private(set) var disconnects = 0
 
     init() {
         StudioStore.removeLeftoverKey() // a key an earlier install left behind (docs/PRIVACY.md)
@@ -47,13 +50,16 @@ final class StudioConnection {
             return false
         }
         status = "Checking \(parsed.link.addresses.map(StudioLink.host(of:)).joined(separator: " and "))…"
+        let started = disconnects
         let reached: StudioClient
         do {
             reached = try await StudioClient(link: parsed.link, key: parsed.key).reach()
         } catch {
-            status = error.localizedDescription
+            if disconnects == started { status = error.localizedDescription }
             return false
         }
+        // disconnected while the studio was being checked: that was the last word, and "Disconnected" stays on screen
+        guard disconnects == started else { return false }
         guard StudioStore.save(reached.link, key: parsed.key) else {
             status = "The studio answered, but this phone couldn't keep its key (the iPhone's Keychain refused it). Try again; if it keeps happening, restart the phone."
             return false
@@ -119,13 +125,15 @@ final class StudioConnection {
     func check() async {
         guard let client else { return }
         status = "Checking…"
+        let started = disconnects
         do {
             let reached = try await client.reach()
+            guard disconnects == started else { return } // disconnected meanwhile: nothing to say about that studio
             remember(reached.link)
             status = "The studio is answering at \(Self.describe(reached.link.url))."
             connections += 1 // back in touch: let waiting scans go
         } catch {
-            status = error.localizedDescription
+            if disconnects == started { status = error.localizedDescription }
         }
     }
 
@@ -152,6 +160,7 @@ final class StudioConnection {
     }
 
     func disconnect() {
+        disconnects += 1 // first: even if the key can't be removed, a connect under way mustn't save another studio
         guard StudioStore.clear() else {
             status = "Couldn't remove the studio's key from this phone. Try Disconnect again."
             return
@@ -340,6 +349,7 @@ struct StudioView: View {
                 Button("Test the connection") { Task { await studio.check() } }
                 Spacer()
                 Button("Disconnect", role: .destructive) { confirmDisconnect = true }
+                    .disabled(connecting || studio.connecting) // one at a time: once the code being checked has its answer
             }
             .font(.subheadline.weight(.semibold))
         }

@@ -237,7 +237,9 @@ the simulator (see *Tests*).
 - **A link for another studio.** A `footscan-capture://` link (from the
   Camera app, say) for a studio other than the connected one opens the studio
   screen and asks *Connect to a different studio?* first, since waiting scans
-  would go there.
+  would go there. Disconnect waits while a code is being checked, and a check
+  that answers after a Disconnect is dropped, so the studio isn't connected
+  again behind the person's back.
 - **Sharing a model.** A shared .obj or .usdz is named after its scan (its
   name, or what it is of, and when it was taken), so models AirDropped to the
   Mac no longer arrive as model.obj, model-1.obj, and so on.

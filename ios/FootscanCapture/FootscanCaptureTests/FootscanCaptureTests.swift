@@ -157,6 +157,24 @@ struct StudioKeyStorage {
         // nothing left to delete still counts as gone, so a second Disconnect doesn't report a failure
         #expect(StudioStore.deleteKey() && StudioStore.clear())
     }
+
+    @MainActor @Test func everyDisconnectIsCountedSoAConnectStillCheckingDropsItsAnswer() {
+        // connect() and check() note the count when they start and drop the studio's answer if it changed: a
+        // studio disconnected from while its code was being checked isn't connected again a moment later
+        let savedLink = UserDefaults.standard.data(forKey: StudioStore.linkKey), savedKey = StudioStore.readKey()
+        defer {
+            UserDefaults.standard.set(savedLink, forKey: StudioStore.linkKey)
+            if let savedKey { StudioStore.writeKey(savedKey) } else { StudioStore.deleteKey() }
+        }
+        StudioStore.save(StudioLink(url: URL(string: "https://192.168.1.20:8765")!, fingerprint: String(repeating: "a", count: 64)),
+                         key: "k")
+        let studio = StudioConnection()
+        #expect(studio.link != nil && studio.disconnects == 0)
+        studio.disconnect()
+        #expect(studio.link == nil && studio.disconnects == 1)
+        studio.disconnect() // nothing connected: still counted
+        #expect(studio.disconnects == 2)
+    }
 }
 
 // MARK: - a studio with more than one address (home Wi-Fi and Tailscale)
