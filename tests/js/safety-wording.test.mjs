@@ -33,3 +33,13 @@ for (const page of ["web/index.html", "web/assets/break-in.js", "web/assets/capt
     }
   });
 }
+
+// On a phone the safety strip shows only its short line: that line alone still carries requirement 1 (no sport
+// until the summary sheet is signed), not just "see a doctor".
+test("the phone's short safety strip on the customer pages says no sport until a clinician signs the summary sheet", () => {
+  const short = read("web/assets/layout.js").match(/<span class="strip-short">\$\{(.*?)\}<\/span>/)?.[1];
+  assert.ok(short, "strip-short line not found");
+  const customer = short.split(":").at(-1);
+  assert.match(customer, /No sport until a clinician signs the summary sheet/);
+  assert.doesNotMatch(customer, /before sport/);
+});

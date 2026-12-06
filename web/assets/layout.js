@@ -75,7 +75,7 @@ function mountLayout() {
     <span class="strip-long">${area === "studio"
       ? "Nothing leaves the studio for sport without clinician sign-off."
       : "This insole is homemade, not from a doctor. No sport in it until a clinician has signed its summary sheet."}</span>
-    <span class="strip-short">${area === "studio" ? "Clinician sign-off before sport." : "See a foot doctor before sport."}</span></div>`;
+    <span class="strip-short">${area === "studio" ? "Clinician sign-off before sport." : "No sport until a clinician signs the summary sheet."}</span></div>`;
 
   const header = document.createElement("header");
   header.className = "site-header";
