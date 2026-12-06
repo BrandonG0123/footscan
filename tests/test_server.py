@@ -2001,6 +2001,29 @@ def test_a_scan_make_insole_refused_for_a_rolled_forefoot_is_listed_to_scan_agai
     assert body(call(f"{op}/api/studio/status"))["data"]["insoles_failed"] == 1
 
 
+def test_a_refused_rolled_forefoot_says_the_same_mm_in_the_refusal_the_card_and_the_download(servers, monkeypatch):
+    """Make insole's refusal, the library card's words and the download's 409 all word the roll from one value:
+    9.46 mm says "9 mm" in each (saved rounded to 9.5, the card and the 409 said "10"). SYNTHETIC sole-up capture;
+    the refusal is faked at the roll it reports."""
+    from footscan.recon import foot_prep
+
+    op, _, data = servers
+    cid = _new_sole_capture(op, "right")
+    assert call(f"{op}/api/captures/{cid}/mesh?ext=obj&up=y", "PUT", _sole_up_obj("right"),
+                {"Content-Type": "application/octet-stream"})[0] == 200
+
+    def rolled(*a, **k):
+        raise foot_prep.RolledForefootError(foot_prep.rolled_forefoot_said(foot_prep.rolled_forefoot_words(9.46)), 9.46)
+
+    monkeypatch.setattr(foot_prep, "insole_from_object_capture", rolled)
+    made = body(call(f"{op}/api/captures/{cid}/insole", "POST", {"length_mm": 270}))
+    assert "is 9 mm higher" in made["error"] and "is 9 mm higher" in made["rescan"]["detail"]
+    listed = [c for c in body(call(f"{op}/api/captures")) if c["capture_id"] == cid][0]["insole"]
+    assert listed["rescan"] == made["rescan"]
+    st, raw, _ = call(f"{op}/api/captures/{cid}/insole/insole.3mf")
+    assert st == 409 and json.loads(raw)["error"] == made["error"]
+
+
 def test_a_download_of_an_insole_that_failed_says_what_failed_and_one_never_made_is_not_found(servers):
     """The 409 for a failed attempt is what that attempt said, without "Make the insole again" tacked on (it may
     say to import the scan instead); a capture with no insole made or tried answers 404, which the insole page

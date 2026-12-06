@@ -2486,8 +2486,10 @@ def make_insole(folder: Path, meta: dict, length_mm: float | None = None, shoe: 
     except foot_prep.RolledForefootError as e:
         # said in words, and kept as a reason the studio reads (rolled_rescan): made again, this scan makes no
         # insole, so the library offers no Make insole for it and says to scan that foot again. ``prep``: a new
-        # preparation may read the ball level, and then Make insole is offered again
-        return dict(error=str(e), refused="rolled", roll_mm=round(e.roll_mm, 1),
+        # preparation may read the ball level, and then Make insole is offered again. ``roll_mm`` as measured, not
+        # rounded: the card and the download's 409 word it again (rolled_rescan), and must say the same mm as this
+        # error (9.46 mm prints "9"; rounded first to 9.5 it would print "10")
+        return dict(error=str(e), refused="rolled", roll_mm=e.roll_mm,
                     prep=foot_prep.prep_version(meta.get("scan_kind")))
     except (ValueError, insole_mod.InsoleError) as e:  # (a ShoeError is a ValueError)
         return dict(error=str(e))
