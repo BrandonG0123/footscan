@@ -301,6 +301,18 @@ struct UndersideCheck {
         let insole = ScanCheck.Underside.findings(m, kind: .shoeInsole)
         #expect(insole.map(\.code) == ["underside_guessed"] && insole[0].scanAgain)
     }
+
+    @Test func anInsoleTooSmallToMeasureSaysScanAgain() throws {
+        // an 8 x 8 mm scrap: at most 25 squares of 2 mm seen from below, under the 50 the check needs
+        let scrap = Shapes.onTable(Shapes.solid(x: 0...8, y: 0...8, cell: 4, inside: { _ in true }, top: { _ in 3 }))
+        #expect(ScanCheck.Underside.measure(scrap) == nil)
+        let url = try writeOBJ(scrap)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let insole = try ScanCheck.run(obj: url, kind: .shoeInsole).findings
+        #expect(insole.map(\.code) == ["insole_not_found"] && insole.allSatisfy(\.scanAgain))
+        // the block is scored by the studio, which says when it can't find it
+        #expect(try ScanCheck.run(obj: url, kind: .calibration).findings.isEmpty)
+    }
 }
 
 @Suite("Phone's own scan check: the scan's record")

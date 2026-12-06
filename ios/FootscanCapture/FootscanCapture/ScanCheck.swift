@@ -26,7 +26,7 @@ import Foundation
 
 enum ScanCheck {
     /// Bump when a check changes: scans checked by an older version are checked again (until they're sent).
-    static let version = 2  // 2: the tips of the toes (SoleUp.toeTipsThin)
+    static let version = 3  // 2: the tips of the toes (SoleUp.toeTipsThin); 3: an insole too small to measure
 
     // MARK: what it finds
 
@@ -71,7 +71,11 @@ enum ScanCheck {
             }
             return Report(findings: SoleUp.findings(m), measures: m.asDictionary)
         case .calibration, .shoeInsole:
-            guard let u = Underside.measure(mesh) else { return Report(findings: [], measures: [:]) }
+            // a shoe's insole with too little in it to measure says so: its outline is what the studio cuts to.
+            // The calibration block is scored by the studio, which says plainly when it can't find it.
+            guard let u = Underside.measure(mesh) else {
+                return Report(findings: kind == .shoeInsole ? [Finding.insoleNotFound] : [], measures: [:])
+            }
             return Report(findings: Underside.findings(u, kind: kind), measures: u.asDictionary)
         }
     }
@@ -591,6 +595,17 @@ extension ScanCheck.Finding {
         // completeness.RETAKE_STEPS "foot_not_found"
         steps: ["Keep the whole foot inside the box, with a hand's width of the leg.",
                 "Go all the way round until the ring is full."],
+        scanAgain: true)
+}
+
+extension ScanCheck.Finding {
+    /// A shoe's insole scan with too little in it to measure (under 50 squares of 2 mm seen from below).
+    static let insoleNotFound = ScanCheck.Finding(
+        code: "insole_not_found", title: "The phone couldn't find the whole insole",
+        detail: "The model has too little of an insole in it to measure. Scan again with the whole insole in the box.",
+        steps: ["Take the insole out of the shoe and lay it flat on a plain, matte table, top side up.",
+                "Keep the box tight round it, with all of the insole inside.",
+                "Go all the way round until the ring is full, then a second lap, lower down."],
         scanAgain: true)
 }
 
