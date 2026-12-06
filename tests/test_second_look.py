@@ -59,6 +59,15 @@ def test_the_prompt_asks_about_the_scan_never_the_foot():
         assert f"- {code}: " in p
 
 
+def test_the_prompt_describes_each_sole_pose_as_the_capture_app_tells_the_person():
+    """A legs-straight sole scan is made lying face down, the feet past the end of the bed (the app's prep
+    sheet), not sitting with the heel on the bed: told that, Claude would look for a heel flattened by a bed."""
+    hanging = sl.prompt("sole_hanging")
+    assert "lying face down with the legs straight and the feet just past the end of the bed" in hanging
+    assert "sitting" not in hanging and "heel resting" not in hanging
+    assert "knee bent and the sole to the ceiling" in sl.prompt("sole_up")
+
+
 def test_keep_is_kept_and_any_problems_with_it_are_dropped():
     answer, _ = ask(dict(verdict="keep", problems=[dict(code="torn", seen="A small dent.")], looked_at="Fine"))
     assert answer == dict(verdict="keep", problems=[], looked_at="Fine.", model=sl.MODEL)
@@ -166,3 +175,89 @@ def test_the_toe_tips_reading_isnt_sent_to_claude():
     sl.ask(VIEWS, dict(MEASURES, toe_tips=0.27), INFO, "sole_up", client=client)
     measured = json.loads(client.sent[0]["messages"][0]["content"][-1]["text"].split("\n", 1)[1])
     assert measured["measures"] == MEASURES
+
+
+# ---- scripts/second_look_eval.py: how the evaluation asks, without a scan or the network ----------------------
+def _eval_script():
+    import importlib.util
+    from pathlib import Path
+
+    path = Path(__file__).resolve().parents[1] / "scripts" / "second_look_eval.py"
+    spec = importlib.util.spec_from_file_location("second_look_eval", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _stand_in_steps(ev, monkeypatch, refused):
+    """The evaluation's steps replaced by stand-ins that keep which foot they were given."""
+    feet = []
+    monkeypatch.setattr(ev, "footscan_checks", lambda mesh, foot: feet.append(foot) or [])
+    monkeypatch.setattr(ev, "foot_prep", SimpleNamespace(prepare_sole_up=lambda m, up, foot: feet.append(foot) or ("placed", {})))
+    monkeypatch.setattr(ev, "completeness", SimpleNamespace(measure=lambda p, kind: dict(MEASURES),
+                                                            refusals=lambda measures, info: list(refused)))
+    monkeypatch.setattr(ev, "second_look", SimpleNamespace(pictures=lambda placed, scanned: []))
+    monkeypatch.setattr(ev, "to_millimetres", lambda mesh: (mesh, 1000.0))
+    return feet
+
+
+def test_the_evaluation_asks_claude_only_about_a_scan_the_studio_itself_would_not_refuse(monkeypatch, tmp_path):
+    ev = _eval_script()
+    asked = []
+    ask = lambda views, measures, info: asked.append(measures) or dict(verdict="keep", problems=[])  # noqa: E731
+    _stand_in_steps(ev, monkeypatch, refused=["THE TOES ARE MISSING: scan again."])
+    row = ev.one_case("cut toes", object(), True, "left", tmp_path, ask)
+    assert asked == [] and row["claude"]["verdict"] == "not asked" and "claude_flagged" not in row
+    assert row["studio_refused"] == ["THE TOES ARE MISSING: scan again."] and row["footscan_flagged"] is True
+    feet = _stand_in_steps(ev, monkeypatch, refused=[])
+    row = ev.one_case("as it is", object(), False, "left", tmp_path, ask)
+    assert len(asked) == 1 and row["claude_flagged"] is False and row["footscan_flagged"] is False
+    assert feet == ["left", "left"]                       # the foot given, not always the right one
+
+
+def test_the_evaluation_needs_the_foot_named(monkeypatch, capsys):
+    ev = _eval_script()
+    monkeypatch.setattr("sys.argv", ["second_look_eval.py", "scan.obj", "--dry-run"])
+    with pytest.raises(SystemExit):
+        ev.main()
+    assert "--foot" in capsys.readouterr().err
+
+
+def test_one_failed_case_loses_nothing_and_the_results_are_written_after_each(tmp_path):
+    ev = _eval_script()
+    seen_on_disk = []
+
+    def case(name, mesh, faulty, foot, out, ask):
+        if (out / "results.json").exists():
+            seen_on_disk.append(len(json.loads((out / "results.json").read_text())))
+        if name == "b":
+            raise RuntimeError("the API went away")
+        return dict(case=name, faulty=faulty, footscan_flagged=faulty, claude=dict(verdict="keep"))
+
+    rows = ev.run([("a", None, False), ("b", None, True), ("c", None, True)], "right", tmp_path, ask=print, case=case)
+    assert [r["case"] for r in rows] == ["a", "b", "c"] and rows[1]["error"] == "RuntimeError: the API went away"
+    assert seen_on_disk == [1, 2] and len(json.loads((tmp_path / "results.json").read_text())) == 3
+
+
+def test_each_pixel_keeps_the_point_nearest_the_camera_whatever_order_the_points_come_in():
+    """pictures.py: several points land in one pixel; the nearest (largest depth) is the one drawn, decided by a
+    sort, not by which of numpy's repeated writes happens to land last."""
+    from footscan import pictures
+
+    pixel = np.array([3, 0, 3, 3, 1])
+    depth = np.array([2.0, 5.0, 9.0, 4.0, -1.0])
+    assert pictures.nearest_per_pixel(pixel, depth, 5).tolist() == [1, 4, -1, 2, -1]
+    rng = np.random.default_rng(0)
+    for _ in range(5):
+        p = rng.permutation(5)
+        got = pictures.nearest_per_pixel(pixel[p], depth[p], 5)
+        assert [p[i] if i >= 0 else -1 for i in got] == [1, 4, -1, 2, -1]
+    # two points equally near: the later one
+    assert pictures.nearest_per_pixel(np.array([0, 0]), np.array([1.0, 1.0]), 1).tolist() == [1]
+    assert pictures.nearest_per_pixel(np.array([], int), np.array([]), 2).tolist() == [-1, -1]
+    # and a picture of the same points in another order is the same picture
+    P = rng.normal(size=(400, 3)) * 10
+    N = P / np.linalg.norm(P, axis=1, keepdims=True)
+    one = pictures.shaded_view(P, N, np.array([0, 0, 1.0]), np.array([1.0, 0, 0]), 1.0)
+    p = rng.permutation(400)
+    assert np.array_equal(one, pictures.shaded_view(P[p], N[p], np.array([0, 0, 1.0]), np.array([1.0, 0, 0]), 1.0))

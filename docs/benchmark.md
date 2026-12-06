@@ -410,6 +410,14 @@ don't. Not run yet: it needs an API key or `ant auth login`. Footscan's own
 checks already get every case it has, so it would have to find a kind of
 flaw nobody has thought to check for to be worth adding.
 
+Run it with the foot the scan is of (`--foot left|right`, required: the
+preparation is per foot). As in the studio, Claude is asked only about a
+case the studio's own arrival check (`completeness.refusals`) lets through;
+a refused case is recorded as refused, "not asked", and counts as caught by
+footscan. A case that fails is recorded with its error and the rest still
+run; `results.json` is written after every case, so answers already paid
+for are kept.
+
 ## Measuring it end to end (needs real objects)
 
 To compare with the table at the top on equal terms:

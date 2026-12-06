@@ -5,11 +5,12 @@
 // Every number shown comes from the shoe's own report; the lists and limits come from the generator
 // (/api/footwear/options). Not a medical device: walking and casual wear only, never sport, and nothing from
 // this design has been printed or worn yet (the page says so in the generator's own words).
+import { BREAK_IN_HTML } from "./break-in.js";
 import { MeshViewer } from "./mesh-viewer.js";
 import { parseViewerBin } from "./viewer-math.js";
 import {
   SETTING_NAMES, changeLine, choicesFrom, findingsFrom, letOutText, otherShoe, pairDifferences, pairText, shoeAbove,
-  shoeToRecord, understoodLine, valuesFrom, withPairChoices, withReading, withSuggestion,
+  shoeToRecord, understoodLine, valuesFrom, withoutSwitchedOff, withPairChoices, withReading, withSuggestion,
 } from "./clog-form.js";
 
 const $ = (id) => document.getElementById(id);
@@ -95,13 +96,16 @@ function formHtml() {
 const FIELDS = ["sole_mm", "openness_percent", "sock_mm", "length_mm", "width_mm"];
 const RADIOS = ["style", "fit", "toe", "cushion"];
 
+// Every field as it stands, a switched-off one too (the pattern's openness on a style with no windows): what is
+// laid over the form keeps it. It is left out only of what is sent (withoutSwitchedOff, in make).
 function readForm() {
   const values = { trials: $("trials").checked };
   for (const k of RADIOS) values[k] = document.querySelector(`input[name="${k}"]:checked`)?.value ?? "";
-  // (a field that is switched off, the pattern's openness on a style with no windows, is not a choice)
-  for (const k of FIELDS) values[k] = $(k).disabled ? "" : $(k).value.trim();
+  for (const k of FIELDS) values[k] = $(k).value.trim();
   return values;
 }
+
+const switchedOff = () => FIELDS.filter((k) => $(k).disabled);
 
 function writeForm(values) {
   for (const k of RADIOS) {
@@ -173,7 +177,7 @@ async function make() {
   says.textContent = "Making the shoe…";
   try {
     const r = await fetch(base, {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(choicesFrom(readForm())),
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(choicesFrom(withoutSwitchedOff(readForm(), switchedOff()))),
     });
     const out = await r.json();
     if (!r.ok) throw new Error(out.error || r.status);
@@ -253,8 +257,8 @@ function resultHtml() {
       <a class="btn secondary" href="${file("clog-views.png")}" target="_blank" rel="noopener">Pictures</a>
       <a class="btn secondary" href="${file("clog.stl")}">STL</a></p>
     ${trialsHtml(r.trials)}
-    <p class="hint" style="margin:14px 0 0">Not a medical device. Walking and casual wear only, not sport; break-in as on the
-      summary sheet. ${esc(r.untested)}</p>
+    <p class="hint" style="margin:14px 0 0">Not a medical device. Walking and casual wear only, never sport, whoever signs
+      the summary sheet. ${BREAK_IN_HTML} ${esc(r.untested)}</p>
   </section>`;
 }
 

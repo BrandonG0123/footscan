@@ -60,7 +60,16 @@ never suggest posting or any correction (the first fit has none). Every number y
    - `3mf_size`: the 3MF isn't the size insole.json says. Don't print it; rebuild.
    - `foot`, `no_posting`, `fill_cap`, `summary_sheet`, `real_scan`: don't print; tell Brandon.
    - `bed`: it doesn't fit the printer bed as placed; tell Brandon.
-   - `heel_cup_rim`: on one side of the heel the cup's rim stands under half the depth asked for, because the
+   - `top_cover`: the check's line says which of three it is (docs/insole.md, "a printed shell under a soft top
+     cover"). No cover, a bare shell: it was built with `build` bare, so the foot would sit on bare TPU; rebuild
+     it in the studio, whose build is the standard one with a 2.5 mm cover, unless Brandon chose bare on
+     purpose (ask). A total at the ball or toes outside the build's range: the shell came out another thickness
+     than the build draws; don't print, rebuild, and tell Brandon if it comes back the same. Thicker than the
+     shoe's own insole (`stock_insole_mm` in review-spec.json): the shoe will be tighter than with its own
+     insole; say by how much from the line's numbers and ask Brandon (the thin build is the one for tight
+     shoes). Never fix any of these by scaling or by printing without the cover.
+   - `heel_cup_rim`: on one side of the heel the cup's rim stands under 10 mm above the base (review.py
+     `HEEL_RIM_MIN_MM`; under the depth asked for instead, where that is less than 10 mm), because the
      outline is about as narrow as the heel there and leaves no room for the wall outside it. Not a reason to stop
      on its own: say which side and how high, and check side.png. The fix is an outline with room round the heel
      (the shoe's own, saved), never a narrower heel cup or a scaled file. Tell Brandon if the heel looks unheld.

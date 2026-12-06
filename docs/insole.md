@@ -17,7 +17,7 @@ reconstructions are; mm, cm or m are detected. It writes:
 | `right-insole.3mf` | Open in Bambu Studio (or Orca, Prusa). Millimetres, one closed solid, already flat on the bed and centred; turned to the diagonal if it's too long to lie straight. Geometry only: you choose printer and filament settings. |
 | `right-insole.stl` | The same shape, for other tools. |
 | `right-insole-summary.html` | The clinician summary sheet (SAFETY.md requirement 1): device parameters (posting 0°), scan measurements, warnings, sign-off block, and SAFETY.md requirement 2 in full: the break-in schedule (walking only to day 14; sport only from day 15 after the clinician has signed, starting with a short, low-intensity session), the skin check's signs and the stop rule. Print it. |
-| `print-notes.txt` | Starting points for TPU. Untested on this design (that's Phase 5). |
+| `print-notes.txt` | Starting points for TPU. Untested on this design (that's Phase 5). Starts "SYNTHETIC TEST GEOMETRY" when made from synthetic geometry. |
 | `right-insole-template.pdf` | The insole at full size on paper (US Letter, or `--paper a4`): check the outline in the shoe before a long print. See *The paper template* below. |
 | `right-insole-arch-trial.3mf` | Only with `--trial`: the insole's midfoot on its own, to print first. See *The arch trial* below. |
 | `right-insole.json` | Everything above as data. |
@@ -293,7 +293,11 @@ insole coloured by how much it fills under the foot (light where flat, deep
 teal at the 20 mm cap), with the scanned sole it was made from, which can be
 lifted off to compare the two shapes. The summary sheet says how the foot
 was captured (scan kind, load on the foot, scan noise, how the floor was
-set) and, for a foam print, the scanned depth with a box for the calipers.
+set) and, for a foam print, the scanned depth with a box for the calipers. Under
+the files the page gives the break-in in short (`web/assets/break-in.js`: 1
+hour on day one building up over two weeks, a skin check after every wear,
+the stop rule, a link to the break-in tracker at `/care.html`) and that
+there is no sport until a clinician has signed the summary sheet.
 
 Behind the button (`src/footscan/recon/foot_prep.py`):
 
@@ -541,8 +545,9 @@ person's, the phone's, or the model file.
 
 **Not tried on a real scan yet (2026-11-19).** No API key has been used with
 it: the tests use a stand-in for Claude. Before trusting a refusal, run
-`scripts/second_look_eval.py` on a real sole scan (it cuts known damage into
-it), and send scans known good and bad through a studio with the flag on.
+`scripts/second_look_eval.py --foot left|right` on a real sole scan (it cuts
+known damage into it, and asks Claude only about cases the arrival check
+lets through, as the studio does), and send scans known good and bad through a studio with the flag on.
 
 Before either is rested, scan noise is measured and, if there is any, blurred
 out (over about 4 mm), and on a noisy scan the floor is set from smooth fits

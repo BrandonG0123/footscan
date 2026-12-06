@@ -2371,7 +2371,7 @@ def write_outputs(insole: Insole, out_dir: Path, name: str, scan_label: str, syn
         insole.report["template"] = dict(paper=paper, error=f"{type(e).__name__}: {e}" if not isinstance(e, ValueError)
                                          else str(e))
     files["summary"].write_text(summary_html(insole, scan_label, synthetic), encoding="utf-8")
-    files["notes"].write_text(PRINT_NOTES + firm_notes(insole.report) + cover_notes(insole.params, insole.report.get("arch_wall") is not None), encoding="utf-8")
+    files["notes"].write_text(tag + PRINT_NOTES + firm_notes(insole.report) + cover_notes(insole.params, insole.report.get("arch_wall") is not None), encoding="utf-8")
     atomic.write_utf8(files["json"], json.dumps(dict(synthetic=synthetic, params=asdict(insole.params), **insole.report), indent=2))
     out_files = {k: str(v) for k, v in files.items()}
     out_files.update({f"preview_{k}": v for k, v in write_preview(insole, out, name).items()})

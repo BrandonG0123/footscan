@@ -10,6 +10,7 @@ import re
 import shutil
 import sys
 import zipfile
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -295,6 +296,25 @@ def test_a_second_writer_never_deletes_a_finished_packet_or_its_review(data):
     assert review.build_packet(data, folder, meta, SPEC) == p
     assert (p / "claude-review.md").read_text() == "Verdict: READY TO SLICE\n"
     assert [q.name for q in p.parent.iterdir()] == [p.name]  # no temporary folders left
+
+
+def test_a_packet_that_cannot_be_moved_into_place_says_why_and_leaves_no_temporary_folder(data, monkeypatch):
+    """A rename that fails with nothing in the way (a full disk, no permission) is that error, not a "no such
+    folder" from clearing a packet that was never there."""
+    _only(data, "R275")
+    [(folder, meta)] = review.pending(data)
+    real = Path.rename
+
+    def refuse(self, target):
+        if self.name.startswith(".") and ".part-" in self.name:
+            raise PermissionError(13, "Permission denied", str(target))
+        return real(self, target)
+
+    monkeypatch.setattr(Path, "rename", refuse)
+    with pytest.raises(PermissionError, match="Permission denied"):
+        review.build_packet(data, folder, meta, SPEC)
+    out = review.packet_dir(data, folder.name, review.review_key(meta))
+    assert not out.exists() and list(out.parent.iterdir()) == []
 
 
 def test_the_reviewer_is_handed_packets_someone_else_wrote(data):

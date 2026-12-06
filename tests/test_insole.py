@@ -181,6 +181,8 @@ def test_the_3mf_is_millimetres_one_closed_object_on_the_bed(right, tmp_path):
     sheet = open(files["summary"]).read()
     for must in ("NOT A MEDICAL DEVICE", "Rearfoot posting", "Approved for", "Stop at once", "SYNTHETIC TEST GEOMETRY"):
         assert must in sheet
+    notes = open(files["notes"], encoding="utf-8").read()       # the print notes say synthetic too
+    assert notes.startswith("SYNTHETIC TEST GEOMETRY, not a foot. ") and "NOT A MEDICAL DEVICE" in notes
 
 
 def test_a_template_that_cant_be_made_leaves_no_earlier_template_beside_the_new_insole(right, tmp_path, monkeypatch):

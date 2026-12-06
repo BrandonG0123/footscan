@@ -38,6 +38,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 from dataclasses import dataclass, replace
@@ -48,7 +49,7 @@ import numpy as np
 TARGET_MM = 1.0          # the goal: two scans of one foot give insoles within this on arch height and heel cup
 EDGE_MM = 3.0            # the top is compared this far in from both outlines (the rounded edge falls steeply)
 GRID_MM = 1.0
-DEFAULT_LENGTH_MM = 280.0  # one length for both insoles, so their outlines are the same shape (the owner's US 10)
+DEFAULT_LENGTH_MM = 280.0  # one length for both insoles, so their outlines are the same shape (the length the owner prints at, not a shoe size)
 
 
 @dataclass(frozen=True)
@@ -134,6 +135,9 @@ def same_scan(scan: Scan, work: Path, runs: int = 3, length_mm: float | None = D
     runs_hashes, shapes = [], []
     for i in range(runs):
         out = work / f"run-{i + 1}"
+        # a kept folder (footscan repeat --keep) may hold an earlier run's files: a file this run doesn't write
+        # would be compared as if it had, so each run starts from an empty folder
+        shutil.rmtree(out, ignore_errors=True)
         env = dict(os.environ, PYTHONHASHSEED=str(i))
         done = subprocess.run([sys.executable, "-m", "footscan.insole_repeat", spec, str(out)], env=env,
                               capture_output=True, text=True, encoding="utf-8")

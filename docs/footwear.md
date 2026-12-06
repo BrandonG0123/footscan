@@ -34,7 +34,7 @@ per shoe:
 | `right-clog.3mf` | Open in Bambu Studio (or Orca, Prusa). Millimetres, one closed solid, sole down on the bed, turned to the angle that fits. Geometry only: you choose printer and filament settings. |
 | `right-clog.stl` | The same shape, for other tools. |
 | `right-clog-summary.html` | The summary sheet: what the shoe was made to, which numbers are a standard shape rather than this foot, the footbed's first-fit parameters (posting 0°), warnings, the clinician's sign-off block, break-in and stop rule. Print it. |
-| `right-clog-print-notes.txt` | Starting points for TPU 95A. Untested. |
+| `right-clog-print-notes.txt` | Starting points for TPU 95A. Untested. Starts "SYNTHETIC TEST GEOMETRY" when made from synthetic geometry, as the 3MF and sheet do. |
 | `right-clog.json` | Everything above as data. |
 | `right-clog-views.png` | Six pictures on one sheet (side, three-quarter, top, sole, back, front), and one file per view. |
 | `right-clog-trial-*.3mf`, `right-clog-trials.txt` | With `--trials`: the print-trial pieces and their sheet. |
@@ -57,7 +57,10 @@ sheet says how much wider than the foot that is. A foot wider than the band:
 with a sole scan, the walls are let out where the scan shows the foot needs
 it (across the ball too) and the sheet says so, because a shoe is never made
 tighter than the foot for the sake of its looks; from ruler numbers alone it
-is told the shoe may be tight.
+is told the shoe may be tight. The sheet says the walls are let out across
+the ball only when a wall is moved by a millimetre or more somewhere between
+0.6 and 0.85 of the floor's length (`BALL_BAND`, the band the overhang check
+calls the ball), else that the scan's outline fits there.
 
 **When the ruler and the scan disagree** about the length, the shoe is sized
 by the ruler and the scan is taken to have its size wrong: the footbed is
@@ -142,6 +145,11 @@ answers only on the studio's own computer or with the studio key.
   way a sole scan is prepared changes, the shoe is marked stale and its
   files are refused until it is made again; a new import removes it. A
   build that fails leaves nothing to download.
+- Under the files, the page says the shoe is never for sport, whoever signs
+  the sheet, and gives the break-in in short (`web/assets/break-in.js`, the
+  same lines the studio's insole page shows): 1 hour on day one building up
+  over two weeks, a skin check of both feet after every wear, the stop rule,
+  and a link to the break-in tracker (`/care.html`).
 - **The 3-D preview** is the shoe's own solid, not a drawing of it
   (`footwear.write_preview`). *Cut it open* shows the same solid with its
   outer half taken away by one flat upright cut along the middle of the heel
@@ -167,7 +175,10 @@ anything is typed:
 - **On this computer** (the default): `from_keywords` looks for known words
   (`WORDS`). It does not understand a sentence. A word with "no", "not" or
   "without" up to three words before it, in the same clause, doesn't count.
-  Nothing leaves the computer.
+  A sole in millimetres is read only as the whole sole ("a 12 mm sole");
+  "10 mm thicker sole" is a difference from some other sole, so it is not
+  read and the page says so (a sock amount, "2 mm thicker socks", is the
+  extra room itself and is read). Nothing leaves the computer.
 - **By Claude**, only where the studio was started with
   `footscan serve --describe-with-claude` and has an API key
   (`ANTHROPIC_API_KEY`, and `pip install anthropic`): `from_claude` sends
@@ -176,7 +187,8 @@ anything is typed:
   generator's lists, and is then held to the form's rules whatever it says:
   a value outside the limits is dropped and said; a choice is kept only if
   the words it was read from are in the description as the person wrote it
-  (whole words); those words are the only text shown from the answer; and
+  (whole words); those words, cut from the description as the person typed
+  them, are the only text shown from the answer; and
   an amount the person gave no figure for ("a chunky sole" read as 30 mm) is
   shown as Claude's own number. If it can't be reached or declines, the
   keyword reader reads the description and the page says why.
@@ -204,8 +216,11 @@ flat feet:", then a line each for a firm sole and a snug fit), and no rule
 about sentences can tell which lines belong to it. It is a rule about
 words, not about meaning, and it errs toward not reading:
 
-- a sport said not to be wanted ("not for sport") is no wish for sport, and
-  the description is read; a pain said not to be wanted ("so my feet don't
+- a sport said not to be wanted ("not for sport", "never to play tennis
+  in") is no wish for sport, and the description is read, but only where
+  nothing but small words like "for", "to", "a", "play" stand between the
+  "not" and the sport (`NEGATED_THROUGH`): "snug and not bulky for tennis"
+  and "soft with no holes for tennis" are about tennis, and not read; a pain said not to be wanted ("so my feet don't
   hurt") is still a wish to treat a foot, and it is not;
 - a description that mentions hiking socks is a description about a sport;
 - the lists can't name every sport or every way to say a foot hurts, so the
@@ -303,8 +318,10 @@ A pair is two shoes, each made from its own foot's capture. A left
 capture's *Make printed shoe* makes a left shoe with the left foot's own
 footbed and its own walls let out (the generator turns a left foot's sole
 to a right foot's layout, builds the shoe, and mirrors the result, so the
-steps are the same for both feet). Where the other foot has a shoe that
-still matches its scan, the page shows it under this one: the feet the two
+steps are the same for both feet). Where the same person's other foot has
+a shoe that still matches its scan, the page shows it under this one (the
+person as the studio compares them, `people.person_of`: another person's
+shoe is never this one's pair): the feet the two
 were made for, in their reports' own numbers, how far apart those are in
 length, and which of the pair's choices differ (compared as the shoes were
 made: a sole left empty is the style's own, the same as that number typed
