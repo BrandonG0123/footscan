@@ -136,7 +136,7 @@ def _toe_tips(placed) -> float | None:
     low = V[V[:, 2] < insole.SILHOUETTE_HEIGHT_MM]
     x_front, front = low[np.argmax(low[:, 1]), :2]
 
-    def thick(back: float) -> float | None:
+    def thick(back: float, toe: tuple[float, float] | None = None) -> tuple[float, tuple[float, float]] | None:
         cut = placed.section(plane_origin=[0.0, front - back, 0.0], plane_normal=[0.0, 1.0, 0.0])
         if cut is None or len(cut.vertices) == 0:
             return None
@@ -146,8 +146,11 @@ def _toe_tips(placed) -> float | None:
         # is a closed loop or, where the scan is open across the cut, an open run of the cut: so a toe whose own
         # cut is open is still read, not a closed loop of something else beside it. Where that toe's cut is open,
         # it can come in more than one run (the sole under the toe, and the guessed top apart from it where both
-        # sides are open), so the other open runs across the same span are read with it. Pieces are built from the
-        # cut's lines only: a point no line uses isn't a piece.
+        # sides are open), so the other open runs across that toe's span are read with it: its span at this cut, or
+        # (``toe``, for the cut further back) at the cut near the front, where only that toe reaches. Further back
+        # the sole can be one open run under every toe, and a run over another toe isn't this toe's top. Pieces are
+        # built from the cut's lines only: a point no line uses isn't a piece. Returns the thickness and the span of
+        # the toe's own piece (or pieces) across the foot.
         import trimesh
 
         P = np.asarray(cut.vertices)
@@ -162,16 +165,17 @@ def _toe_tips(placed) -> float | None:
             return None
         off = np.array([max(d[:, 0].min() - x_front, x_front - d[:, 0].max(), 0.0) for d, _ in pieces])
         read = [i for i in range(len(pieces)) if off[i] == off.min()]
+        span = (min(pieces[i][0][:, 0].min() for i in read), max(pieces[i][0][:, 0].max() for i in read))
         if not any(pieces[i][1] for i in read):
-            lo = min(pieces[i][0][:, 0].min() for i in read)
-            hi = max(pieces[i][0][:, 0].max() for i in read)
+            lo, hi = toe or span
             read += [i for i, (d, closed) in enumerate(pieces)
                      if i not in read and not closed and d[:, 0].min() <= hi and d[:, 0].max() >= lo]
         z = np.concatenate([pieces[i][0][:, 2] for i in read])
-        return float(z.max() - z.min())
+        return float(z.max() - z.min()), span
 
-    tip, body = thick(END_PROBE_MM), thick(TOE_BODY_MM)
-    return None if tip is None or not body else tip / body
+    tip = thick(END_PROBE_MM)
+    body = None if tip is None else thick(TOE_BODY_MM, toe=tip[1])
+    return None if body is None or not body[0] else tip[0] / body[0]
 
 
 def measure(placed, kind: str | None = None) -> dict:
@@ -183,7 +187,6 @@ def measure(placed, kind: str | None = None) -> dict:
     thick the front is near its end against further back (``_toe_tips``; below ``TOE_TIPS_THIN`` the tips of the
     toes weren't scanned)."""
     from .. import insole
-    from . import foot_prep
 
     poly, ys, widths = _outline(placed)
     _, y0, _, y1 = poly.bounds
@@ -208,8 +211,10 @@ def measure(placed, kind: str | None = None) -> dict:
 # measures) would read a saved scan differently: saved measures are then taken again (server.other_scans), and
 # insoles, which go by foot_prep.prep_version alone, aren't made stale for nothing.
 # 2026-12-06: toe tips read from the cut's piece in line with the front-most toe, open runs included (R4-2, R5-6,
-# R5-7); two foot-sized pieces of a sole scan refused (R4-1, R5-3)
-MEASURES_VERSION = "2026-12-06: toe tips read at the front-most toe's own piece of each cut"
+# R5-7); two foot-sized pieces of a sole scan refused (R4-1, R5-3). Again 6 Dec: open runs further back read only
+# over the front-most toe's span near the front (R6-4); a level biggest piece kept only beside exactly one piece that
+# reads as the other foot (R6-2)
+MEASURES_VERSION = "2026-12-06 (2): toe tips read over the front-most toe's own span at each cut"
 
 
 def measure_version(kind: str | None = None) -> str:

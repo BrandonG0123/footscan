@@ -502,8 +502,9 @@ look guessed too. The thickness is read from a cut through the mesh, so long
 guessed triangles count where they are. Since 5 Dec 2026 each cut reads only
 its connected piece in line with the toe that reaches furthest (a closed loop,
 or, where the scan is open there, the open runs across that toe's span: its
-sole and a guessed top apart from it), not separate toes or the other
-foot beside it; the real-scan figures above were read across the whole cut
+sole and a guessed top apart from it; 30 mm back, its span 5 mm back, as the
+sole there can be one open run under every toe), not separate toes or the
+other foot beside it; the real-scan figures above were read across the whole cut
 before that and haven't been read again. Below 0.5 Make
 insole says the scan reads short and to check its length with a ruler, and the
 arrival check keeps the line under `completeness.notes` with the scan (it isn't

@@ -455,6 +455,24 @@ def test_toe_tips_of_a_toe_whose_cut_is_open_on_both_sides_reads_its_top_with_it
     assert completeness._toe_tips(toe) == pytest.approx(1.0, abs=0.01)
 
 
+def test_toe_tips_doesnt_read_an_open_run_over_another_toe_with_the_front_most_toes_sole():
+    """SYNTHETIC open-sided forefoot: a flat sole 120 mm wide (z = 0) whose front comes to a point at x = 0 (the toe
+    that reaches furthest), a strip of guessed top over that toe (x -5 to 5, 20 mm up), and a separate open fragment
+    over a lateral toe (x 30 to 45, 60 mm up: 40 mm above the toe's top) that the cut 30 mm back crosses and the cut
+    5 mm back doesn't. 30 mm back the sole is one open run across every toe; the fragment over it is another toe's,
+    not this one's, so the front reads as thick as further back, not a third of it."""
+    import trimesh
+
+    sole = trimesh.Trimesh([[-60, 0, 0], [60, 0, 0], [60, 225, 0], [0, 255, 0], [-60, 225, 0]],
+                           [[0, 1, 2], [0, 2, 4], [4, 2, 3]], process=False)
+    top = trimesh.Trimesh([[-5, 0, 20], [5, 0, 20], [5, 252, 20], [-5, 252, 20]], [[0, 1, 2], [0, 2, 3]],
+                          process=False)
+    lateral = trimesh.Trimesh([[30, 200, 60], [45, 200, 60], [45, 235, 60], [30, 235, 60]], [[0, 1, 2], [0, 2, 3]],
+                              process=False)
+    toe = trimesh.util.concatenate([synth.refined(m, 4.0) for m in (sole, top, lateral)])
+    assert completeness._toe_tips(toe) == pytest.approx(1.0, abs=0.01)
+
+
 class _Cut:
     """Stands in for a prepared foot whose cuts (``section``) are always ``path``: its points are ``vertices``."""
 
