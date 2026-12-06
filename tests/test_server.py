@@ -655,6 +655,27 @@ def test_public_server_hides_from_search_engines(tmp_path):
         httpd.shutdown()
 
 
+def test_serve_refuses_public_with_allow_indexing_before_anything_starts(tmp_path, monkeypatch, capsys):
+    """The public site stays noindex (CLAUDE.md): `footscan serve --public --allow-indexing` stops with why and a
+    non-zero exit, nothing served; serve() refuses the same pair. --allow-indexing without --public still runs."""
+    from footscan import cli, server
+
+    started = []
+    monkeypatch.setattr(server, "serve", lambda *a, **k: started.append(k))
+    assert cli.main(["serve", "--public", "--allow-indexing", "--data", str(tmp_path)]) == 2
+    said = capsys.readouterr().err
+    assert "--allow-indexing can't be used with --public" in said and "noindex" in said and started == []
+    assert cli.main(["serve", "--allow-indexing", "--data", str(tmp_path)]) == 0
+    assert started and started[0]["allow_indexing"] is True
+    monkeypatch.undo()
+
+    monkeypatch.setattr(server, "load_studio_key", lambda path: KEY)
+    monkeypatch.setattr(server, "make_handler", lambda *a, **k: pytest.fail("a handler was made"))
+    with pytest.raises(SystemExit) as refused:
+        server.serve(port=0, public=True, allow_indexing=True, data_dir=tmp_path)
+    assert str(refused.value) == server.PUBLIC_INDEXING_REFUSED
+
+
 def test_studio_path_check_is_part_based(servers):
     """Compare whole path parts: /studio-old/ is not inside /studio/ (and Windows paths use backslashes)."""
     _, phone, _ = servers

@@ -122,7 +122,8 @@ To try the studio on test data without touching your library:
 behind a tunnel, and read the checklist first. For the real setup (tank,
 Windows 11, `footscan.brandongreene.dev` on the existing Cloudflare Tunnel),
 follow [docs/DEPLOY-TANK.md](docs/DEPLOY-TANK.md). With `--public` the app is
-hidden from search engines unless started with `--allow-indexing`.
+always hidden from search engines (noindex): `--public --allow-indexing` is
+refused and the studio doesn't start.
 
 **First-fit insole (Phase 4, part 1):** *Make insole* in the studio turns a
 foot scan into a 3MF for the slicer plus a clinician summary sheet (see

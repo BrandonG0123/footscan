@@ -479,8 +479,11 @@ def cmd_export_measures(args) -> int:
 
 
 def cmd_serve(args) -> int:
-    from .server import DATA_DIR, serve
+    from .server import DATA_DIR, PUBLIC_INDEXING_REFUSED, serve
 
+    if args.public and args.allow_indexing:  # the public site stays noindex: stop before anything starts
+        print(f"footscan serve: {PUBLIC_INDEXING_REFUSED}", file=sys.stderr)
+        return 2
     if args.review:
         import threading
 
@@ -740,7 +743,8 @@ def main(argv=None) -> int:
     sv.add_argument("--data", help="data folder (default: data/). A separate folder keeps demos and tests "
                                    "out of your real library")
     sv.add_argument("--allow-indexing", action="store_true",
-                    help="let search engines index the site (with --public it is hidden from them by default)")
+                    help="let search engines index the site; refused with --public, which always keeps it "
+                         "hidden from them (noindex). Without --public it isn't hidden anyway")
     sv.add_argument("--review", action="store_true",
                     help="also write a review packet (checks + pictures) for each new insole: footscan review")
     sv.add_argument("--describe-with-claude", action="store_true",

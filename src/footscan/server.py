@@ -2982,14 +2982,22 @@ def _second_look_by_claude(placed, scanned, measures, info, kind):
     return second_look.look(placed, scanned, measures, info, kind)
 
 
+# The public site stays noindex (CLAUDE.md, deployment rules): on the internet, search engines are always told to
+# stay out, and asking otherwise stops the studio before it starts.
+PUBLIC_INDEXING_REFUSED = ("--allow-indexing can't be used with --public: the public site always stays hidden from "
+                           "search engines (noindex). Start it without --allow-indexing.")
+
+
 def serve(host: str = "127.0.0.1", port: int = 8765, https: bool = False, public: bool = False,
           data_dir: Path | None = None, allow_indexing: bool | None = None,
           describe_with_claude: bool = False, check_scans_with_claude: bool = False) -> None:
     """Run the site. ``public``: reachable from the internet through a tunnel or
     proxy, so nothing is trusted for being "local" and only the studio key
-    opens the studio. ``describe_with_claude``: a description of a shoe typed in
-    the studio is sent to Anthropic's API to be read into settings (the typed
-    words only; footwear_choices.py); without it, it is read on this computer.
+    opens the studio, and search engines are kept out (``allow_indexing`` True
+    with it is refused: PUBLIC_INDEXING_REFUSED). ``describe_with_claude``: a
+    description of a shoe typed in the studio is sent to Anthropic's API to be
+    read into settings (the typed words only; footwear_choices.py); without it,
+    it is read on this computer.
     ``check_scans_with_claude``: each sole scan that passes the studio's own checks
     on arrival is drawn from all sides and the pictures, with its measures, sent
     to Anthropic's API for Claude to say keep or scan again (second_look.py)."""
@@ -3002,8 +3010,10 @@ def serve(host: str = "127.0.0.1", port: int = 8765, https: bool = False, public
         studio_key = load_studio_key(ROOT / ".studio_key")
     except PermissionError:
         raise read_only_checkout(ROOT / ".studio_key") from None
+    if public and allow_indexing:
+        raise SystemExit(PUBLIC_INDEXING_REFUSED)
     if allow_indexing is None:
-        allow_indexing = not public  # on the internet, hidden from search engines unless asked otherwise
+        allow_indexing = not public  # on the internet, always hidden from search engines
     cert_fp = None
     if https:
         try:
