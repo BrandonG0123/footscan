@@ -106,14 +106,31 @@ test("starting again takes the person to the start date, says to pick it, and ke
   assert.ok(!allLocked(els));
 });
 
-test("entries saved with no start date keep the days open so pain can still be reported, and the date is still asked for", async () => {
+// The days whose inputs are shut, by number.
+const lockedDays = (els) => [...els.days.innerHTML.matchAll(/id="h(\d+)"[^>]*\bdisabled\b/g)].map((m) => Number(m[1]));
+
+test("entries saved with no start date keep their own day open so pain can still be reported, and the date is still asked for", async () => {
   const { els, state } = await loadPage({ start: "", days: { 1: { hours: "1", skin: "clear" } } });
   assert.equal(els["start-msg"].textContent, "Pick the day you start wearing it.");
-  assert.ok(!allLocked(els), "days shut with entries already saved");
-  const pain = { dataset: { day: "2", k: "pain" }, value: "yes" };
+  assert.deepEqual(lockedDays(els), [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
+  const pain = { dataset: { day: "1", k: "pain" }, value: "yes" };
   els.days.fire("change", { target: pain });
-  assert.equal(state().stopped, "Day 2: something hurt.");
+  assert.equal(state().stopped, "Day 1: something hurt.");
   assert.ok(allLocked(els));                   // stopped: shut until the doctor's sign-off, as always
+});
+
+test("clearing the start date after day 1 is logged keeps day 1 open and days 2 to 14 shut", async () => {
+  const { els, state } = await loadPage(null);
+  const now = new Date();                     // started today: day 1 open, the rest still to come
+  els.start.value = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  els.start.fire("change");
+  els.days.fire("change", { target: { dataset: { day: "1", k: "hours" }, value: "1" } });
+  assert.deepEqual(lockedDays(els), [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
+  els.start.value = "";
+  els.start.fire("change");
+  assert.equal(state().start, "");
+  assert.equal(els["start-msg"].textContent, "Pick the day you start wearing it.");
+  assert.deepEqual(lockedDays(els), [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14], "days ahead opened with no start date");
 });
 
 test("a start date still to come says when day 1 opens", async () => {
