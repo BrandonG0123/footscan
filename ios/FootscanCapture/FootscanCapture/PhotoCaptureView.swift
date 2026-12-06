@@ -296,8 +296,8 @@ private struct StudioWebView: UIViewRepresentable {
         private static func top(from view: UIView) -> UIViewController? {
             var vc = view.window?.rootViewController
             while let next = vc?.presentedViewController { vc = next }
-            guard let vc, !vc.isBeingDismissed, !vc.isBeingPresented, vc.viewIfLoaded?.window != nil else { return nil }
-            return vc
+            guard let top = vc, !top.isBeingDismissed, !top.isBeingPresented, top.viewIfLoaded?.window != nil else { return nil }
+            return top
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
