@@ -79,6 +79,7 @@ test("whose foot a capture is reads as the studio's people.person_of does", () =
   assert.equal(personOf({ person: "   " }), "");
   assert.equal(personOf({ person: "  Ana   María " }), "ana maría");
   assert.equal(personOf({ person: "Straße" }), personOf({ person: "STRASSE" }));  // casefold: ß is ss
+  assert.equal(personOf({ person: "Νίκος" }), "νίκοσ");                        // casefold: a final ς is σ
 });
 
 test("Compare scans offers only the same person's scans of that foot (the studio refuses two people's)", () => {

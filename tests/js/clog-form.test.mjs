@@ -216,6 +216,9 @@ test("the other foot's shoe is the same person's: another person's newer shoe is
   assert.equal(personOf({}), "");
   // folded as Python's casefold folds ß, so the clog page pairs as the studio does
   assert.equal(personOf({ person: "Ana Straße" }), personOf({ person: " ANA STRASSE " }));
+  // and a final sigma as casefold has it (people.person_of("Νίκος") is "νίκοσ")
+  assert.equal(personOf({ person: "Νίκος" }), "νίκοσ");
+  assert.equal(personOf({ person: "ΝΊΚΟΣ" }), personOf({ person: "Νίκος" }));
 });
 
 test("a pair's choices are compared as the shoes were made, a setting left out being the generator's or the style's own", () => {
