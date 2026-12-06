@@ -213,15 +213,18 @@ $("survey-form").addEventListener("change", (e) => {
   syncVisibility();
 });
 
+// One wording each, whichever check finds it: the page's own here, or the studio's (survey.py sends "required").
+const requiredMessage = (q) => q.type === "confirm" ? "Please tick this to carry on." : "Please answer this one.";
+
 function sectionErrors() {
   const errors = {};
   for (const q of flow.sections[flow.sectionIndex].questions) {
     if (!applies(q)) continue;
     const a = flow.answers[q.id];
     const empty = a === undefined || (Array.isArray(a) && !a.length);
-    if (q.required && empty) errors[q.id] = q.type === "confirm" ? "Please tick this to carry on." : "Please answer this one.";
+    if (q.required && empty) errors[q.id] = requiredMessage(q);
     else if (q.type === "number" && !empty && !(a >= q.min && a <= q.max)) errors[q.id] = `Enter a number between ${q.min} and ${q.max}.`;
-    else if (q.type === "multi" && q.max_select && (a || []).length > q.max_select) errors[q.id] = `Choose up to ${q.max_select}.`;
+    else if (q.type === "multi" && q.max_select && (a || []).length > q.max_select) errors[q.id] = `Pick up to ${q.max_select}.`;   // survey.py's words
   }
   return errors;
 }
@@ -236,7 +239,7 @@ function showServerFieldErrors(fields) {
   const errors = {};
   for (const q of flow.sections[at].questions) {
     const msg = fields[q.id];
-    if (msg) errors[q.id] = msg === "required" ? "Please answer this one." : msg;   // survey.py's own plain words
+    if (msg) errors[q.id] = msg === "required" ? requiredMessage(q) : msg;   // survey.py's own plain words
   }
   showErrors(errors);
   $("survey-error").textContent = CHECK_BELOW;

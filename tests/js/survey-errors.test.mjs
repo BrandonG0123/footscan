@@ -32,3 +32,13 @@ test("a question with a limit greys out the boxes it can't take and says how man
   assert.match(app, /<p class="hint q-status" id="q-status-\$\{q\.id\}" role="status"><\/p>/);
   assert.match(app, /n >= q\.max_select \? `\$\{n\} picked\. Untick one to choose another\.` : ""/);
 });
+
+test("the page's own check and the studio's say the same words: one limit wording, 'required' worded by question type", () => {
+  assert.match(app, /const requiredMessage = \(q\) => q\.type === "confirm" \? "Please tick this to carry on\." : "Please answer this one\.";/);
+  assert.match(app, /if \(q\.required && empty\) errors\[q\.id\] = requiredMessage\(q\);/);
+  assert.match(app, /msg === "required" \? requiredMessage\(q\) : msg/);
+  assert.doesNotMatch(app, /Choose up to/);
+  assert.match(app, /errors\[q\.id\] = `Pick up to \$\{q\.max_select\}\.`/);
+  // survey.py's limit message, which the page shows as it is
+  assert.match(read("src/footscan/survey.py"), /errors\[qid\] = f"Pick up to \{q\['max_select'\]\}\."/);
+});

@@ -137,7 +137,8 @@ def validate(raw: dict) -> dict:
     """Clean a submitted survey. Unknown and non-applicable answers are dropped.
 
     A refused answer's message is shown on the scan page under its question, as it is: plain words a person can act
-    on, never an internal value. "required" is the one code (the page says "Please answer this one.")."""
+    on, never an internal value. "required" is the one code (the page says "Please answer this one.", or "Please tick
+    this to carry on." for a tick-box question, the same words its own check uses)."""
     if not isinstance(raw, dict):
         raise SurveyError({"survey": "expected an object"})
     out: dict = {}
