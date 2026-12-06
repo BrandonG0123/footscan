@@ -416,7 +416,8 @@ def _wide_note(length: float, width: float, narrower: float, let_where, L: float
     if any(a <= hi and b >= lo for w in (let_where or {}).values() for a, b, _, _ in w["stretches"]):
         return head + ("The sole scan shows the foot wider than that across the ball, so the walls are let out for it "
                        "there: the shoe is wider than a normal shoe's proportions where this foot needs it.")
-    return head + "The sole scan's outline fits inside it across the ball."
+    return head + ("The sole scan's outline fits inside it across the ball (the walls move there by less than a "
+                   "millimetre, if at all).")
 
 
 # ---------------------------------------------------------------------------

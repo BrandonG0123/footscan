@@ -239,6 +239,21 @@ def test_one_failed_case_loses_nothing_and_the_results_are_written_after_each(tm
     assert seen_on_disk == [1, 2] and len(json.loads((tmp_path / "results.json").read_text())) == 3
 
 
+def test_a_damaged_case_that_cant_be_made_is_recorded_and_the_others_still_run(tmp_path):
+    """The damaged copies of the scan are made inside each case's own try, so one that can't be made (its
+    preparation refused) is an error row, not the end of the whole evaluation."""
+    ev = _eval_script()
+
+    def broken():
+        raise RuntimeError("couldn't prepare this cut")
+
+    def case(name, mesh, faulty, foot, out, ask):
+        return dict(case=name, faulty=faulty, footscan_flagged=faulty)
+
+    rows = ev.run([("a", broken, True), ("b", lambda: "mesh", False)], "right", tmp_path, case=case)
+    assert rows[0]["error"] == "RuntimeError: couldn't prepare this cut" and rows[1]["case"] == "b"
+
+
 def test_each_pixel_keeps_the_point_nearest_the_camera_whatever_order_the_points_come_in():
     """pictures.py: several points land in one pixel; the nearest (largest depth) is the one drawn, decided by a
     sort, not by which of numpy's repeated writes happens to land last."""

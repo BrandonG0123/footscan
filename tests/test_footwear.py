@@ -292,11 +292,11 @@ def test_the_wide_foot_note_says_let_out_at_the_ball_only_for_a_millimetre_or_mo
     L, none = 200.0, dict(where=None, max_mm=0.0)
     def note(*stretches):
         return fw._wide_note(240.0, 108.0, 6.0, dict(inner=dict(at=0.0, stretches=list(stretches))), L, none)
-    assert note().endswith("fits inside it across the ball.")
-    assert note((175.0, 190.0, 1.4, 180.0)).endswith("fits inside it across the ball.")         # toes only
+    assert note().endswith("fits inside it across the ball (the walls move there by less than a millimetre, if at all).")
+    assert note((175.0, 190.0, 1.4, 180.0)).endswith("fits inside it across the ball (the walls move there by less than a millimetre, if at all).")         # toes only
     assert "let out for it there" in note((100.0, 125.0, 1.2, 124.0))                          # reaches 0.6 L
     assert "let out for it there" in note((165.0, 172.0, 1.0, 168.0))                          # ends 0.85 L
-    assert fw._wide_note(240.0, 108.0, 6.0, None, L, none).endswith("fits inside it across the ball.")
+    assert fw._wide_note(240.0, 108.0, 6.0, None, L, none).endswith("fits inside it across the ball (the walls move there by less than a millimetre, if at all).")
     tight = fw._wide_note(240.0, 108.0, 6.0, None, L, dict(where="ball of the foot, inner side", max_mm=2.0))
     assert tight.endswith(fw.TIGHT_AT_BALL)
 

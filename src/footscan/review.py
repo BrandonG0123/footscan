@@ -641,7 +641,7 @@ def packet_markdown(p: dict) -> str:
                  f"{i['heel_cup_rim_mm'].get('back')} mm back, {i['heel_cup_rim_mm'].get('outer')} mm outer side, above "
                  "the base."] if i.get("heel_cup_rim_mm") else []),
               *([f"- Tallest edge forward of the heel: {i['edge_beyond_heel']['max_mm']} mm (base included), {i['edge_beyond_heel']['side']} "
-                 f"side, x {i['edge_beyond_heel']['x']} mm"
+                 f"side, {i['edge_beyond_heel'].get('at_mm', i['edge_beyond_heel']['x'])} mm from the heel"
                  + (" (measured forward of {inner} mm from the heel on the inner side, {outer} mm on the outer side)."
                     .format(**i['edge_beyond_heel']['from_mm'])
                     if i['edge_beyond_heel'].get('from_mm') else ".")] if i.get("edge_beyond_heel") else []),

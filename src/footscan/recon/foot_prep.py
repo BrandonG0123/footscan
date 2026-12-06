@@ -1012,9 +1012,11 @@ def _finish_unloaded(m, info, track, trim_mm, foot: str | None = None):
 
     With more than one large piece (each at least ``UNLOADED_OTHER_PIECE`` of the biggest: both feet, or a foot
     and part of the bed), the biggest isn't simply taken: each is prepared as above and the one whose arch is on
-    ``foot``'s inner side (``_looks_like``) is kept, as with two foam prints. When that isn't clear (no piece looks
-    like ``foot``, or more than one does, or ``foot`` isn't given), the biggest is kept and ``pieces_unclear`` is
-    set: Make insole warns, and the studio refuses the scan on arrival (completeness.from_prep).
+    ``foot``'s inner side (``_looks_like``) is kept, as with two foam prints. Otherwise the biggest is kept with a
+    warning, as before. Only when that choice is plainly wrong is ``pieces_unclear`` set, so that the studio refuses
+    the scan on arrival (completeness.from_prep): more than one piece looks like ``foot`` (which is this foot?), or
+    the biggest looks like the other foot. A piece whose arch side can't be read (a very flat foot reads level, and
+    so does part of the bed) is not a reason to refuse: that was the usual flat-foot scan, kept before as now.
     """
     m = _densify(m, info)
     largest, other = _largest_piece(m)
@@ -1041,10 +1043,12 @@ def _finish_unloaded(m, info, track, trim_mm, foot: str | None = None):
         placed, pinfo, _ = match[0]
         pinfo["pieces_note"] = f"the scan had more than one large piece: used the one that looks like a {foot} foot"
         return placed, pinfo
-    placed, pinfo, _ = results[0]
+    placed, pinfo, looks = results[0]
     pinfo["pieces_warning"] = ("the scan had more than one large piece and it isn't clear which is the "
                                f"{foot or 'chosen'} foot: the biggest was used. Scan again with only this foot in view")
-    pinfo["pieces_unclear"] = True
+    other_foot = {"left": "right", "right": "left"}.get(foot)
+    if len(match) > 1 or (other_foot is not None and looks == other_foot):
+        pinfo["pieces_unclear"] = True
     return placed, pinfo
 
 

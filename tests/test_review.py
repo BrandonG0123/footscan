@@ -166,6 +166,18 @@ def test_the_packet_gives_the_foots_own_highest_fill_only_when_it_is_past_the_ou
     assert "past the outline's edge, so not printed" not in review.packet_markdown(packet)
 
 
+def test_the_packets_tallest_edge_is_placed_from_the_heel_like_the_distances_beside_it(data):
+    """The tallest edge's place and the "measured forward of" distances beside it are both from the back of the
+    heel (at_mm), as on the summary sheet: not the bed's own x, which sits wherever the insole was laid."""
+    _only(data, "R275")
+    [p] = review.run_once(data, SPEC)
+    packet = json.loads((p / "review.json").read_text())
+    packet["insole"]["edge_beyond_heel"] = dict(max_mm=6.5, side="outer", x=120.0, at_mm=80.0,
+                                                from_mm=dict(inner=75.0, outer=67.0))
+    text = review.packet_markdown(packet)
+    assert "outer side, 80.0 mm from the heel (measured forward of 75.0 mm" in text and "x 120.0" not in text
+
+
 def test_the_packet_gives_the_arch_support_as_printed(data):
     _only(data, "R275")
     [p] = review.run_once(data, SPEC)

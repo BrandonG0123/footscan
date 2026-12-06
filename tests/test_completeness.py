@@ -257,14 +257,50 @@ def test_of_two_feet_in_a_sole_up_scan_the_one_asked_for_is_kept_not_the_biggest
     assert "pieces_note" in info and "pieces_warning" not in info and completeness.from_prep(info) == []
 
 
-@pytest.mark.parametrize("second,foot", [("right", "right"), ("left", None)])
+@pytest.mark.parametrize("second,foot", [("right", "right"), ("right", "left")])
 def test_two_large_pieces_with_none_clearly_this_foot_are_refused_on_arrival(second, foot):
-    """Two right feet (both look like the one asked for), or no foot given: which piece is this foot isn't
-    clear, so the scan is refused, with the steps for more than one foot in the scan."""
+    """Two right feet: both look like the right foot asked for (which one?), or neither looks like the left foot
+    asked for and the biggest plainly is a right foot. Either way the scan is refused, with the steps for more
+    than one foot in the scan."""
     _, info = foot_prep.prepare_sole_up(_two_feet_side_by_side(second), foot=foot)
     assert info["pieces_unclear"] and "pieces_warning" in info
     refused = completeness.from_prep(info)
     assert len(refused) == 1 and completeness.retake_advice(refused[0])["code"] == "not_one_foot"
+
+
+def _flat_foot():
+    """SYNTHETIC very flat foot: a 25 mm slab in a foot's plan (heel, ball, toes) with no arch hollow, and a leg.
+    Its arch reads level, so _looks_like can't tell which foot it is."""
+    import manifold3d as m3
+    import shapely
+    import trimesh
+    from shapely.geometry import Point
+
+    plan = shapely.convex_hull(shapely.union_all([Point(32, 45).buffer(32, 64), Point(165, 45).buffer(50, 64),
+                                                  Point(222, 45).buffer(28, 64)]))
+    ring = np.asarray(shapely.geometry.polygon.orient(plan, 1.0).exterior.coords)[:-1]
+    solid = m3.Manifold.extrude(m3.CrossSection([ring], m3.FillRule.Positive), 25.0)
+    solid = solid + m3.Manifold.cylinder(120.0, 28.0, 28.0, 96).translate((45.0, 45.0, 20.0))
+    mm = solid.to_mesh()
+    return trimesh.Trimesh(np.asarray(mm.vert_properties)[:, :3], np.asarray(mm.tri_verts), process=True)
+
+
+@pytest.mark.parametrize("second", ["slab", None])
+def test_a_flat_foot_beside_part_of_the_bed_is_kept_with_a_warning_not_refused(second):
+    """A very flat foot reads level, so the arch can't say which piece is the foot. With part of the bed in the
+    scan too, the biggest piece (the foot) is kept with a warning, as before two-feet scans were looked at: a flat
+    foot is no reason to refuse."""
+    import trimesh
+
+    parts = [_flat_foot()]
+    if second:
+        slab = trimesh.creation.box(extents=(200, 150, 10))
+        slab.apply_translation((125, 220, 5))
+        parts.append(synth.refined(slab, 4.0))
+    placed, info = foot_prep.prepare_sole_up(synth.sole_up_capture(trimesh.util.concatenate(parts)), foot="right")
+    assert foot_prep._looks_like(placed) is None
+    assert not info.get("pieces_unclear") and completeness.from_prep(info) == []
+    assert ("pieces_warning" in info) == bool(second)
 
 
 def test_open_edges_crossing_the_torn_scan_height_count_for_their_part_below_it():
@@ -275,6 +311,18 @@ def test_open_edges_crossing_the_torn_scan_height_count_for_their_part_below_it(
     tri = trimesh.Trimesh([[0.0, 0.0, 0.0], [10.0, 0.0, 0.0], [0.0, 0.0, 80.0]], [[0, 1, 2]], process=False)
     expected = 10.0 + 40.0 + float(np.hypot(10.0, 80.0)) / 2
     assert foot_prep._open_edges_below(tri, foot_prep.OPEN_EDGE_BELOW_MM) == pytest.approx(expected)
+
+
+def test_toe_tips_of_a_scan_open_across_the_toes_is_read_not_a_crash():
+    """SYNTHETIC: a box open at the top, so a cut across it crosses open surface only and gives no closed loops.
+    The reading falls back to the cut's points (as before loops were read) instead of failing the whole measure."""
+    import trimesh
+
+    box = synth.refined(trimesh.creation.box(extents=(90.0, 250.0, 20.0)), 4.0)
+    box.apply_translation((0.0, 125.0, 10.0))
+    box.update_faces(box.face_normals[:, 2] < 0.9)
+    box.remove_unreferenced_vertices()
+    assert completeness._toe_tips(box) == pytest.approx(1.0, abs=0.05)
 
 
 def test_toe_tips_reads_only_the_piece_in_line_with_the_front_most_toe():

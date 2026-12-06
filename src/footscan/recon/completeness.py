@@ -132,6 +132,9 @@ def _toe_tips(placed) -> float | None:
         # across the foot holds that toe's x, else the nearest. Toes scanned apart from each other, or the other
         # foot beside this one, are other loops, and their tops and bottoms aren't this toe's.
         loops = [np.asarray(d) for d in cut.discrete if len(d)]
+        if not loops:  # a cut through open surface only gives no closed paths: read its points, as before
+            z = np.asarray(cut.vertices)[:, 2]
+            return float(z.max() - z.min())
         off = np.array([max(d[:, 0].min() - x_front, x_front - d[:, 0].max(), 0.0) for d in loops])
         z = np.concatenate([d[:, 2] for d, o in zip(loops, off) if o == off.min()])
         return float(z.max() - z.min())

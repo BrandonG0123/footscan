@@ -112,7 +112,7 @@ def run(cases, foot: str, out: Path, ask=None, case=one_case) -> list[dict]:
     rows = []
     for name, mesh, faulty in cases:
         try:
-            row = case(name, mesh, faulty, foot, out, ask)
+            row = case(name, mesh() if callable(mesh) else mesh, faulty, foot, out, ask)
         except Exception as e:  # noqa: BLE001 - one broken case must not lose the others' answers
             row = dict(case=name, faulty=faulty, error=f"{type(e).__name__}: {e}")
         rows.append(row)
@@ -137,7 +137,7 @@ def main() -> int:
 
     scan = load_geometry(a.scan)
     cases = [("real scan, as it is", scan, False)]
-    cases += [(f"real scan, {k}", damaged(scan, cut, a.foot), True) for k, cut in DAMAGE.items()]
+    cases += [(f"real scan, {k}", (lambda cut=cut: damaged(scan, cut, a.foot)), True) for k, cut in DAMAGE.items()]
     cases += [(f"{name} (heel underside lost)", load_geometry(path), True)
               for name, path in (m.split("=", 1) for m in a.mac_rebuild)]
 

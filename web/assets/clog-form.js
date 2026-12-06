@@ -135,7 +135,8 @@ export function shoeToRecord(shoes, clog, picked) {
  * name trimmed, its spaces collapsed and in lower case ("  Ana  Lee " and "ana lee" are one person).
  */
 export function personOf(capture) {
-  return String(capture?.person ?? "").trim().split(/\s+/).filter(Boolean).join(" ").toLowerCase();
+  // Upper then lower case folds as Python's casefold does for the likes of ß, as studio.js's personOf does.
+  return String(capture?.person ?? "").trim().split(/\s+/).filter(Boolean).join(" ").toUpperCase().toLowerCase();
 }
 
 /**

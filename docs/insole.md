@@ -438,8 +438,11 @@ the retake and Import 3D lists under the error. What refuses a scan:
   a sole scan in more than one large piece (the second at least a fifth of
   the biggest's area) where it isn't clear which piece is this foot: each is
   prepared and the one whose arch is on this foot's inner side is kept, as
-  with two foam prints; if none or both look like it, the scan is refused
-  (Make insole keeps the biggest and warns). SYNTHETIC: a right and a 4%
+  with two foam prints. If none does, the biggest is kept with a warning, as
+  before: a very flat foot's arch reads level, so a flat foot beside part of
+  the bed is no reason to refuse. The scan is refused only when the choice is
+  plainly wrong: two pieces both look like this foot, or the biggest looks
+  like the other foot (Make insole keeps the biggest and warns). SYNTHETIC: a right and a 4%
   bigger left `shaped_foot` side by side, asked for the right, used to keep
   the left; now the right (tests/test_completeness.py).
 - **The studio couldn't prepare it at all** (no foot found on the floor).
