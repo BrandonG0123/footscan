@@ -471,7 +471,7 @@ def test_a_sole_scan_the_studio_would_refuse_today_makes_no_shoe_and_keeps_none(
     assert _listed(op, cid)["clog"] == r
     # nor an insole: it would carry the same wedge (test_server's test of Make insole on such a scan)
     st, raw, _ = call(f"{op}/api/captures/{cid}/insole", "POST", {})
-    assert st == 200 and json.loads(raw)["error"].startswith("no insole is made from this sole scan"), raw
+    assert st == 200 and json.loads(raw)["error"].startswith("No insole from this scan: the forefoot was rolled"), raw
 
 
 def test_a_photo_reconstruction_marked_as_a_sole_scan_makes_no_shoe(tmp_path):

@@ -1223,11 +1223,12 @@ def make_handler(web_dir: Path = WEB_DIR, data_dir: Path = DATA_DIR, local_check
                     raise FileNotFoundError
                 dmeta = read_json(d / "capture.json")
                 if not insole_downloadable(d, dmeta):
-                    reason = insole_stale_reason(d, dmeta)
-                    why = STALE_MESSAGES.get(reason, STALE_MESSAGES[None])
-                    # made again, a rolled forefoot's scan makes no insole: its message says to scan again instead
-                    again = "" if reason == "rolled" else " Make the insole again."
-                    return self.send_json({"error": why + again}, HTTPStatus.CONFLICT)
+                    if not dmeta.get("insole"):
+                        raise FileNotFoundError  # none made yet
+                    # a rolled forefoot's words in their parts too, so the 3-D page shows them as the card does
+                    rescan = listed_capture(d, dmeta)["insole"].get("rescan")
+                    return self.send_json({"error": insole_unavailable(d, dmeta), **({"rescan": rescan} if rescan else {})},
+                                          HTTPStatus.CONFLICT)
                 f = out / name
                 if not f.is_file():
                     raise FileNotFoundError
@@ -1287,7 +1288,8 @@ def make_handler(web_dir: Path = WEB_DIR, data_dir: Path = DATA_DIR, local_check
                     meta = read_json(d / "capture.json")  # re-read: don't undo other changes made meanwhile
                     meta["insole"] = result
                     write_json(d / "capture.json", meta)
-                return self.send_json(result)
+                # as the library lists it: a refused rolled forefoot's says to scan again (rolled_rescan)
+                return self.send_json(listed_capture(d, meta)["insole"])
             raise FileNotFoundError
 
         def clog_api(self, method: str, d: Path, rest: list[str]):
@@ -1441,8 +1443,11 @@ def make_handler(web_dir: Path = WEB_DIR, data_dir: Path = DATA_DIR, local_check
                           # the latest to arrive (the list is newest first): did the scan just sent land?
                           newest_capture=dict(id=captures[0].get("capture_id"), created=captures[0].get("created"))
                           if captures else None,
-                          insoles=len(insoles), insoles_out_of_date=sum(1 for i in insoles if i.get("stale")),
-                          insoles_failed=sum(1 for i in made if "error" in i),
+                          # a rolled forefoot's (rolled_rescan) is neither: made again, its scan makes no insole
+                          insoles=len(insoles),
+                          insoles_out_of_date=sum(1 for i in insoles if i.get("stale") and not i.get("rescan")),
+                          insoles_failed=sum(1 for i in made if "error" in i and not i.get("rescan")),
+                          insoles_to_scan_again=sum(1 for i in made if i.get("rescan")),
                           shoes_saved=len(shoes_mod.listed(shoes_dir)),
                           submissions=len(list_submissions(submissions_dir))),
                 claude=dict(check_scans=second_look is not None, describe_shoes=describe_with_claude,
@@ -2230,12 +2235,44 @@ STALE_MESSAGES = {
                "default; made again, it gets the generic insole outline (or choose the foot's own).",
     "surface": "This insole's top follows the scan's every bump, from before insoles had a smooth designed footbed "
                "(its arch measured from the scan); made again, it gets the designed top.",
-    "rolled": "This insole was made from a sole scan whose forefoot was rolled onto one edge, before Make insole "
-              "refused such a scan: it would put a wedge under the raised side (posting), which a first fit never "
-              "has, so it can't be downloaded. Made again, no insole is made from this scan: scan this foot again "
-              "with the ball of the foot level.",
+    # the headline: rolled_rescan adds what was found and the retake steps, as Make insole's refusal has them
+    "rolled": "This insole can't be downloaded: the forefoot was rolled onto one edge in the scan it was made from. "
+              "Scan this foot again.",
     None: "This insole can't be downloaded: the last attempt failed, or it no longer matches.",
 }
+# after a rolled-forefoot insole's "what was found": it was made before Make insole refused such a scan
+ROLLED_MADE_BEFORE = "It was made before Make insole refused such a scan; made again, this scan makes no insole."
+# a refused scan (rolled) whose kind of scan is prepared another way now: the new preparation may read it level
+REFUSED_PREPARED_SINCE = ("Make insole refused this scan: its forefoot read as rolled onto one edge. The way this kind "
+                          "of scan is prepared has changed since, so make the insole again to see whether it still is.")
+
+
+def _roll_in_warning(ins: dict) -> float | None:
+    """How much higher one side of the ball sat, from an insole's saved rolled-forefoot warning ("... is 9 mm
+    higher ..."), or None."""
+    for w in ins.get("warnings") or []:
+        m = re.search(r"is (\d+(?:\.\d+)?) mm higher", str(w))
+        if str(w).startswith("THE FOREFOOT WAS ROLLED ONTO ONE EDGE") and m:
+            return float(m.group(1))
+    return None
+
+
+def rolled_rescan(meta: dict, why: str | None) -> dict | None:
+    """What a capture's card says when its sole scan's forefoot was rolled onto one edge, so no insole comes from
+    it and that foot is scanned again: {"headline", "detail", "steps"}, or None. Two ways there: Make insole
+    refused the scan (its saved record has refused "rolled", make_insole), or an insole was made from it before
+    that refusal (``why`` "rolled", insole_stale_reason). Both lead with scanning again and give the same retake
+    steps (foot_prep.rolled_forefoot_words). A refusal whose kind of scan is prepared another way since is not
+    one: the new preparation may read the ball level (listed_capture offers Make insole again)."""
+    from .recon import foot_prep
+
+    ins = meta.get("insole") or {}
+    if ins.get("refused") == "rolled" and not _prepared_another_way(meta, ins):
+        return foot_prep.rolled_forefoot_words(ins.get("roll_mm"))
+    if why == "rolled":
+        words = foot_prep.rolled_forefoot_words(_roll_in_warning(ins))
+        return dict(words, headline=STALE_MESSAGES["rolled"], detail=f"{words['detail']} {ROLLED_MADE_BEFORE}")
+    return None
 
 
 def _made_from_a_rolled_forefoot(ins: dict) -> bool:
@@ -2281,6 +2318,21 @@ def insole_is_stale(folder: Path, meta: dict) -> bool:
     """Was this capture's model (or the shoe's it was fitted to) replaced or rebuilt after its insole was made,
     or the way a sole scan is prepared changed?"""
     return insole_stale_reason(folder, meta) is not None
+
+
+def insole_unavailable(folder: Path, meta: dict) -> str:
+    """Why this capture's insole (one was made or tried) can't be downloaded, in the words its card shows: a
+    rolled forefoot's says to scan that foot again (made again, its scan makes no insole); a failed attempt, what
+    it said; an out-of-date one, why, and to make it again."""
+    from .recon import foot_prep
+
+    ins = listed_capture(folder, meta)["insole"]
+    if ins.get("rescan"):
+        return foot_prep.rolled_forefoot_said(ins["rescan"])
+    if "error" in ins:
+        said = str(ins["error"])
+        return said[:1].upper() + said[1:]
+    return ins.get("stale_message", STALE_MESSAGES[None]) + " Make the insole again."
 
 
 def insole_downloadable(folder: Path, meta: dict) -> bool:
@@ -2431,6 +2483,12 @@ def make_insole(folder: Path, meta: dict, length_mm: float | None = None, shoe: 
             source = "footscan photo reconstruction"
         else:
             return dict(error="this capture has no 3D model yet: build it (3D model) or import one first")
+    except foot_prep.RolledForefootError as e:
+        # said in words, and kept as a reason the studio reads (rolled_rescan): made again, this scan makes no
+        # insole, so the library offers no Make insole for it and says to scan that foot again. ``prep``: a new
+        # preparation may read the ball level, and then Make insole is offered again
+        return dict(error=str(e), refused="rolled", roll_mm=round(e.roll_mm, 1),
+                    prep=foot_prep.prep_version(meta.get("scan_kind")))
     except (ValueError, insole_mod.InsoleError) as e:  # (a ShoeError is a ValueError)
         return dict(error=str(e))
     except Exception as e:  # noqa: BLE001 - an unreadable or broken model is reported, never a crash
@@ -2823,8 +2881,17 @@ def listed_capture(folder: Path, meta: dict) -> dict:
     meta = dict(meta)
     meta.pop("frames", None)
     why = insole_stale_reason(folder, meta) if meta.get("insole") else None
+    rescan = rolled_rescan(meta, why) if meta.get("insole") else None
     if why:
         meta["insole"] = {**meta["insole"], "stale": True, "stale_reason": why, "stale_message": STALE_MESSAGES[why]}
+    if rescan:
+        from .recon import foot_prep
+
+        meta["insole"] = {**meta["insole"], "rescan": rescan}
+        if why == "rolled":
+            meta["insole"]["stale_message"] = foot_prep.rolled_forefoot_said(rescan)
+    elif (meta.get("insole") or {}).get("refused") == "rolled":  # prepared another way since: try it again
+        meta["insole"] = {**{k: v for k, v in meta["insole"].items() if k != "refused"}, "error": REFUSED_PREPARED_SINCE}
     if meta.get("clog") and clog_is_stale(folder, meta):
         meta["clog"] = {**meta["clog"], "stale": True}
     return meta

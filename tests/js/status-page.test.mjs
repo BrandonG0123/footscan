@@ -34,6 +34,15 @@ test("a nearly full disk, insoles to make again and Claude on without a key are 
   assert.match(n[2], /no ANTHROPIC_API_KEY/);
 });
 
+test("insoles from rolled forefoots' scans are said apart: scan that foot again, never make them again", () => {
+  const st = structuredClone(OK);
+  st.data.insoles_to_scan_again = 1;
+  const n = notes(st);
+  assert.equal(n.length, 1);
+  assert.match(n[0], /^1 insole can't be downloaded: .*rolled onto one edge, so scan that foot again \(the old scan stays in the library\)/);
+  assert.ok(!n[0].includes("made again"));
+});
+
 test("an app turned away for a wrong key since it last got in is told to scan the connect code again", () => {
   const reached = { at: "2026-11-25T09:00:00", address: "100.101.1.2", network: "Tailscale", asked: "connection test" };
   const wrong = { at: "2026-11-25T09:30:00", address: "192.168.11.40", network: "home network", asked: "connection test" };

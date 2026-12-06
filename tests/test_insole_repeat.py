@@ -162,8 +162,9 @@ def test_footscan_repeat_makes_no_insole_from_a_sole_scan_with_a_rolled_forefoot
     _rolled_forefoot_scan(15.0).export(rolled)
     assert main(["repeat", str(rolled), str(sole_up_file), "--foot", "right"]) == 1
     said = capsys.readouterr()
-    assert said.err.startswith("footscan repeat: no insole is made from this sole scan: a first fit never adds posting")
-    assert "THE FOREFOOT WAS ROLLED ONTO ONE EDGE" in said.err and "lay a book" in said.err
+    assert said.err.startswith("footscan repeat: No insole from this scan: the forefoot was rolled onto one edge. "
+                               "Scan this foot again.")
+    assert "a first fit never adds posting or correction" in said.err and "lay a book" in said.err
     assert "Traceback" not in said.err and not said.out
 
 

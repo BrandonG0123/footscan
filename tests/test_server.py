@@ -1612,10 +1612,18 @@ def test_make_insole_refuses_a_sole_scan_with_a_rolled_forefoot_and_keeps_no_ear
     st, raw, _ = call(f"{op}/api/captures/{rolled}/insole", "POST", {"length_mm": 270})
     assert st == 200, raw
     said = json.loads(raw)["error"]
-    assert said.startswith("no insole is made from this sole scan: a first fit never adds posting or correction")
-    assert "THE FOREFOOT WAS ROLLED ONTO ONE EDGE" in said and "lay a book" in said
+    # what to do first, then what was found and why (the safety reason in full), then the retake steps
+    assert said.startswith("No insole from this scan: the forefoot was rolled onto one edge. Scan this foot again. "
+                           "One side of the ball of the foot is ")
+    assert "a first fit never adds posting or correction" in said and "lay a book" in said
+    assert "docs/SAFETY.md" not in said and "Scan again" not in said
     assert not (data / "captures" / rolled / "insole").exists()
-    assert call(f"{op}/api/captures/{rolled}/insole/insole.3mf")[0] == 409
+    # kept as a reason the library reads: that foot is scanned again, never Make insole again
+    saved = json.loads((data / "captures" / rolled / "capture.json").read_text())["insole"]
+    assert saved["refused"] == "rolled" and saved["roll_mm"] > 5 and saved["prep"]
+    assert json.loads(raw)["rescan"]["headline"] == "No insole from this scan: the forefoot was rolled onto one edge. Scan this foot again."
+    st, raw, _ = call(f"{op}/api/captures/{rolled}/insole/insole.3mf")
+    assert st == 409 and json.loads(raw)["error"] == said
 
     made = body(call(f"{op}/api/captures/{level}/insole", "POST", {"length_mm": 270}))
     assert "error" not in made and not any("ROLLED" in w for w in made["warnings"])
@@ -1924,6 +1932,8 @@ def test_an_insole_made_from_a_rolled_forefoot_before_make_insole_refused_one_ca
     preparation's warning about it: it is a wedge under the raised side (posting), so it is listed as out of date
     and its files aren't offered, with words that say to scan again (made again, the scan makes no insole). One
     without that warning, made the same way (a SYNTHETIC sole-up scan), still downloads."""
+    from footscan.recon import completeness
+
     op, _, data = servers
     cid = _new_sole_capture(op, "right")
     assert call(f"{op}/api/captures/{cid}/mesh?ext=obj&up=y", "PUT", _sole_up_obj("right"),
@@ -1940,10 +1950,67 @@ def test_an_insole_made_from_a_rolled_forefoot_before_make_insole_refused_one_ca
     meta_file.write_text(json.dumps(meta))
     listed = [c for c in body(call(f"{op}/api/captures")) if c["capture_id"] == cid][0]
     assert listed["insole"]["stale"] is True and listed["insole"]["stale_reason"] == "rolled"
-    assert "scan this foot again" in listed["insole"]["stale_message"]
+    # it leads with scanning again and has the same steps as a refused scan, with what its warning measured
+    rescan = listed["insole"]["rescan"]
+    assert rescan["headline"].endswith("Scan this foot again.") and "is 9 mm higher" in rescan["detail"]
+    assert rescan["steps"] == completeness.retake_advice("THE FOREFOOT WAS ROLLED ONTO ONE EDGE")["steps"]
+    assert listed["insole"]["stale_message"].startswith(rescan["headline"])
     st, raw, _ = call(f"{op}/api/captures/{cid}/insole/insole.3mf")
-    assert st == 409 and "rolled onto one edge" in json.loads(raw)["error"]
-    assert "Make the insole again" not in json.loads(raw)["error"]
+    assert st == 409 and json.loads(raw)["error"] == listed["insole"]["stale_message"]
+    assert "Make the insole again" not in json.loads(raw)["error"] and ".." not in json.loads(raw)["error"]
+
+
+def _sole_capture_with_insole_record(op, data, record):
+    """A SYNTHETIC sole-up capture whose saved insole record is ``record`` (as Make insole leaves one)."""
+    cid = _new_sole_capture(op, "right")
+    assert call(f"{op}/api/captures/{cid}/mesh?ext=obj&up=y", "PUT", _sole_up_obj("right"),
+                {"Content-Type": "application/octet-stream"})[0] == 200
+    meta_file = data / "captures" / cid / "capture.json"
+    meta = json.loads(meta_file.read_text())
+    meta["insole"] = record
+    meta_file.write_text(json.dumps(meta))
+    return cid
+
+
+def test_a_scan_make_insole_refused_for_a_rolled_forefoot_is_listed_to_scan_again_until_its_preparation_changes(servers):
+    """Make insole's refusal of a rolled forefoot is kept as a reason (refused "rolled", by how much, and the
+    preparation that read it): listed with what to do (scan that foot again), why and the retake steps, and counted
+    on the status page to scan again, not as failed. Prepared another way since, the new preparation may read the
+    ball level: it is offered to make again. SYNTHETIC sole-up capture; the record is written as Make insole would."""
+    from footscan.recon import foot_prep
+
+    op, _, data = servers
+    now = foot_prep.prep_version("sole_up")
+    cid = _sole_capture_with_insole_record(op, data, dict(error="No insole from this scan: …", refused="rolled",
+                                                          roll_mm=9.0, prep=now))
+    listed = [c for c in body(call(f"{op}/api/captures")) if c["capture_id"] == cid][0]["insole"]
+    assert listed["refused"] == "rolled"
+    assert listed["rescan"] == foot_prep.rolled_forefoot_words(9.0) and "is 9 mm higher" in listed["rescan"]["detail"]
+    st, raw, _ = call(f"{op}/api/captures/{cid}/insole/insole.3mf")
+    assert st == 409 and json.loads(raw)["error"] == foot_prep.rolled_forefoot_said(listed["rescan"])
+    assert json.loads(raw)["rescan"] == listed["rescan"]  # in parts too, for the 3-D page
+    status = body(call(f"{op}/api/studio/status"))["data"]
+    assert (status["insoles_to_scan_again"], status["insoles_failed"], status["insoles_out_of_date"]) == (1, 0, 0)
+
+    meta_file = data / "captures" / cid / "capture.json"
+    meta = json.loads(meta_file.read_text())
+    meta["insole"]["prep"] = "2026-11-01: an earlier preparation"
+    meta_file.write_text(json.dumps(meta))
+    listed = [c for c in body(call(f"{op}/api/captures")) if c["capture_id"] == cid][0]["insole"]
+    assert "refused" not in listed and "rescan" not in listed and "prepared has changed" in listed["error"]
+    assert body(call(f"{op}/api/studio/status"))["data"]["insoles_failed"] == 1
+
+
+def test_a_download_of_an_insole_that_failed_says_what_failed_and_one_never_made_is_not_found(servers):
+    """The 409 for a failed attempt is what that attempt said, without "Make the insole again" tacked on (it may
+    say to import the scan instead); a capture with no insole made or tried answers 404, which the insole page
+    reads as "make it from the library first". SYNTHETIC sole-up capture."""
+    op, _, data = servers
+    cid = _sole_capture_with_insole_record(op, data, dict(error="this capture has no 3D model yet: import one first"))
+    st, raw, _ = call(f"{op}/api/captures/{cid}/insole/insole.3mf")
+    assert st == 409 and json.loads(raw)["error"] == "This capture has no 3D model yet: import one first"
+    none = _new_sole_capture(op, "left")
+    assert call(f"{op}/api/captures/{none}/insole/insole.json")[0] == 404
 
 
 def test_a_rolled_forefoot_insole_whose_model_or_preparation_changed_since_says_that_and_still_cant_be_downloaded(servers):

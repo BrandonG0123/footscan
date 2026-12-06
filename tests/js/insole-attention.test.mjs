@@ -4,7 +4,7 @@ import { test } from "node:test";
 
 import { readFileSync } from "node:fs";
 
-import { attentionSummary, needsAttention, needsRescan, remakeable, STALE_SHORT } from "../../web/assets/insole-attention.js";
+import { attentionSummary, needsAttention, needsRescan, remakeable, rescanHtml, STALE_SHORT } from "../../web/assets/insole-attention.js";
 
 const stale = (id, reason) => ({ capture_id: id, insole: { stale: true, stale_reason: reason } });
 const page = readFileSync(new URL("../../web/assets/captures-page.js", import.meta.url), "utf8");
@@ -14,26 +14,39 @@ test("an insole from a rolled forefoot's scan isn't counted as one to make again
     { capture_id: "d", insole: {} }]);
   assert.deepEqual(sum.remake.map((c) => c.capture_id), ["a"]);
   assert.deepEqual(sum.rescan.map((c) => c.capture_id), ["b"]);
-  assert.equal(sum.headline, "2 insoles can't be downloaded until made again; 1 insole can't be downloaded until that foot is scanned again");
-  assert.equal(sum.lines[0], "1 out of date: the 3D model was replaced or rebuilt (1).");
-  assert.match(sum.lines[1], /^1 made from a sole scan with its forefoot rolled onto one edge: .*scan that foot again/);
+  assert.equal(sum.headline, "3 insoles can't be downloaded");
+  // one line per group, scan again first; nothing promises the old scan goes away
+  assert.match(sum.lines[0], /^1 to scan again: .*rolled onto one edge.*Scan that foot again .*the old scan stays in the library\.$/);
+  assert.equal(sum.lines[1], "1 out of date, to make again: the 3D model was replaced or rebuilt (1).");
   assert.equal(sum.lines[2], "1 failed the last time; the card says why.");
+  assert.ok(!sum.lines.join(" ").includes("until"));
 });
 
 test("with only rolled forefoots' insoles, nothing is offered to make again", () => {
   const sum = attentionSummary([stale("b", "rolled")]);
   assert.equal(sum.shown, true);
   assert.equal(sum.remake.length, 0);
-  assert.equal(sum.headline, "1 insole can't be downloaded until that foot is scanned again");
-  assert.ok(!sum.headline.includes("until made again"));
+  assert.equal(sum.headline, "1 insole can't be downloaded");
+  assert.equal(sum.lines.length, 1);
   assert.ok(needsAttention(stale("b", "rolled")) && needsRescan(stale("b", "rolled")) && !remakeable(stale("b", "rolled")));
   assert.equal(attentionSummary([]).shown, false);
   assert.equal(attentionSummary([]).headline, "Every insole is up to date.");
 });
 
+test("a scan Make insole refused for a rolled forefoot is counted to scan again, not as failed or to make again", () => {
+  const refused = { capture_id: "r", insole: { error: "No insole from this scan: …", refused: "rolled" } };
+  assert.ok(needsAttention(refused) && needsRescan(refused) && !remakeable(refused));
+  const sum = attentionSummary([refused, { capture_id: "f", insole: { error: "couldn't read the model" } }]);
+  assert.deepEqual(sum.rescan.map((c) => c.capture_id), ["r"]);
+  assert.deepEqual(sum.failed.map((c) => c.capture_id), ["f"]);
+  assert.equal(sum.headline, "2 insoles can't be downloaded");
+  assert.match(sum.lines[0], /^1 to scan again: /);
+  assert.equal(sum.lines[1], "1 failed the last time; the card says why.");
+});
+
 test("an insole whose top is from before the designed footbed is counted under its own reason", () => {
   assert.ok(STALE_SHORT.surface);
-  assert.equal(attentionSummary([stale("s", "surface")]).lines[0], `1 out of date: ${STALE_SHORT.surface} (1).`);
+  assert.equal(attentionSummary([stale("s", "surface")]).lines[0], `1 out of date, to make again: ${STALE_SHORT.surface} (1).`);
   // every reason the studio gives (server.STALE_MESSAGES) has its short words, "rolled" said on its own line
   const server = readFileSync(new URL("../../src/footscan/server.py", import.meta.url), "utf8");
   const block = server.slice(server.indexOf("STALE_MESSAGES = {"), server.indexOf("None:", server.indexOf("STALE_MESSAGES = {")));
@@ -48,4 +61,18 @@ test("Make the out-of-date ones again makes only the ones it counts, and a rolle
   const row = page.slice(page.indexOf("${shoePicker(c)}") - 200, page.indexOf('"Make insole"}</button>') + 40);
   assert.match(row, /needsRescan\(c\) \? "" : `\$\{shoePicker\(c\)\}/);
   assert.match(row, /"Make insole"}<\/button>`}/);
+});
+
+test("a rolled forefoot's card offers no printed shoe either, and shows its headline, why and the retake steps", () => {
+  const shoe = page.slice(page.indexOf('"Make insole"}</button>'), page.indexOf('"Make printed shoe"}</a>') + 30);
+  assert.match(shoe, /needsRescan\(c\) \? ""/);
+  const card = page.slice(page.indexOf("function insoleHtml("), page.indexOf("function insoleHtml(") + 300);
+  assert.match(card, /if \(r\.rescan\) return rescanHtml\(r\.rescan\);/);
+  const html = rescanHtml({ headline: "No insole from this scan: … Scan this foot again.", detail: "One side <is> 9 mm higher.",
+    steps: ["Relax the ankle.", "Lay a book across it."] });
+  assert.ok(html.includes("<strong>No insole from this scan") && html.includes("One side &#60;is&#62; 9 mm higher."));
+  assert.ok(html.indexOf("<strong>No insole from this scan") < html.indexOf("One side &#60;is&#62; 9 mm higher."));
+  assert.ok(html.indexOf("9 mm higher.") < html.indexOf("Before scanning again:"));
+  assert.match(html, /<ol[^>]*><li>Relax the ankle\.<\/li><li>Lay a book across it\.<\/li><\/ol>/);
+  assert.match(page, /needsRescan\(c\) \? `<span class="badge warn">Scan again<\/span>` : remakeable\(c\) \? `<span class="badge warn">Out of date<\/span>`/);
 });

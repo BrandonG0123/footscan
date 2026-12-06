@@ -298,10 +298,15 @@ generic one) can't be downloaded; its card says why. The top of the library
 counts them, with **Make the out-of-date ones again**: each is made again, one
 at a time, with the outline and length it was made with. One cut to a shoe
 that is no longer saved is left alone for you to choose an outline, never cut
-to another shoe instead. One made from a sole scan with a rolled forefoot is
-counted apart and never made again from there (its card offers no Remake
-either): made again, that scan makes no insole, so the step is scanning that
-foot again. **Show only these** hides the rest.
+to another shoe instead. A sole scan with a rolled forefoot, whether Make
+insole refused it or an insole was made from it before that refusal, is
+counted apart, first, as one to scan again, and never made again from there:
+made again, that scan makes no insole. Its card has a **Scan again** badge,
+offers no Make insole, Remake or printed shoe, and says what to do (scan that
+foot again), what was found and why, and the retake steps. A new scan is a new
+capture; the old one stays in the library (there is no way to remove it from
+the studio yet). The status page counts these apart too. **Show only these**
+hides the rest.
 
 **3D preview** (the card's *3D preview* button, `studio/insole.html`): the
 insole coloured by how much it fills under the foot (light where flat, deep
@@ -346,20 +351,27 @@ Two more, for the sole scans:
   (below: rested where the sole stands, it reads 1.0 mm, and 2349 0.0 mm).
   A sole scan this rolled is refused when it arrives (see below), and Make
   insole (and `footscan repeat`) makes no insole from one kept before that
-  check: no files, and the error says why (a first fit never adds posting
-  or correction) with the arrival check's own line and retake steps
-  (`foot_prep.rolled_forefoot_refusal`, from `completeness.rolled_forefoot`,
-  the one rule both use). An insole made from such a scan before Make
-  insole refused one (its saved warnings include this one) shows in the
-  studio as out of date and can't be downloaded, with words saying to scan
-  that foot again (`server.insole_stale_reason`, "rolled"); making it again
-  removes it, as any failed make does. If its model was replaced or the
-  preparation has changed since, it says that instead (made again, the new
-  reading may find the ball level), and still can't be downloaded. A
-  capture marked as a sole scan whose model is a photo reconstruction (only
-  the API makes one) makes no insole or shoe at all: a reconstruction is read
-  as a foot standing on the mat, never prepared as a sole scan, so the roll
-  can't be checked (`server.sole_scan_read_as_standing`). The other arrival
+  check: no files, and the error leads with what to do ("No insole from this
+  scan: the forefoot was rolled onto one edge. Scan this foot again."), then
+  how much higher one side of the ball was and why that stops it (a wedge
+  under the raised side is posting, and a first fit never adds posting or
+  correction), then the arrival check's retake steps
+  (`foot_prep.rolled_forefoot_refusal`, by `completeness.ball_roll_mm`, the
+  one rule both use). The studio keeps that refusal as a reason (`refused:
+  "rolled"`, with the roll and the preparation that read it), so the card
+  says to scan again instead of offering Make insole, and the 3D preview
+  gives the same words; if the way sole scans are prepared changes, Make
+  insole is offered again (the new preparation may read the ball level). An
+  insole made from such a scan before Make insole refused one (its saved
+  warnings include this one) can't be downloaded either, and its card reads
+  the same: scan that foot again, with the same retake steps
+  (`server.insole_stale_reason`, "rolled"; `server.rolled_rescan`). If its
+  model was replaced or the preparation has changed since, it says that
+  instead (made again, the new reading may find the ball level), and still
+  can't be downloaded. A capture marked as a sole scan whose model is a
+  photo reconstruction (only the API makes one) makes no insole or shoe at
+  all: a reconstruction is read as a foot standing on the mat, never prepared
+  as a sole scan, so the roll can't be checked (`server.sole_scan_read_as_standing`). The other arrival
   refusals (an end missing, torn) are still warnings here.
 - A legs-flat scan with **both feet** in it keeps only the chosen foot: the
   two are cut apart down the gap between the shins, and the result says so.

@@ -1,6 +1,6 @@
 // Studio: the capture library (captures.html): each capture's card, Make insole, saved shoes, comparisons.
 import { safetyNote } from "/assets/break-in.js";
-import { attentionSummary, needsAttention, needsRescan, remakeable } from "/assets/insole-attention.js";
+import { attentionSummary, needsAttention, needsRescan, remakeable, rescanHtml } from "/assets/insole-attention.js";
 import { ask, esc, personOf } from "/assets/studio.js";
 const $ = (id) => document.getElementById(id);
 const KIND_BADGE = { sole_up: `<span class="badge">sole up</span>`, sole_hanging: `<span class="badge">legs flat</span>`,
@@ -93,7 +93,8 @@ function render() {
     const cov = s.coverage_completeness == null ? "—" : `${Math.round(100 * s.coverage_completeness)}%`;
     return `<article class="card cap" id="${esc(c.capture_id)}">${thumb}<div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:4px">
-        <span class="badge brand">${esc(c.condition)}</span>${KIND_BADGE[c.scan_kind] ?? ""}${c.foot ? `<span class="badge">${esc(c.foot)} foot</span>` : c.condition === "calibration" ? `<span class="badge">accuracy study</span>` : c.condition === "shoe_insole" ? `<span class="badge">for Make insole: fit to this shoe</span>` : `<span class="badge warn">not measurable</span>`}${status}</div>
+        <span class="badge brand">${esc(c.condition)}</span>${KIND_BADGE[c.scan_kind] ?? ""}${c.foot ? `<span class="badge">${esc(c.foot)} foot</span>` : c.condition === "calibration" ? `<span class="badge">accuracy study</span>` : c.condition === "shoe_insole" ? `<span class="badge">for Make insole: fit to this shoe</span>` : `<span class="badge warn">not measurable</span>`}${
+          needsRescan(c) ? `<span class="badge warn">Scan again</span>` : remakeable(c) ? `<span class="badge warn">Out of date</span>` : ""}${status}</div>
       <h3 class="mono">${esc(c.capture_id)} <button class="linkish" type="button" data-copy-id="${esc(c.capture_id)}" style="font:inherit;font-size:.8rem">Copy</button></h3>
       <dl>
         <div><dt>Session</dt><dd>${esc(c.session)}</dd></div>
@@ -126,7 +127,8 @@ function render() {
                value="${c.insole && !c.insole.error ? (c.insole.shoe_length_mm ?? "") : outlineChoice(c) === "generic" ? lastShoeLength() : ""}" style="width:9.5em" ${takesLength(outlineChoice(c)) ? "" : "disabled"}></span>
              <button class="btn secondary" type="button" data-insole="${esc(c.capture_id)}" ${building.has(c.capture_id) ? "disabled" : ""}>${
                building.has(c.capture_id) ? "Making the insole…" : c.insole && !c.insole.error ? "Remake insole" : "Make insole"}</button>`}
-             <a class="btn secondary" href="/studio/clog.html?capture=${encodeURIComponent(c.capture_id)}">${c.clog && !c.clog.error ? "Printed shoe" : "Make printed shoe"}</a>` : ""}</p>
+             ${needsRescan(c) ? "" /* nor a shoe: its footbed would be the same wedge (the card says so) */
+               : `<a class="btn secondary" href="/studio/clog.html?capture=${encodeURIComponent(c.capture_id)}">${c.clog && !c.clog.error ? "Printed shoe" : "Make printed shoe"}</a>`}` : ""}</p>
       ${c.condition === "shoe_insole" && c.mesh ? saveShoeForm(c) : ""}
       <div class="insole-out" id="insole-${esc(c.capture_id)}">${c.insole ? insoleHtml(c.capture_id, c.insole) : ""}</div>
       ${clogHtml(c)}
@@ -391,10 +393,11 @@ function clogHtml(c) {
 
 // First-fit insole: not a medical device; no posting; walking-only until a clinician signs the sheet.
 function insoleHtml(id, r) {
+  // a rolled forefoot's scan, refused or made from before the refusal: what to do first, then why, then the steps
+  if (r.rescan) return rescanHtml(r.rescan);
   if (r.error) return `<p class="hint" style="color:var(--warn);margin:8px 0 0">${esc(r.error)}</p>`;
-  // a rolled forefoot's scan makes no insole when made again: its message says to scan again instead
   if (r.stale) return `<p class="hint" style="color:var(--warn);margin:8px 0 0">${esc(r.stale_message || "This insole no longer matches what it was made from.")}
-    ${r.stale_reason === "rolled" ? "" : "Press Remake insole to make it again."}</p>`;
+    Press Remake insole to make it again.</p>`;
   const base = `/api/captures/${encodeURIComponent(id)}/insole/`;
   const warn = (r.warnings || []).map((w) => `<li>${esc(w.charAt(0).toUpperCase() + w.slice(1))}</li>`).join("");
   return `<div class="card" style="margin-top:10px;padding:12px">

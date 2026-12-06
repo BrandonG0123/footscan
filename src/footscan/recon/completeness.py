@@ -344,17 +344,29 @@ def from_prep(info: dict) -> list[str]:
     return out
 
 
+def ball_roll_mm(info: dict) -> float | None:
+    """How much higher one side of the ball of the foot sits than the other once the floor is set (mm), when that
+    is more than foot_prep.BALL_ROLL_WARN_MM: the forefoot was rolled onto one edge. None when it isn't, or the
+    preparation didn't measure the two sides. The one rule the arrival check (``rolled_forefoot``) and Make insole
+    (foot_prep.rolled_forefoot_refusal) both use."""
+    from . import foot_prep
+
+    sides = info.get("ball_sides_above_floor_mm")
+    if not sides:
+        return None
+    roll = abs(sides["plus_x"] - sides["minus_x"])
+    return roll if roll > foot_prep.BALL_ROLL_WARN_MM else None
+
+
 def rolled_forefoot(info: dict) -> str | None:
     """The refusal for a forefoot rolled onto one edge (one side of the ball of the foot more than
     foot_prep.BALL_ROLL_WARN_MM above the other once the floor is set), or None. One of ``from_prep``'s, and the
     one Make insole refuses too (foot_prep.insole_from_object_capture): standing, both sides rest on the floor, so
     the insole would fill under the raised side, a wedge, and a first fit never adds posting."""
-    from . import foot_prep
-
-    sides = info.get("ball_sides_above_floor_mm")
-    if sides and abs(sides["plus_x"] - sides["minus_x"]) > foot_prep.BALL_ROLL_WARN_MM:
+    roll = ball_roll_mm(info)
+    if roll is not None:
         return (f"THE FOREFOOT WAS ROLLED ONTO ONE EDGE: one side of the ball of the foot is "
-                f"{abs(sides['plus_x'] - sides['minus_x']):.0f} mm higher than the other, so the insole would put "
+                f"{roll:.0f} mm higher than the other, so the insole would put "
                 "a wedge under it. Scan again with the ball of the foot level: a book laid across it touches both "
                 "sides.")
     return None

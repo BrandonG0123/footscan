@@ -3,6 +3,7 @@
 // Not a medical device: first fit, no posting, walking-only until a clinician signs the sheet.
 import { safetyNote } from "./break-in.js";
 import { MeshViewer } from "./mesh-viewer.js";
+import { rescanHtml } from "./insole-attention.js";
 import { answer, esc } from "./studio.js";
 import { mergeMeshes, parseViewerBin } from "./viewer-math.js";
 
@@ -15,17 +16,28 @@ const RAMP = "linear-gradient(90deg, rgb(237,230,214), rgb(95,194,182), rgb(14,7
 let viewer, insoleMesh, soleMesh, report;
 const state = { sole: true, lift: 15 };
 
-// Why a file of this insole can't be had, in the studio's own words where it gave them (409: why the insole no
-// longer matches what it was made from, which the server says)
+// Why a file of this insole can't be had, in the studio's own words where it gave them (409: why the insole can't
+// be downloaded: out of date, the last attempt failed, or a rolled forefoot's scan to take again). ``none``: no
+// insole has been made (or tried) at all, so the page says to make one.
 async function refusal(r, name) {
-  if (r.status === 404) return name.endsWith(".bin")
-    ? "this insole was made before the 3D preview existed: press Remake insole" : "no insole has been made for this scan yet";
-  return (await answer(r)).error || `${name}: ${r.status}`;
+  const none = r.status === 404 && !name.endsWith(".bin");
+  const got = r.status === 404 ? {} : await answer(r);
+  const said = r.status === 404 ? (none ? "no insole has been made for this scan yet"
+    : "this insole was made before the 3D preview existed: press Remake insole") : got.error || `${name}: ${r.status}`;
+  // a rolled forefoot's scan: the server's words in their parts, shown as the library's card shows them
+  return Object.assign(new Error(said), { none, rescan: got.rescan });
+}
+
+// "Couldn't show it: <why>" and where to go next, ending each sentence once
+export function couldntShow(said, none) {
+  const end = /[.!?]$/.test(said.trim()) ? "" : ".";
+  return { said: `Couldn't show it: ${said.trim()}${end}`,
+    next: none ? "Make the insole from the research library first." : "Its card is in the research library." };
 }
 
 async function bin(name) {
   const r = await fetch(base + name);
-  if (!r.ok) throw new Error(await refusal(r, name));
+  if (!r.ok) throw await refusal(r, name);
   return parseViewerBin(await r.arrayBuffer());
 }
 
@@ -62,13 +74,17 @@ async function init() {
   $("back").innerHTML = `Research capture <a class="mono" href="/studio/captures.html#${esc(capture)}">${esc(capture)}</a>`;
   try {
     const r = await fetch(base + "insole.json");
-    if (!r.ok) throw new Error(await refusal(r, "insole.json"));
+    if (!r.ok) throw await refusal(r, "insole.json");
     report = await r.json();
     insoleMesh = await bin("insole-preview.bin");
     soleMesh = await bin("insole-preview-sole.bin").catch(() => null);
   } catch (err) {
-    $("root").innerHTML = `<p class="hint" style="color:var(--warn)">Couldn't show it: ${esc(err.message)}.
-      Make the insole from the <a href="/studio/captures.html#${esc(capture)}">research library</a> first.</p>`;
+    const { said, next } = couldntShow(err.message, err.none);
+    const library = `<a href="/studio/captures.html#${esc(capture)}">research library</a>`;
+    $("root").innerHTML = err.rescan
+      ? `${rescanHtml(err.rescan)}<p class="hint" style="margin:8px 0 0">${esc(next).replace("research library", library)}</p>`
+      : `<p class="hint" style="color:var(--warn)">${esc(said)}
+      ${esc(next).replace("research library", library)}</p>`;
     return;
   }
   $("title").textContent = `${report.foot === "left" ? "Left" : "Right"} first-fit insole`;

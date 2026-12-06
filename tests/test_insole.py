@@ -1119,7 +1119,7 @@ def test_a_forefoot_rolled_further_than_the_floor_can_level_makes_no_insole():
     """Relaxed, the left foot of the first real sole-up pair rolled onto its outer edge: after the floor was
     set, one side of its ball sat 8.6 mm above the other (the right foot: 1.2 mm), and the insole would have
     filled under it, a wedge: posting, which a first fit never adds. A SYNTHETIC forefoot turned 15 degrees makes
-    no insole, refused in the arrival check's words with its retake steps (one rule: completeness.rolled_forefoot);
+    no insole, refused by the arrival check's rule with its retake steps (one rule: completeness.ball_roll_mm);
     5 degrees, which the tripod floor levels, makes one. Read without the refusal (as accuracy_eval reads a scan),
     the roll is still measured and warned about."""
     from footscan.recon import completeness, foot_prep
@@ -1127,8 +1127,12 @@ def test_a_forefoot_rolled_further_than_the_floor_can_level_makes_no_insole():
     with pytest.raises(foot_prep.FootPrepError) as refused:
         foot_prep.insole_from_object_capture(_rolled_forefoot_scan(15.0), "right", kind="sole_up")
     said = str(refused.value)
-    assert said.startswith("no insole is made from this sole scan: a first fit never adds posting or correction")
-    assert "THE FOREFOOT WAS ROLLED ONTO ONE EDGE" in said and "Scan again with the ball of the foot level" in said
+    # what to do first; then what was found, by how much, and why (the safety reason in full); then the steps
+    assert said.startswith("No insole from this scan: the forefoot was rolled onto one edge. Scan this foot again. "
+                           f"One side of the ball of the foot is {refused.value.roll_mm:.0f} mm higher than the other.")
+    assert refused.value.roll_mm > foot_prep.BALL_ROLL_WARN_MM
+    assert "a first fit never adds posting or correction" in said and "docs/SAFETY.md" not in said
+    assert said.count("Scan") == 1 and said.index("Before scanning again: ") > said.index("posting or correction")
     assert all(step in said for step in completeness.retake_advice("THE FOREFOOT WAS ROLLED ONTO ONE EDGE")["steps"])
 
     rolled, _ = foot_prep.insole_from_object_capture(_rolled_forefoot_scan(15.0), "right", kind="sole_up",

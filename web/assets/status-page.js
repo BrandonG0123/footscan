@@ -22,6 +22,8 @@ export function notes(st) {
   if (disk.error) out.push(`The studio couldn't read its disk's free space: ${disk.error}.`);
   else if (disk.low) out.push(`The disk is nearly full (${size(disk.free_bytes)} free). The studio refuses photos once under 5 GB would be left.`);
   if (st.data.insoles_out_of_date) out.push(`${st.data.insoles_out_of_date} insole${st.data.insoles_out_of_date === 1 ? "" : "s"} can't be downloaded until made again: the library lists them, with a button to make them all again.`);
+  const rescan = st.data.insoles_to_scan_again;
+  if (rescan) out.push(`${rescan} insole${rescan === 1 ? "" : "s"} can't be downloaded: the sole scan's forefoot was rolled onto one edge, so scan that foot again (the old scan stays in the library). The library says how.`);
   if (st.claude.check_scans && !st.claude.api_key_set) out.push("Claude's look at sole scans is on, but no ANTHROPIC_API_KEY is set for the studio, so unless another sign-in is found every scan is kept without a look.");
   if (st.claude.describe_shoes && !st.claude.api_key_set) out.push("Reading a shoe's description with Claude is on, but no ANTHROPIC_API_KEY is set for the studio.");
   const app = st.app || {};
@@ -88,7 +90,7 @@ export function statusHtml(st) {
       ["Captures", esc(d.captures)],
       ["Newest capture", d.newest_capture ? `<a href="/studio/captures.html#${encodeURIComponent(d.newest_capture.id)}">${esc(d.newest_capture.id)}</a><br><span class="muted">${esc(String(d.newest_capture.created || "").replace("T", " "))}</span>` : "none yet", true],
       ["Sole scans", esc(d.sole_scans)],
-      ["Insoles", `${esc(d.insoles)}${d.insoles_out_of_date ? ` (<a href="/studio/captures.html?attention=1">${esc(d.insoles_out_of_date)} out of date</a>)` : ""}${d.insoles_failed ? ` (${esc(d.insoles_failed)} failed)` : ""}`],
+      ["Insoles", `${esc(d.insoles)}${d.insoles_out_of_date ? ` (<a href="/studio/captures.html?attention=1">${esc(d.insoles_out_of_date)} out of date</a>)` : ""}${d.insoles_failed ? ` (${esc(d.insoles_failed)} failed)` : ""}${d.insoles_to_scan_again ? ` (${esc(d.insoles_to_scan_again)} to scan again)` : ""}`],
       ["3D model being built", st.working?.model_being_built ? esc(st.working.model_being_built) : "none (one is built at a time)", !!st.working?.model_being_built],
       ["Saved shoes", esc(d.shoes_saved)],
       ["Submissions", esc(d.submissions)],

@@ -1601,28 +1601,55 @@ def _lid(mesh, trim_mm: float):
     return trimesh.util.concatenate([mesh, *lids]) if lids else mesh
 
 
+# What Make insole says about a sole scan whose forefoot was rolled onto one edge. It leads with what to do; then
+# what was found and why it stops the insole; then the arrival check's retake steps (completeness.RETAKE_STEPS).
+# The studio shows the three parts apart; joined (``rolled_forefoot_said``), they are the refusal's text.
+ROLLED_HEADLINE = "No insole from this scan: the forefoot was rolled onto one edge. Scan this foot again."
+
+
+def rolled_forefoot_words(roll_mm: float | None = None) -> dict:
+    """{"headline", "detail", "steps"} for a sole scan with its forefoot rolled onto one edge, ``roll_mm`` how much
+    higher one side of the ball sat (completeness.ball_roll_mm; None: not known). The detail keeps the safety
+    reason in full: a first fit never adds posting or correction (docs/SAFETY.md)."""
+    side = ("One side of the ball of the foot was higher than the other" if roll_mm is None
+            else f"One side of the ball of the foot is {roll_mm:.0f} mm higher than the other")
+    return dict(headline=ROLLED_HEADLINE,
+                detail=side + ". Standing, both sides rest on the floor, so the insole would put a wedge under the "
+                "raised side: that is posting, and a first fit never adds posting or correction.",
+                steps=completeness.retake_advice("THE FOREFOOT WAS ROLLED ONTO ONE EDGE")["steps"])
+
+
+def rolled_forefoot_said(words: dict) -> str:
+    """``rolled_forefoot_words`` (or the studio's own headline over them) as one paragraph."""
+    return f"{words['headline']} {words['detail']} Before scanning again: {' '.join(words['steps'])}"
+
+
+class RolledForefootError(FootPrepError):
+    """A sole scan whose forefoot was rolled onto one edge makes no insole: ``roll_mm`` is by how much."""
+
+    def __init__(self, message: str, roll_mm: float):
+        super().__init__(message)
+        self.roll_mm = roll_mm
+
+
 def rolled_forefoot_refusal(info: dict, kind: str) -> str | None:
-    """Why no insole is made from this prepared sole scan, or None: its forefoot was rolled onto one edge, in the
-    words (and with the retake steps) the studio's arrival check refuses such a scan with
-    (completeness.rolled_forefoot, completeness.retake_advice). Only for the kinds the arrival check reads
-    (completeness.CHECKED_KINDS). Standing, both sides of the ball rest on the floor, so the insole would fill under
-    the raised side: a wedge across the forefoot, which is posting, and a first fit never adds posting or
-    correction (docs/SAFETY.md). A warning wasn't enough: the files would still be there to print."""
+    """Why no insole is made from this prepared sole scan, or None: its forefoot was rolled onto one edge, by the
+    rule the studio's arrival check refuses such a scan by (completeness.ball_roll_mm), with its retake steps
+    (completeness.retake_advice). Only for the kinds the arrival check reads (completeness.CHECKED_KINDS).
+    Standing, both sides of the ball rest on the floor, so the insole would fill under the raised side: a wedge
+    across the forefoot, which is posting, and a first fit never adds posting or correction (docs/SAFETY.md). A
+    warning wasn't enough: the files would still be there to print."""
     if kind not in completeness.CHECKED_KINDS:
         return None
-    line = completeness.rolled_forefoot(info)
-    if not line:
-        return None
-    steps = completeness.retake_advice(line)["steps"]
-    return ("no insole is made from this sole scan: a first fit never adds posting or correction (docs/SAFETY.md), "
-            "and from this scan it would. " + line + " Before scanning again: " + " ".join(steps))
+    roll = completeness.ball_roll_mm(info)
+    return None if roll is None else rolled_forefoot_said(rolled_forefoot_words(roll))
 
 
 def insole_from_object_capture(mesh, foot: str, up: str = "y", params=None, kind: str = "foot",
                                refuse_rolled: bool = True):
     """Object Capture scan (a foot, a sole-up foot or a foam print) -> first-fit insole, with the prep decisions in its report.
 
-    A sole scan whose forefoot was rolled onto one edge makes no insole: FootPrepError, saying why and what to do
+    A sole scan whose forefoot was rolled onto one edge makes no insole: RolledForefootError, saying why and what to do
     next time (``rolled_forefoot_refusal``). ``refuse_rolled=False`` makes it anyway, only for callers that read the
     scan rather than print the insole (scripts/accuracy_eval.py, scripts/second_look_eval.py) or that refuse it themselves in their own words
     (footwear.from_scan, through footwear.unfit_for_a_footbed). The arrival check's other refusals (an end missing,
@@ -1634,7 +1661,7 @@ def insole_from_object_capture(mesh, foot: str, up: str = "y", params=None, kind
     placed, info = PREPARE[kind](mesh, up, foot=foot)
     refused = rolled_forefoot_refusal(info, kind) if refuse_rolled else None
     if refused:
-        raise FootPrepError(refused)
+        raise RolledForefootError(refused, completeness.ball_roll_mm(info))
     if kind in ("sole_up", "sole_hanging"):
         # relaxed in the air the toes hang up off the floor; standing they lie flat: no fill under them
         from dataclasses import replace

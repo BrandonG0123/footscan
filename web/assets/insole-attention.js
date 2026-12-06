@@ -1,39 +1,52 @@
 // Studio: which insoles in the capture library need something done before they can be downloaded, and what. Kept
 // apart from captures-page.js (which needs the page) so the counts and words can be tested on their own.
+import { esc } from "./studio.js";
 
 // Why an insole is out of date, in a few words (STALE_MESSAGES on the server says it in full)
 export const STALE_SHORT = {
   model: "the 3D model was replaced or rebuilt", shoe: "the shoe it was cut to was saved again or removed",
   prep: "the way sole scans are prepared has changed", outline: "cut to the foot's own outline, from before the generic outline",
-  surface: "its top follows the scan's every bump, from before the smooth designed footbed",
+  surface: "made before the smooth designed footbed",
 };
 
 // An insole that can't be downloaded until it's made again: it no longer matches what it was made from, or the
-// last attempt failed. One made from a sole scan with a rolled forefoot ("rolled") can't be downloaded either, but
-// made again that scan makes no insole (the studio refuses it: the fill would be a wedge, posting): that foot is
-// scanned again instead, so it is never made again from here.
+// last attempt failed. A sole scan with a rolled forefoot makes no insole: Make insole refuses it (refused
+// "rolled"), and one made from it before that refusal ("rolled") can't be downloaded. Made again, that scan makes
+// no insole (the fill would be a wedge, posting), so that foot is scanned again instead: never made again from
+// here, nor counted as failed. A new scan is a new capture; the old one stays in the library.
 export const needsAttention = (c) => Boolean(c.insole?.stale || c.insole?.error);
-export const needsRescan = (c) => Boolean(c.insole?.stale) && c.insole.stale_reason === "rolled";
+export const needsRescan = (c) => (Boolean(c.insole?.stale) && c.insole.stale_reason === "rolled")
+  || c.insole?.refused === "rolled";
 export const remakeable = (c) => Boolean(c.insole?.stale) && !needsRescan(c);
+const failed = (c) => Boolean(c.insole?.error) && !needsRescan(c);
 
-// The library's summary of them: a headline and one line per group, plain text (nothing in it comes from a capture)
+// The library's summary of them: a short headline, then one line per group (scan again first), plain text
+// (nothing in it comes from a capture)
 export function attentionSummary(captures) {
-  const remake = captures.filter(remakeable), rescan = captures.filter(needsRescan);
-  const failed = captures.filter((c) => c.insole?.error);
+  const remake = captures.filter(remakeable), rescan = captures.filter(needsRescan), broke = captures.filter(failed);
   const s = (k) => (k === 1 ? "" : "s");
   const why = {};
   for (const c of remake) why[c.insole.stale_reason] = (why[c.insole.stale_reason] || 0) + 1;
   const reasons = Object.entries(why).map(([k, m]) => `${STALE_SHORT[k] || "it no longer matches"} (${m})`).join("; ");
-  const n = remake.length + failed.length;
-  const headline = [
-    n ? `${n} insole${s(n)} can't be downloaded until made again` : "",
-    rescan.length ? `${rescan.length} insole${s(rescan.length)} can't be downloaded until that foot is scanned again` : "",
-  ].filter(Boolean).join("; ") || "Every insole is up to date.";
+  const n = remake.length + broke.length + rescan.length;
+  const headline = n ? `${n} insole${s(n)} can't be downloaded` : "Every insole is up to date.";
   const lines = [
-    remake.length ? `${remake.length} out of date: ${reasons}.` : "",
-    rescan.length ? `${rescan.length} made from a sole scan with its forefoot rolled onto one edge: made again, that scan `
-      + "makes no insole (it would put a wedge under the raised side), so scan that foot again with the ball of the foot level." : "",
-    failed.length ? `${failed.length} failed the last time; the card says why.` : "",
+    rescan.length ? `${rescan.length} to scan again: the sole scan's forefoot was rolled onto one edge, so it makes no `
+      + "insole (it would put a wedge under the raised side). Scan that foot again with the ball of the foot level; "
+      + `the old scan${s(rescan.length)} stay${rescan.length === 1 ? "s" : ""} in the library.` : "",
+    remake.length ? `${remake.length} out of date, to make again: ${reasons}.` : "",
+    broke.length ? `${broke.length} failed the last time; the card says why.` : "",
   ].filter(Boolean);
-  return { headline, lines, remake, rescan, failed, shown: Boolean(n || rescan.length) };
+  return { headline, lines, remake, rescan, failed: broke, shown: Boolean(n) };
+}
+
+// A sole scan whose forefoot was rolled onto one edge makes no insole (server.rolled_rescan's words): what to do
+// first, then what was found and why, then the retake steps. The library's card (which then offers no Make insole
+// or printed shoe) and the insole's 3-D page both show it so.
+export function rescanHtml(w) {
+  return `<div style="margin:8px 0 0">
+    <p class="hint" style="color:var(--warn);margin:0"><strong>${esc(w.headline)}</strong></p>
+    <p class="hint" style="margin:4px 0 0">${esc(w.detail)} No printed shoe is made from it either.</p>
+    <p class="hint" style="margin:6px 0 2px">Before scanning again:</p>
+    <ol class="hint" style="margin:0;padding-left:1.3em">${(w.steps || []).map((t) => `<li>${esc(t)}</li>`).join("")}</ol></div>`;
 }
