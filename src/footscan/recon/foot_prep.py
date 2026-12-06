@@ -1011,12 +1011,16 @@ def _finish_unloaded(m, info, track, trim_mm, foot: str | None = None):
     trim the leg.
 
     With more than one large piece (each at least ``UNLOADED_OTHER_PIECE`` of the biggest: both feet, or a foot
-    and part of the bed), the biggest isn't simply taken: each is prepared as above and the one whose arch is on
-    ``foot``'s inner side (``_looks_like``) is kept, as with two foam prints. Otherwise the biggest is kept with a
-    warning, as before. Only when that choice is plainly wrong is ``pieces_unclear`` set, so that the studio refuses
-    the scan on arrival (completeness.from_prep): more than one piece looks like ``foot`` (which is this foot?), or
-    the biggest looks like the other foot. A piece whose arch side can't be read (a very flat foot reads level, and
-    so does part of the bed) is not a reason to refuse: that was the usual flat-foot scan, kept before as now.
+    and part of the bed), the biggest isn't simply taken (until 5 Dec 2026 it was, with a warning, and never
+    refused): each is prepared as above and the one whose arch is on ``foot``'s inner side (``_looks_like``) is
+    kept, as with two foam prints. When no single piece looks like ``foot``, ``pieces_unclear`` is set, so that the
+    studio refuses the scan on arrival (completeness.from_prep), if the biggest piece could be the wrong foot: more
+    than one piece looks like ``foot`` (which is this foot?), the biggest looks like the other foot, or two or more
+    pieces are foot-sized (``completeness.foot_sized``: the arrival check's length and width limits). Both feet of
+    someone with very flat feet read level, so neither says which foot it is: two foot-sized pieces are refused
+    whatever their arches say. Only one foot-sized piece (a flat foot beside part of the bed) is no reason to
+    refuse: the biggest is kept with a warning to check it is this foot. (Make insole doesn't refuse: it keeps the
+    biggest and warns, and the warning says not to print it when the arrival check would refuse.)
     """
     m = _densify(m, info)
     largest, other = _largest_piece(m)
@@ -1044,11 +1048,17 @@ def _finish_unloaded(m, info, track, trim_mm, foot: str | None = None):
         pinfo["pieces_note"] = f"the scan had more than one large piece: used the one that looks like a {foot} foot"
         return placed, pinfo
     placed, pinfo, looks = results[0]
-    pinfo["pieces_warning"] = ("the scan had more than one large piece and it isn't clear which is the "
-                               f"{foot or 'chosen'} foot: the biggest was used. Scan again with only this foot in view")
     other_foot = {"left": "right", "right": "left"}.get(foot)
-    if len(match) > 1 or (other_foot is not None and looks == other_foot):
+    feet = sum(completeness.foot_sized(*completeness.outline_size(r[0])) for r in results)
+    if len(match) > 1 or (other_foot is not None and looks == other_foot) or feet > 1:
         pinfo["pieces_unclear"] = True
+        pinfo["pieces_warning"] = ("the scan had more than one large piece that could be a foot and it isn't clear "
+                                   f"which is the {foot or 'chosen'} foot: the biggest was used, and it may be the "
+                                   "wrong foot. Don't print this insole. Scan again with only this foot in view")
+    else:
+        pinfo["pieces_warning"] = ("the scan had more than one large piece, no more than one of them the size of a "
+                                   "foot (the rest may be part of the bed): the biggest was used. Check the outline "
+                                   "is this foot; next time scan with only this foot in view")
     return placed, pinfo
 
 

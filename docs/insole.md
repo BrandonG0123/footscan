@@ -438,15 +438,22 @@ the retake and Import 3D lists under the error. What refuses a scan:
 - **Not one whole foot**: the outline's length or width/length is outside an
   adult foot's (180-330 mm, 0.28-0.50), e.g. both feet caught together. Also
   a sole scan in more than one large piece (the second at least a fifth of
-  the biggest's area) where it isn't clear which piece is this foot: each is
-  prepared and the one whose arch is on this foot's inner side is kept, as
-  with two foam prints. If none does, the biggest is kept with a warning, as
-  before: a very flat foot's arch reads level, so a flat foot beside part of
-  the bed is no reason to refuse. The scan is refused only when the choice is
-  plainly wrong: two pieces both look like this foot, or the biggest looks
-  like the other foot (Make insole keeps the biggest and warns). SYNTHETIC: a right and a 4%
-  bigger left `shaped_foot` side by side, asked for the right, used to keep
-  the left; now the right (tests/test_completeness.py).
+  the biggest's area): each is prepared and the one whose arch is on this
+  foot's inner side is kept, as with two foam prints. Until 5 Dec 2026 the
+  biggest was always kept with a warning and never refused. Now, when no
+  single piece looks like this foot, the scan is refused if the biggest could
+  be the wrong foot: two pieces both look like this foot, the biggest looks
+  like the other foot, or two or more pieces are the size of a foot (those
+  same limits). A very flat foot's arch reads level, so with both flat feet
+  in view neither says which foot it is: refused. With only one foot-sized
+  piece (a flat foot beside part of the bed) the biggest is kept with a
+  warning to check it is this foot, not refused. Make insole doesn't refuse:
+  it keeps the biggest and warns, and says not to print it where the arrival
+  check would refuse. SYNTHETIC (tests/test_completeness.py): a right and a
+  4% bigger left `shaped_foot` side by side, asked for the right, used to
+  keep the left; now the right. Two flat slab feet side by side (one
+  mirrored, 4% bigger): refused; a flat foot beside a 200 x 150 mm slab:
+  kept with a warning.
 - **The studio couldn't prepare it at all** (no foot found on the floor).
 
 The end-shape thresholds were set on SYNTHETIC scans (tests/synth.py's

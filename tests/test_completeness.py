@@ -257,11 +257,12 @@ def test_of_two_feet_in_a_sole_up_scan_the_one_asked_for_is_kept_not_the_biggest
     assert "pieces_note" in info and "pieces_warning" not in info and completeness.from_prep(info) == []
 
 
-@pytest.mark.parametrize("second,foot", [("right", "right"), ("right", "left")])
+@pytest.mark.parametrize("second,foot", [("right", "right"), ("right", "left"), ("left", None)])
 def test_two_large_pieces_with_none_clearly_this_foot_are_refused_on_arrival(second, foot):
     """Two right feet: both look like the right foot asked for (which one?), or neither looks like the left foot
-    asked for and the biggest plainly is a right foot. Either way the scan is refused, with the steps for more
-    than one foot in the scan."""
+    asked for and the biggest plainly is a right foot. A right and a left foot with no foot named: both are
+    foot-sized, so either could be the one wanted. Each way the scan is refused, with the steps for more than one
+    foot in the scan."""
     _, info = foot_prep.prepare_sole_up(_two_feet_side_by_side(second), foot=foot)
     assert info["pieces_unclear"] and "pieces_warning" in info
     refused = completeness.from_prep(info)
@@ -301,6 +302,26 @@ def test_a_flat_foot_beside_part_of_the_bed_is_kept_with_a_warning_not_refused(s
     assert foot_prep._looks_like(placed) is None
     assert not info.get("pieces_unclear") and completeness.from_prep(info) == []
     assert ("pieces_warning" in info) == bool(second)
+    assert "Don't print" not in info.get("pieces_warning", "")
+
+
+@pytest.mark.parametrize("foot", ["right", None])
+def test_two_flat_feet_side_by_side_are_refused_on_arrival_not_the_biggest_kept(foot):
+    """Both feet of someone with very flat feet read level, so neither arch says which foot it is. Two foot-sized
+    pieces (a flat foot and, 130 mm beside it, its mirror image made 4% bigger) could each be the foot wanted:
+    the scan is refused, not the biggest (possibly the other foot) kept with only a warning."""
+    import trimesh
+
+    one = _flat_foot()
+    other = _flat_foot()
+    other.apply_transform(np.diag([1.0, -1.0, 1.0, 1.0]))  # mirrored across its length: the other foot
+    other.apply_scale(1.04)
+    other.apply_translation([0.0, 130.0 - other.bounds[0, 1], 0.0])
+    placed, info = foot_prep.prepare_sole_up(synth.sole_up_capture(trimesh.util.concatenate([one, other])), foot=foot)
+    assert foot_prep._looks_like(placed) is None
+    assert info["pieces_unclear"] and "Don't print this insole" in info["pieces_warning"]
+    refused = completeness.from_prep(info)
+    assert len(refused) == 1 and completeness.retake_advice(refused[0])["code"] == "not_one_foot"
 
 
 def test_open_edges_crossing_the_torn_scan_height_count_for_their_part_below_it():

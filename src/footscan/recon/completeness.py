@@ -174,6 +174,26 @@ def measure(placed, kind: str | None = None) -> dict:
     )
 
 
+def foot_sized(length_mm: float, width_mm: float) -> bool:
+    """Is an outline this long and this wide one adult foot? foot_prep's limits (``FOOT_LENGTH_MM``, ``FOOT_RATIO``
+    of width to length), the same ones Make insole warns with and the arrival check refuses with (``problems``)."""
+    from . import foot_prep
+
+    lo, hi = foot_prep.FOOT_RATIO
+    return (foot_prep.FOOT_LENGTH_MM[0] <= length_mm <= foot_prep.FOOT_LENGTH_MM[1]
+            and lo <= width_mm / max(length_mm, 1e-9) <= hi)
+
+
+def outline_size(placed) -> tuple[float, float]:
+    """A prepared piece's outline seen from above (``insole.silhouette``, turned along its own length): its length
+    and its widest width (mm), measured as ``measure`` measures them."""
+    from .. import insole
+
+    poly = _along_its_length(insole.silhouette(placed))
+    _, y0, _, y1 = poly.bounds
+    return float(y1 - y0), max(_width_at(poly, y) for y in np.arange(y0 + 0.5, y1, 1.0))
+
+
 def problems(m: dict) -> list[str]:
     """What's missing from a scan, in plain words (each ends with what to do), from ``measure``'s result.
 
@@ -196,8 +216,7 @@ def problems(m: dict) -> list[str]:
                    "insole's length and heel cup would be wrong. Scan again, taking the phone round behind the heel.")
     L, W = m["length_mm"], m["width_mm"]
     lo, hi = foot_prep.FOOT_RATIO
-    one_foot = foot_prep.FOOT_LENGTH_MM[0] <= L <= foot_prep.FOOT_LENGTH_MM[1] and lo <= W / max(L, 1e-9) <= hi
-    if not out and not one_foot:
+    if not out and not foot_sized(L, W):
         out.append(f"THIS ISN'T ONE WHOLE FOOT: seen from above the scan is {L:.0f} x {W:.0f} mm, but a foot is about "
                    f"{foot_prep.FOOT_LENGTH_MM[0]:.0f}-{foot_prep.FOOT_LENGTH_MM[1]:.0f} mm long and {lo:.2f}-{hi:.2f} "
                    "times as wide as long. Both feet may have been caught together, or part of the bed or leg. Scan "
