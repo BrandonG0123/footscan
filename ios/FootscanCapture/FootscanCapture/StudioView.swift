@@ -250,7 +250,12 @@ struct StudioView: View {
             }
         }
         .tint(.fsBrand)
-        .sensoryFeedback(.success, trigger: studio.link)
+        // a tap you can feel on connecting to a studio: not on Disconnect, nor when only the address it answered
+        // at changed (Test the connection)
+        .sensoryFeedback(.success, trigger: studio.link) { old, new in
+            guard let new else { return false }
+            return old.map { !$0.isSameStudio(as: new) } ?? true
+        }
     }
 
     /// Connect with the code: the camera, or a screenshot of it.
