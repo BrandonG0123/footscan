@@ -238,10 +238,17 @@ the simulator (see *Tests*).
   so a reading typed to 0.1 lb comes back as typed.
 - **Delete all.** Settings' *Delete all scans* says how many scans haven't
   been sent to the studio, and so will be gone for good.
-- **A link for another studio.** A `footscan-capture://` link (from the
-  Camera app, say) for a studio other than the connected one opens the studio
-  screen and asks *Connect to a different studio?* first, since waiting scans
-  would go there. Disconnect waits while a code is being checked, and a check
+- **A connect link always asks.** A `footscan-capture://` link (from the
+  Camera app, say) opens the studio screen and asks before connecting, since
+  once connected, waiting scans go there by themselves: with no studio
+  connected, *Connect to the studio at (its address)? Scans you send will go
+  there.*; with another studio connected, *Connect to a different studio?*
+  (waiting scans would go there instead). So a link opened by mistake, or sent
+  by someone else, never pairs the phone without a yes. Only the connected
+  studio's own code again (a new key, say) connects without asking, and a code
+  that isn't a studio's says why. A question left unanswered for 5 minutes
+  is dropped. The studio screen's own *Scan* and *Use a screenshot* don't
+  ask: choosing them is the yes. Disconnect waits while a code is being checked, and a check
   that answers after a Disconnect is dropped, so the studio isn't connected
   again behind the person's back.
 - **Sharing a model.** A shared .obj or .usdz is named after its scan (its

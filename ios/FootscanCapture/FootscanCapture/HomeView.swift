@@ -38,7 +38,8 @@ struct RootView: View {
         // The studio's code, read by the iPhone's own Camera app, opens here,
         // whatever is on screen (even the intro, on a brand-new install).
         .onOpenURL { url in
-            // the studio screen shows how it went, or asks first if the code is for a different studio
+            // the studio screen asks before connecting; only the connected studio again (a new key) connects at
+            // once, and a code that isn't a studio's says why
             showStudio = true
             Task { await studio.open(url.absoluteString) }
         }

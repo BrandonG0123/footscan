@@ -175,6 +175,20 @@ struct StudioKeyStorage {
         studio.disconnect() // nothing connected: still counted
         #expect(studio.disconnects == 2)
     }
+
+    // here, with the other test that makes a StudioConnection (its init tidies the saved studio), so the two
+    // don't run at once
+    @MainActor @Test func aLinkOpenedWithNothingConnectedAsksInsteadOfConnecting() async {
+        // a link opened by mistake, or sent by someone else, mustn't pair the phone with a studio by itself:
+        // once paired, waiting scans would go there without anyone saying yes
+        let studio = StudioConnection()
+        studio.link = nil // nothing connected, whatever this simulator has saved (and nothing saved is changed)
+        let code = "footscan-capture://connect?url=https://192.168.1.99:8766&key=k&fp=\(String(repeating: "b", count: 64))"
+        await studio.open(code)
+        #expect(studio.currentSwitch()?.address == "192.168.1.99 (home Wi-Fi)")
+        #expect(studio.currentSwitch()?.code == code)
+        #expect(studio.link == nil && studio.connections == 0)
+    }
 }
 
 // MARK: - a studio with more than one address (home Wi-Fi and Tailscale)
@@ -1413,9 +1427,9 @@ struct DeleteAllWarning {
     }
 }
 
-// MARK: - a link to another studio
+// MARK: - a connect link from outside the app
 
-@Suite("A link to a different studio asks first")
+@Suite("A connect link asks first")
 struct OtherStudioLinks {
     let pinA = String(repeating: "a", count: 64)
     let pinB = String(repeating: "b", count: 64)
@@ -1440,14 +1454,16 @@ struct OtherStudioLinks {
         #expect(!home.isSameStudio(as: link("https://192.168.1.20:8766", fp: pinA))) // one pinned, one not: ask
     }
 
-    @Test func onlyACodeForAnotherStudioIsAskedAbout() {
+    @Test func everyStudioCodeIsAskedAboutExceptTheConnectedStudioAgain() {
         let code = { (address: String, pin: String) in "footscan-capture://connect?url=\(address)&key=k&fp=\(pin)" }
         let home = link("https://192.168.1.20:8766", fp: pinA)
         let other = code("https://192.168.1.99:8766", pinB)
-        #expect(StudioConnection.otherStudio(in: other, connected: nil) == nil)                   // nothing connected yet
-        #expect(StudioConnection.otherStudio(in: code("https://192.168.1.20:8766", pinA), connected: home) == nil) // same one
-        #expect(StudioConnection.otherStudio(in: "not a code", connected: home) == nil)            // connect() says why
-        #expect(StudioConnection.otherStudio(in: other, connected: home) == "192.168.1.99 (home Wi-Fi)")
+        // nothing connected yet: still asked, since once connected waiting scans go there by themselves
+        #expect(StudioConnection.studioToAskAbout(in: other, connected: nil) == "192.168.1.99 (home Wi-Fi)")
+        #expect(StudioConnection.studioToAskAbout(in: code("https://192.168.1.20:8766", pinA), connected: home) == nil) // same one
+        #expect(StudioConnection.studioToAskAbout(in: "not a code", connected: home) == nil)          // connect() says why
+        #expect(StudioConnection.studioToAskAbout(in: "not a code", connected: nil) == nil)
+        #expect(StudioConnection.studioToAskAbout(in: other, connected: home) == "192.168.1.99 (home Wi-Fi)")
     }
 
     @Test func aQuestionLeftUnseenForMinutesIsDropped() {
