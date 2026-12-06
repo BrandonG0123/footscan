@@ -343,11 +343,15 @@ Two more, for the sole scans:
   (below: rested where the sole stands, it reads 1.0 mm, and 2349 0.0 mm).
   A sole scan this rolled is refused when it arrives (see below), and Make
   insole (and `footscan repeat`) makes no insole from one kept before that
-  check: no files, an insole made from it earlier is removed, and the error
-  says why (a first fit never adds posting or correction) with the arrival
-  check's own line and retake steps (`foot_prep.rolled_forefoot_refusal`,
-  from `completeness.rolled_forefoot`, the one rule both use). The other
-  arrival refusals (an end missing, torn) are still warnings here.
+  check: no files, and the error says why (a first fit never adds posting
+  or correction) with the arrival check's own line and retake steps
+  (`foot_prep.rolled_forefoot_refusal`, from `completeness.rolled_forefoot`,
+  the one rule both use). An insole made from such a scan before Make
+  insole refused one (its saved warnings include this one) shows in the
+  studio as out of date and can't be downloaded, with words saying to scan
+  that foot again (`server.insole_stale_reason`, "rolled"); making it again
+  removes it, as any failed make does. The other arrival refusals (an end
+  missing, torn) are still warnings here.
 - A legs-flat scan with **both feet** in it keeps only the chosen foot: the
   two are cut apart down the gap between the shins, and the result says so.
   Where the feet touched, the inner side is missing, which the torn-scan

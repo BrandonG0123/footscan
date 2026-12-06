@@ -1217,8 +1217,11 @@ def make_handler(web_dir: Path = WEB_DIR, data_dir: Path = DATA_DIR, local_check
                     raise FileNotFoundError
                 dmeta = read_json(d / "capture.json")
                 if not insole_downloadable(d, dmeta):
-                    why = STALE_MESSAGES.get(insole_stale_reason(d, dmeta), STALE_MESSAGES[None])
-                    return self.send_json({"error": f"{why} Make the insole again."}, HTTPStatus.CONFLICT)
+                    reason = insole_stale_reason(d, dmeta)
+                    why = STALE_MESSAGES.get(reason, STALE_MESSAGES[None])
+                    # made again, a rolled forefoot's scan makes no insole: its message says to scan again instead
+                    again = "" if reason == "rolled" else " Make the insole again."
+                    return self.send_json({"error": why + again}, HTTPStatus.CONFLICT)
                 f = out / name
                 if not f.is_file():
                     raise FileNotFoundError
@@ -2221,18 +2224,33 @@ STALE_MESSAGES = {
                "default; made again, it gets the generic insole outline (or choose the foot's own).",
     "surface": "This insole's top follows the scan's every bump, from before insoles had a smooth designed footbed "
                "(its arch measured from the scan); made again, it gets the designed top.",
+    "rolled": "This insole was made from a sole scan whose forefoot was rolled onto one edge, before Make insole "
+              "refused such a scan: it would put a wedge under the raised side (posting), which a first fit never "
+              "has, so it can't be downloaded. Made again, no insole is made from this scan: scan this foot again "
+              "with the ball of the foot level.",
     None: "This insole can't be downloaded: the last attempt failed, or it no longer matches.",
 }
 
 
+def _made_from_a_rolled_forefoot(ins: dict) -> bool:
+    """Was this insole made from a sole scan whose forefoot was rolled onto one edge, before Make insole refused one
+    (foot_prep.rolled_forefoot_refusal)? Its saved warnings say so: the preparation's plausibility check warned
+    about the roll in these words from 28 Oct 2026, before any insole that is current for the preparation now
+    (foot_prep.prep_version, 25 Nov) was made. Its fill under the raised side of the ball is a wedge: posting."""
+    return any(str(w).startswith("THE FOREFOOT WAS ROLLED ONTO ONE EDGE") for w in ins.get("warnings") or [])
+
+
 def insole_stale_reason(folder: Path, meta: dict) -> str | None:
-    """Why this capture's insole is stale: "model" (the foot's model was replaced or rebuilt since), "shoe" (the
+    """Why this capture's insole is stale: "rolled" (made from a sole scan with a rolled forefoot, which Make insole
+    refuses now), "model" (the foot's model was replaced or rebuilt since), "shoe" (the
     shoe it was cut to, a saved shoe or a shoe's scan, changed or is gone), "prep" (the way a sole scan is
     prepared changed), "outline" (cut to the foot's outline by the old default), "surface" (its top isn't the shape
     the studio makes now, STUDIO_SURFACE), or None (it isn't, or there's no successful insole)."""
     ins = meta.get("insole") or {}
     if not ins or "error" in ins:
         return None
+    if _made_from_a_rolled_forefoot(ins):
+        return "rolled"
     try:
         if ins.get("source") != source_stamp(insole_source(folder, meta)):
             return "model"

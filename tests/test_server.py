@@ -1573,8 +1573,11 @@ def test_make_insole_refuses_a_sole_scan_with_a_rolled_forefoot_and_keeps_no_ear
         assert call(f"{op}/api/captures/{cid}/mesh?ext=obj&up=y", "PUT", scan, obj)[0] == 200
     monkeypatch.setattr(foot_prep, "rolled_forefoot_refusal", lambda info, kind: None)       # before this rule
     assert "error" not in body(call(f"{op}/api/captures/{rolled}/insole", "POST", {"length_mm": 270}))
-    assert call(f"{op}/api/captures/{rolled}/insole/insole.3mf")[0] == 200
     monkeypatch.undo()
+    # even before it is made again, that insole isn't offered: its warning says the forefoot was rolled
+    assert call(f"{op}/api/captures/{rolled}/insole/insole.3mf")[0] == 409
+    listed = [c for c in body(call(f"{op}/api/captures")) if c["capture_id"] == rolled][0]
+    assert listed["insole"]["stale_reason"] == "rolled"
 
     st, raw, _ = call(f"{op}/api/captures/{rolled}/insole", "POST", {"length_mm": 270})
     assert st == 200, raw
@@ -1884,6 +1887,33 @@ def test_a_sole_scans_insole_made_by_an_earlier_preparation_is_stale_until_made_
 
     assert call(f"{op}/api/captures/{cid}/insole", "POST", {})[0] == 200
     assert call(f"{op}/api/captures/{cid}/insole/insole.3mf")[0] == 200
+
+
+def test_an_insole_made_from_a_rolled_forefoot_before_make_insole_refused_one_cant_be_downloaded(servers):
+    """An insole made from a sole scan with a rolled forefoot before Make insole refused such a scan carries the
+    preparation's warning about it: it is a wedge under the raised side (posting), so it is listed as out of date
+    and its files aren't offered, with words that say to scan again (made again, the scan makes no insole). One
+    without that warning, made the same way (a SYNTHETIC sole-up scan), still downloads."""
+    op, _, data = servers
+    cid = _new_sole_capture(op, "right")
+    assert call(f"{op}/api/captures/{cid}/mesh?ext=obj&up=y", "PUT", _sole_up_obj("right"),
+                {"Content-Type": "application/octet-stream"})[0] == 200
+    assert call(f"{op}/api/captures/{cid}/insole", "POST", {})[0] == 200
+    assert call(f"{op}/api/captures/{cid}/insole/insole.3mf")[0] == 200
+    listed = [c for c in body(call(f"{op}/api/captures")) if c["capture_id"] == cid][0]
+    assert not listed["insole"].get("stale")
+
+    meta_file = data / "captures" / cid / "capture.json"
+    meta = json.loads(meta_file.read_text())
+    meta["insole"]["warnings"].insert(0, "THE FOREFOOT WAS ROLLED ONTO ONE EDGE: one side of the ball of the foot is "
+                                         "9 mm higher than the other. Don't print this insole.")  # as it warned then
+    meta_file.write_text(json.dumps(meta))
+    listed = [c for c in body(call(f"{op}/api/captures")) if c["capture_id"] == cid][0]
+    assert listed["insole"]["stale"] is True and listed["insole"]["stale_reason"] == "rolled"
+    assert "scan this foot again" in listed["insole"]["stale_message"]
+    st, raw, _ = call(f"{op}/api/captures/{cid}/insole/insole.3mf")
+    assert st == 409 and "rolled onto one edge" in json.loads(raw)["error"]
+    assert "Make the insole again" not in json.loads(raw)["error"]
 
 
 def test_kinds_the_check_doesnt_read_are_kept_as_before(servers):

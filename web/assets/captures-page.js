@@ -34,6 +34,7 @@ const needsAttention = (c) => Boolean(c.insole?.stale || c.insole?.error);
 const STALE_SHORT = {
   model: "the 3D model was replaced or rebuilt", shoe: "the shoe it was cut to was saved again or removed",
   prep: "the way sole scans are prepared has changed", outline: "cut to the foot's own outline, from before the generic outline",
+  rolled: "made from a scan with a rolled forefoot: scan that foot again",
 };
 
 function renderAttention() {
@@ -403,8 +404,9 @@ function clogHtml(c) {
 // First-fit insole: not a medical device; no posting; walking-only until a clinician signs the sheet.
 function insoleHtml(id, r) {
   if (r.error) return `<p class="hint" style="color:var(--warn);margin:8px 0 0">${esc(r.error)}</p>`;
+  // a rolled forefoot's scan makes no insole when made again: its message says to scan again instead
   if (r.stale) return `<p class="hint" style="color:var(--warn);margin:8px 0 0">${esc(r.stale_message || "This insole no longer matches what it was made from.")}
-    Press Remake insole to make it again.</p>`;
+    ${r.stale_reason === "rolled" ? "" : "Press Remake insole to make it again."}</p>`;
   const base = `/api/captures/${encodeURIComponent(id)}/insole/`;
   const warn = (r.warnings || []).map((w) => `<li>${esc(w.charAt(0).toUpperCase() + w.slice(1))}</li>`).join("");
   return `<div class="card" style="margin-top:10px;padding:12px">
