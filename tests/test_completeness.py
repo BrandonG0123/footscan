@@ -390,6 +390,49 @@ def test_toe_tips_of_a_scan_open_across_the_toes_is_read_not_a_crash():
     assert completeness._toe_tips(box) == pytest.approx(1.0, abs=0.05)
 
 
+def test_toe_tips_of_a_toe_whose_cut_is_open_on_both_sides_reads_its_top_with_its_sole():
+    """SYNTHETIC open-sided toe: a flat sole (z = 0) whose front comes to a point at x = 0, and 20 mm above it a
+    strip of guessed top from x = 5 to 15, with no sides between them. Each cut across it is two open runs, the
+    sole's spanning x = 0 and the top's not: both are the toe's, so it reads as thick at the front as further back,
+    not as a sole with nothing on it."""
+    import trimesh
+
+    sole = trimesh.Trimesh([[-20, 0, 0], [20, 0, 0], [20, 240, 0], [0, 255, 0], [-20, 240, 0]],
+                           [[0, 1, 2], [0, 2, 4], [4, 2, 3]], process=False)
+    top = trimesh.Trimesh([[5, 0, 20], [15, 0, 20], [15, 252, 20], [5, 252, 20]], [[0, 1, 2], [0, 2, 3]],
+                          process=False)
+    toe = trimesh.util.concatenate([synth.refined(sole, 4.0), synth.refined(top, 4.0)])
+    assert completeness._toe_tips(toe) == pytest.approx(1.0, abs=0.01)
+
+
+class _Cut:
+    """Stands in for a prepared foot whose cuts (``section``) are always ``path``: its points are ``vertices``."""
+
+    def __init__(self, vertices, path):
+        self.vertices, self._path = np.asarray(vertices, dtype=float), path
+
+    def section(self, **_):
+        return self._path
+
+
+def test_toe_tips_reads_no_point_that_no_line_of_the_cut_uses():
+    """A cut whose one loop (x 10 to 30, 20 mm thick) is beside a stray point at the front-most toe's x that no line
+    uses: the stray point isn't a piece of no thickness, so the loop is read."""
+    from trimesh.path import Path3D
+    from trimesh.path.entities import Line
+
+    pts = [[10, 0, 0], [30, 0, 0], [30, 0, 20], [10, 0, 20], [0, 0, 0]]
+    path = Path3D(entities=[Line([0, 1, 2, 3, 0])], vertices=pts, process=False)
+    assert completeness._toe_tips(_Cut([[0, 100, 0], [10, 0, 0]], path)) == pytest.approx(1.0)
+
+
+def test_toe_tips_of_a_cut_with_points_and_no_lines_is_none_not_a_crash():
+    from trimesh.path import Path3D
+
+    path = Path3D(entities=[], vertices=[[0, 0, 0], [10, 0, 5]], process=False)
+    assert completeness._toe_tips(_Cut([[0, 100, 0], [10, 0, 0]], path)) is None
+
+
 def test_toe_tips_reads_only_the_piece_in_line_with_the_front_most_toe():
     """SYNTHETIC: a 20 mm thick block (the foot) and beside it a separate 60 mm tall block that stops 20 mm short of
     it (another foot, or toes apart). 30 mm back from the front the cut crosses both; read across both it was

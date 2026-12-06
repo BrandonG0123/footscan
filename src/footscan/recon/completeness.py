@@ -128,8 +128,8 @@ def _toe_tips(placed) -> float | None:
     guessed top of long triangles is read where it is, not where its corners happen to be; toes laid flat or still
     raised read the same. At both cuts only the piece of the cross-section in line with the front-most point is
     read (the toe that reaches furthest), not separate toes or anything else the cut crosses, whether that piece is
-    a closed loop or an open run where the scan is open. None when either
-    cut finds no surface (too short to be toes)."""
+    a closed loop or open runs where the scan is open. None when either cut finds no surface (too short to be
+    toes)."""
     from .. import insole
 
     V = np.asarray(placed.vertices)
@@ -144,14 +144,30 @@ def _toe_tips(placed) -> float | None:
         # cut whose span across the foot holds that toe's x, else the nearest. Toes scanned apart from each other,
         # or the other foot beside this one, are other pieces, and their tops and bottoms aren't this toe's. A piece
         # is a closed loop or, where the scan is open across the cut, an open run of the cut: so a toe whose own
-        # cut is open is still read, not a closed loop of something else beside it.
+        # cut is open is still read, not a closed loop of something else beside it. Where that toe's cut is open,
+        # it can come in more than one run (the sole under the toe, and the guessed top apart from it where both
+        # sides are open), so the other open runs across the same span are read with it. Pieces are built from the
+        # cut's lines only: a point no line uses isn't a piece.
         import trimesh
 
         P = np.asarray(cut.vertices)
-        edges = np.concatenate([np.column_stack([e.points[:-1], e.points[1:]]) for e in cut.entities])
-        pieces = [P[c] for c in trimesh.graph.connected_components(edges, nodes=np.arange(len(P)), min_len=1)]
-        off = np.array([max(d[:, 0].min() - x_front, x_front - d[:, 0].max(), 0.0) for d in pieces])
-        z = np.concatenate([d[:, 2] for d, o in zip(pieces, off) if o == off.min()])
+        lines = [np.column_stack([e.points[:-1], e.points[1:]]) for e in cut.entities if len(e.points) > 1]
+        if not lines:
+            return None
+        edges = np.concatenate(lines)
+        degree = np.bincount(edges.ravel(), minlength=len(P))
+        pieces = [(P[c], bool((degree[c] == 2).all()))  # (its points, closed: every point joins two lines)
+                  for c in trimesh.graph.connected_components(edges, min_len=2)]
+        if not pieces:
+            return None
+        off = np.array([max(d[:, 0].min() - x_front, x_front - d[:, 0].max(), 0.0) for d, _ in pieces])
+        read = [i for i in range(len(pieces)) if off[i] == off.min()]
+        if not any(pieces[i][1] for i in read):
+            lo = min(pieces[i][0][:, 0].min() for i in read)
+            hi = max(pieces[i][0][:, 0].max() for i in read)
+            read += [i for i, (d, closed) in enumerate(pieces)
+                     if i not in read and not closed and d[:, 0].min() <= hi and d[:, 0].max() >= lo]
+        z = np.concatenate([pieces[i][0][:, 2] for i in read])
         return float(z.max() - z.min())
 
     tip, body = thick(END_PROBE_MM), thick(TOE_BODY_MM)
