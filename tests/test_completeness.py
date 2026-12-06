@@ -353,6 +353,44 @@ def test_a_flat_foot_beside_a_piece_that_reads_as_the_other_foot_is_kept_with_a_
     assert "look like a left foot" in info["pieces_warning"] and "Don't print" not in info["pieces_warning"]
 
 
+def test_a_flat_foot_beside_two_pieces_that_read_as_the_other_foot_is_refused_on_arrival():
+    """SYNTHETIC: the flat slab foot made 4% bigger (its arch reads level) and, beside it, two shaped left feet, with
+    the right foot asked for. One person has one other foot: a second piece reading as it means something else is in
+    the scan, so the biggest is not taken to be this foot; three foot-sized pieces are refused."""
+    import trimesh
+
+    one, lefts = _flat_foot(), [synth.shaped_foot("left"), synth.shaped_foot("left")]
+    one.apply_scale(1.04)
+    for i, other in enumerate(lefts, 1):
+        other.apply_translation([0.0, 130.0 * i - other.bounds[0, 1], 0.0])
+    placed, info = foot_prep.prepare_sole_up(synth.sole_up_capture(trimesh.util.concatenate([one, *lefts])),
+                                             foot="right")
+    assert foot_prep._looks_like(placed) is None
+    assert info["pieces_unclear"] and "Don't print this insole" in info["pieces_warning"]
+    refused = completeness.from_prep(info)
+    assert len(refused) == 1 and completeness.retake_advice(refused[0])["code"] == "not_one_foot"
+
+
+def test_a_piece_whose_outline_shapely_cant_work_with_counts_as_not_foot_sized_not_a_crash(monkeypatch):
+    """SYNTHETIC right and 4% bigger left shaped feet, no foot named, with shapely failing (GEOSException, which is
+    not a ValueError) on every piece's outline after the first. The preparation doesn't fail: that piece isn't
+    counted as a foot, so the biggest is kept with a warning."""
+    import shapely.errors
+
+    measure, calls = completeness.outline_size, []
+
+    def first_only(placed):
+        calls.append(1)
+        if len(calls) > 1:
+            raise shapely.errors.GEOSException("TopologyException: side location conflict")
+        return measure(placed)
+
+    monkeypatch.setattr(completeness, "outline_size", first_only)
+    _, info = foot_prep.prepare_sole_up(_two_feet_side_by_side("left"))
+    assert len(calls) == 2
+    assert not info.get("pieces_unclear") and "pieces_warning" in info
+
+
 def test_a_piece_whose_outline_cant_be_measured_counts_as_not_foot_sized_not_a_crash(monkeypatch):
     """SYNTHETIC right and 4% bigger left shaped feet, no foot named, with every piece's outline after the first
     unmeasurable (as one with almost nothing near the floor is: insole.silhouette refuses it). The preparation
