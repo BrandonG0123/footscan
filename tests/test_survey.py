@@ -63,6 +63,20 @@ def test_invalid_answers(patch):
         validate({**BASE, **patch})
 
 
+@pytest.mark.parametrize("patch,qid,message", [
+    ({"conditions": ["none", "diabetes"]}, "conditions", "'None of these' can't be ticked with another answer."),
+    ({"goals": ["comfort", "support", "fit"]}, "goals", "Pick up to 2."),
+    ({"arch": "wobbly"}, "arch", "That isn't one of the answers here. Please pick one again."),
+    ({"goals": ["comfort", "wings"]}, "goals", "Some of those aren't answers here. Please tick them again."),
+    ({"weight_kg": 5}, "weight_kg", "Enter a number between 20 and 300."),
+    ({"weight_kg": "heavy"}, "weight_kg", "Please enter a number."),
+])
+def test_refused_answers_say_why_in_plain_words_the_scan_page_shows_as_they_are(patch, qid, message):
+    with pytest.raises(SurveyError) as e:
+        validate({**BASE, **patch})
+    assert e.value.errors[qid] == message
+
+
 @pytest.mark.parametrize("condition", ["diabetes", "numbness", "circulation", "wounds"])
 def test_high_risk_conditions_block(condition):
     r = evaluate(validate({**BASE, "conditions": [condition, "arthritis"]}), ["right"])

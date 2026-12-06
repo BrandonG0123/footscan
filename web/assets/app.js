@@ -144,22 +144,26 @@ function renderSection() {
         const checked = q.type === "single" ? a === v : (a || []).includes(v);
         return `<label class="choice"><input type="${type}" name="${q.id}" value="${esc(v)}"${checked ? " checked" : ""}><span>${esc(label)}</span></label>`;
       }).join("");
-      return `<fieldset class="q" data-q="${q.id}"><legend>${esc(q.label)}</legend>${hint}<div class="choices">${opts}</div><p class="q-error"></p></fieldset>`;
+      return `<fieldset class="q" data-q="${q.id}"><legend>${esc(q.label)}</legend>${hint}${qError(q)}<div class="choices">${opts}</div></fieldset>`;
     }
     if (q.type === "confirm") {
-      return `<div class="q" data-q="${q.id}"><label class="confirm"><input type="checkbox" name="${q.id}"${a ? " checked" : ""}><span>${esc(q.label)}</span></label><p class="q-error"></p></div>`;
+      return `<div class="q" data-q="${q.id}">${qError(q)}<label class="confirm"><input type="checkbox" name="${q.id}"${a ? " checked" : ""}><span>${esc(q.label)}</span></label></div>`;
     }
     const attrs = q.type === "number"
       ? `type="number" inputmode="decimal" min="${q.min}" max="${q.max}" step="0.1"`
       : `type="text" maxlength="${q.max || 200}"`;
     return `<div class="q field" data-q="${q.id}"><label class="q-label" for="q-${q.id}">${esc(q.label)}</label>${hint}
-      <input id="q-${q.id}" name="${q.id}" ${attrs} value="${esc(a ?? "")}"><p class="q-error"></p></div>`;
+      ${qError(q)}<input id="q-${q.id}" name="${q.id}" ${attrs} value="${esc(a ?? "")}"></div>`;
   }).join("");
   // Answers kept from an earlier visit to this part come back ticked: turn off the boxes past a limit again.
   for (const q of section.questions) if (q.type === "multi") applyMaxSelect(q);
   syncVisibility();
   show("survey", "survey", dir);
 }
+
+// A question's error line sits under its title, where it is seen before the answers (a long list of boxes would
+// push a line under them off the screen). Its id ties it to the question's inputs (aria-describedby).
+const qError = (q) => `<p class="q-error" id="q-error-${q.id}"></p>`;
 
 // With max_select boxes ticked, the rest of that question's boxes are turned off until one is unticked.
 function applyMaxSelect(q) {
@@ -201,8 +205,7 @@ $("survey-form").addEventListener("change", (e) => {
     applyMaxSelect(q);
   }
   const el = e.target.closest(".q");
-  el?.classList.remove("invalid");
-  if (el) el.querySelector(".q-error").textContent = "";
+  if (el) markQuestion(el, "");
   syncVisibility();
 });
 
@@ -229,23 +232,47 @@ function showServerFieldErrors(fields) {
   const errors = {};
   for (const q of flow.sections[at].questions) {
     const msg = fields[q.id];
-    if (msg) errors[q.id] = msg === "required" ? "Please answer this one." : `Please check this answer: ${msg}.`;
+    if (msg) errors[q.id] = msg === "required" ? "Please answer this one." : msg;   // survey.py's own plain words
   }
   showErrors(errors);
-  $("survey-error").textContent = "Please answer the questions marked in red.";
+  $("survey-error").textContent = CHECK_BELOW;
   return true;
 }
 
+const CHECK_BELOW = "Please check the answers marked below.";
+
+// Marks one question as needing another look (msg) or not (""): its line under the title, and on its inputs
+// aria-invalid and aria-describedby, so a screen reader says what is wrong when the input is reached.
+function markQuestion(el, msg) {
+  el.classList.toggle("invalid", !!msg);
+  const line = el.querySelector(".q-error");
+  line.textContent = msg;
+  for (const input of el.querySelectorAll("input")) {
+    if (msg) {
+      input.setAttribute("aria-invalid", "true");
+      input.setAttribute("aria-describedby", line.id);
+    } else {
+      input.removeAttribute("aria-invalid");
+      input.removeAttribute("aria-describedby");
+    }
+  }
+}
+
+// The first question with a problem is brought to the top of the screen (its scroll-margin keeps it clear of the
+// sticky header) and its first input takes the focus, so the message is seen and heard, not left under the
+// Back/Next bar.
 function showErrors(errors) {
   let first = null;
   for (const el of $("survey-form").querySelectorAll(".q")) {
-    const msg = errors[el.dataset.q];
-    el.classList.toggle("invalid", !!msg);
-    el.querySelector(".q-error").textContent = msg || "";
+    const msg = errors[el.dataset.q] || "";
+    markQuestion(el, msg);
     if (msg) fx.shake(el);
     if (msg && !first) first = el;
   }
-  first?.scrollIntoView({ block: "center", behavior: "smooth" });
+  if (!first) return;
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  first.scrollIntoView({ block: "start", behavior: still ? "auto" : "smooth" });
+  first.querySelector("input:not(:disabled)")?.focus({ preventScroll: true });
 }
 
 $("btn-survey-back").addEventListener("click", () => {
@@ -260,7 +287,7 @@ $("btn-survey-next").addEventListener("click", async () => {
   const errors = sectionErrors();
   showErrors(errors);
   if (Object.keys(errors).length) {
-    $("survey-error").textContent = "Please answer the questions marked in red.";
+    $("survey-error").textContent = CHECK_BELOW;
     return;
   }
   if (flow.sectionIndex < flow.sections.length - 1) {

@@ -1,0 +1,28 @@
+// The scan page's questions (web/assets/app.js) when an answer needs another look, from the page's own checks or
+// from the studio's (src/footscan/survey.py validate). app.js runs the whole page on import, so these read its source.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+
+const read = (p) => readFileSync(new URL(`../../${p}`, import.meta.url), "utf8").replace(/\s+/g, " ");
+const app = read("web/assets/app.js");
+
+test("a question's error line sits under its title, before its answers, with an id the inputs point to", () => {
+  assert.match(app, /const qError = \(q\) => `<p class="q-error" id="q-error-\$\{q\.id\}"><\/p>`/);
+  assert.match(app, /<legend>\$\{esc\(q\.label\)\}<\/legend>\$\{hint\}\$\{qError\(q\)\}<div class="choices">/);
+  assert.match(app, /\$\{hint\} \$\{qError\(q\)\}<input id="q-/);
+  assert.doesNotMatch(app, /<\/div><p class="q-error"><\/p>/);
+  assert.match(app, /input\.setAttribute\("aria-invalid", "true"\); input\.setAttribute\("aria-describedby", line\.id\);/);
+});
+
+test("the first question with a problem is scrolled to the top, clear of the header, and its first input focused", () => {
+  assert.match(app, /first\.scrollIntoView\(\{ block: "start"/);
+  assert.match(app, /first\.querySelector\("input:not\(:disabled\)"\)\?\.focus\(\{ preventScroll: true \}\)/);
+  assert.match(read("web/index.html"), /\.q \{ scroll-margin-top: \d+px;/);
+});
+
+test("the line under the form doesn't rely on colour, and the studio's words are shown as they are", () => {
+  assert.doesNotMatch(app, /marked in red/);
+  assert.match(app, /const CHECK_BELOW = "Please check the answers marked below\.";/);
+  assert.doesNotMatch(app, /Please check this answer: \$\{msg\}/);
+});

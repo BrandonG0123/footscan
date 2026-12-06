@@ -134,7 +134,10 @@ def applies(q: dict, answers: dict) -> bool:
 
 
 def validate(raw: dict) -> dict:
-    """Clean a submitted survey. Unknown and non-applicable answers are dropped."""
+    """Clean a submitted survey. Unknown and non-applicable answers are dropped.
+
+    A refused answer's message is shown on the scan page under its question, as it is: plain words a person can act
+    on, never an internal value. "required" is the one code (the page says "Please answer this one.")."""
     if not isinstance(raw, dict):
         raise SurveyError({"survey": "expected an object"})
     out: dict = {}
@@ -153,17 +156,18 @@ def validate(raw: dict) -> dict:
         t = q["type"]
         if t == "single":
             if value not in opts:
-                errors[qid] = "not a valid option"
+                errors[qid] = "That isn't one of the answers here. Please pick one again."
                 continue
         elif t == "multi":
             if not isinstance(value, list) or len(set(value)) != len(value) or not set(value) <= opts:
-                errors[qid] = "not valid options"
+                errors[qid] = "Some of those aren't answers here. Please tick them again."
                 continue
             if q.get("exclusive") in value and len(value) > 1:
-                errors[qid] = f"'{q['exclusive']}' can't be combined with other answers"
+                label = dict(q["options"])[q["exclusive"]]
+                errors[qid] = f"'{label}' can't be ticked with another answer."
                 continue
             if q.get("max_select") and len(value) > q["max_select"]:
-                errors[qid] = f"pick at most {q['max_select']}"
+                errors[qid] = f"Pick up to {q['max_select']}."
                 continue
             value = [o[0] for o in q["options"] if o[0] in value]
         elif t == "text":
@@ -176,10 +180,10 @@ def validate(raw: dict) -> dict:
             try:
                 value = float(value)
             except (TypeError, ValueError):
-                errors[qid] = "must be a number"
+                errors[qid] = "Please enter a number."
                 continue
             if not q["min"] <= value <= q["max"]:
-                errors[qid] = f"must be between {q['min']} and {q['max']}"
+                errors[qid] = f"Enter a number between {q['min']:g} and {q['max']:g}."
                 continue
         elif t == "confirm":
             value = True
