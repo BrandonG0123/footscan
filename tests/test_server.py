@@ -2865,6 +2865,7 @@ def test_whose_foot_splits_names_at_a_byte_order_mark_as_the_studio_pages_do():
 
     assert people.person_of({"person": "\ufeffAna\ufeffLee"}) == "ana lee"
     assert people.person_of({"person": "Ana\x1fLee\x85"}) == "ana lee"
+    assert "\ufeff" not in people.person_of.__doc__ and "(\\ufeff)" in people.person_of.__doc__  # written, not a BOM
 
 
 def test_a_second_persons_smaller_foot_is_kept_and_only_compared_with_their_own(servers):
