@@ -260,6 +260,17 @@ struct SoleUpCheck {
         let corner = m.inMillimetres().points[2]
         #expect(abs(corner.x - 100) < 1e-9 && corner.y == 0 && abs(corner.z - 100) < 1e-9)
     }
+
+    @Test(arguments: ["nan 0 0", "0 inf 0", "0 0 -inf", "1e300 0 0", "0 2000000 0"])
+    func aCornerThatIsNotAUsablePositionIsAnErrorNotACrash(_ corner: String) throws {
+        // welding turns each corner into whole thousandths of a millimetre: not a number, or one this far out,
+        // used to crash that conversion
+        let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).obj")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try "v 0 0 0\nv 0.1 0 0\nv \(corner)\nf 1 2 3\n".write(to: url, atomically: true, encoding: .utf8)
+        #expect(throws: ScanCheck.Mesh.ReadError.self) { try ScanCheck.Mesh.readOBJ(url) }
+        #expect(throws: ScanCheck.Mesh.ReadError.self) { try ScanCheck.run(obj: url, kind: .soleUp) }
+    }
 }
 
 @Suite("Phone's own scan check: things on a table")

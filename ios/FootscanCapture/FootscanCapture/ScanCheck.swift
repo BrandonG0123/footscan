@@ -88,8 +88,20 @@ extension ScanCheck {
 
         enum ReadError: LocalizedError {
             case empty
-            var errorDescription: String? { "The model has no triangles in it." }
+            case badPoint(String)
+            var errorDescription: String? {
+                switch self {
+                case .empty: "The model has no triangles in it."
+                case .badPoint(let line): "The model has a corner that isn't a usable position (\(line))."
+                }
+            }
         }
+
+        /// No corner of a model is further than this from its origin, in its own units (Object Capture's are metres;
+        /// a model in millimetres is still well inside). Past it, or not a number at all ("nan", "inf" read as
+        /// Doubles), the file is broken: welded() turns positions into whole thousandths of a millimetre, and a
+        /// number that size or not a number at all would crash that conversion.
+        static let farthestCorner = 1_000_000.0
 
         /// Only the shape: `v` lines and the position index of each `f` corner (texture and normal indices
         /// are skipped; a face with more than three corners becomes a fan of triangles).
@@ -101,6 +113,9 @@ extension ScanCheck {
                 let p = line.split(whereSeparator: { $0 == " " || $0 == "\t" })
                 if p.first == "v" {
                     guard p.count >= 4, let x = Double(p[1]), let y = Double(p[2]), let z = Double(p[3]) else { continue }
+                    guard [x, y, z].allSatisfy({ $0.isFinite && abs($0) <= farthestCorner }) else {
+                        throw ReadError.badPoint(String(line.prefix(80)))
+                    }
                     points.append(Vec(x, y, z))
                 } else if p.first == "f" {
                     let corners: [Int] = p.dropFirst().compactMap { token in
