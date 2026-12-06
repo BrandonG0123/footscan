@@ -43,6 +43,22 @@ function evaluateStop() {
   return null;
 }
 
+// Day 1 as a person says it ("Wednesday 9 December"), for a start date still to come.
+function dayOneWords(start) {
+  const [y, m, d] = String(start).split("-").map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
+}
+
+// The line under the start date: what to do before any day can be filled in, or when day 1 opens.
+function startMessage(today) {
+  if (state.stopped) return "";
+  if (!state.start) {
+    return state.reviews.length ? "Pick the day you start wearing it again." : "Pick the day you start wearing it.";
+  }
+  if (today != null && today < 1) return `Day 1 opens on ${dayOneWords(state.start)}.`;
+  return "";
+}
+
 function render() {
   $("revision").value = state.revision;
   $("start").value = state.start;
@@ -55,12 +71,14 @@ function render() {
   $("btn-reset").title = state.stopped ? "See a doctor first, then use the button above" : "";
 
   const today = dayNumber();
+  $("start-msg").textContent = startMessage(today);
   const html = [];
   for (let d = 1; d <= 14; d++) {
     const [, , label] = targetFor(d);
     const e = state.days[d] || {};
     const future = today != null && d > today;
-    const locked = !!state.stopped || future;
+    // No start date, no day to fill in: a day's hours only mean something against the plan for that day.
+    const locked = !!state.stopped || future || !state.start;
     const over = e.hours != null && e.hours !== "" && Number(e.hours) > hoursCap(label);
     const persistentOnce = e.skin === "persistent";
     html.push(`<div class="card day${d === today ? " today" : ""}${locked ? " locked" : ""}">
@@ -131,7 +149,10 @@ $("btn-reset").addEventListener("click", () => {
 });
 
 const signedOff = () => $("reviewed-ack").checked && !!$("reviewer").value.trim();
-const syncResume = () => ($("btn-resume").disabled = !signedOff());
+const syncResume = () => {
+  $("btn-resume").disabled = !signedOff();
+  $("resume-hint").hidden = signedOff();       // why the button is off, while it is
+};
 $("reviewer").addEventListener("input", syncResume);
 $("reviewed-ack").addEventListener("change", syncResume);
 $("btn-resume").addEventListener("click", () => {
@@ -146,6 +167,8 @@ $("btn-resume").addEventListener("click", () => {
   $("stop").querySelector("details").open = false;
   syncResume();
   save(); render();
+  // The start date was cleared with the days: take the person to it, with the line under it saying what to do.
+  $("start").focus();
 });
 
 render();

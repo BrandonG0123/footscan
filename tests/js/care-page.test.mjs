@@ -14,16 +14,18 @@ function el(id) {
     addEventListener(type, fn) { (handlers[type] ||= []).push(fn); },
     fire(type, extra = {}) { for (const fn of handlers[type] || []) fn({ target: this, ...extra }); },
     querySelector() { return null; },
+    focus() { globalThis.document.activeElement = this; },
   };
 }
 
 async function loadPage(saved) {
-  const ids = ["revision", "start", "stop", "stop-reason", "btn-reset", "days", "ramp", "reviewer", "reviewed-ack", "btn-resume"];
+  const ids = ["revision", "start", "start-msg", "stop", "stop-reason", "btn-reset", "days", "ramp", "reviewer", "reviewed-ack",
+    "btn-resume", "resume-hint"];
   const els = Object.fromEntries(ids.map((id) => [id, el(id)]));
   const details = el("details");
   els.stop.querySelector = (sel) => (sel === "details" ? details : null);
   const store = new Map(saved ? [["footscan.breakin.v1", JSON.stringify(saved)]] : []);
-  globalThis.document = { getElementById: (id) => els[id] ?? null };
+  globalThis.document = { getElementById: (id) => els[id] ?? null, activeElement: null };
   globalThis.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) };
   globalThis.matchMedia = () => ({ matches: true });
   globalThis.confirm = () => true;
@@ -84,4 +86,55 @@ test("the day number counts calendar days, also across the clocks going forward"
   // ... and back (2027-11-07, a 25-hour day).
   assert.equal(mod.dayNumber("2027-11-06", new Date(2027, 10, 8, 23, 59)), 3);
   assert.equal(mod.dayNumber("", new Date()), null);
+});
+
+// Every day's inputs carry "disabled" in the list the page wrote.
+const allLocked = (els) => (els.days.innerHTML.match(/ disabled/g) || []).length === 14 * 3;
+
+test("starting again takes the person to the start date, says to pick it, and keeps the days shut until it is set", async () => {
+  const { els } = await loadPage({ start: "2027-01-04", days: { 2: { pain: "yes" } } });
+  signOff(els, "Dr A, podiatrist");
+  els["btn-resume"].fire("click");
+  assert.equal(document.activeElement, els.start);
+  assert.equal(els["start-msg"].textContent, "Pick the day you start wearing it again.");
+  assert.ok(allLocked(els), "days open with no start date");
+  const ago = new Date();
+  ago.setDate(ago.getDate() - 2);            // started two days ago: today is day 3, days 1 to 3 open
+  els.start.value = `${ago.getFullYear()}-${String(ago.getMonth() + 1).padStart(2, "0")}-${String(ago.getDate()).padStart(2, "0")}`;
+  els.start.fire("change");
+  assert.equal(els["start-msg"].textContent, "");
+  assert.ok(!allLocked(els));
+});
+
+test("a start date still to come says when day 1 opens", async () => {
+  const { els } = await loadPage(null);
+  assert.equal(els["start-msg"].textContent, "Pick the day you start wearing it.");
+  const soon = new Date();
+  soon.setDate(soon.getDate() + 3);
+  const iso = `${soon.getFullYear()}-${String(soon.getMonth() + 1).padStart(2, "0")}-${String(soon.getDate()).padStart(2, "0")}`;
+  els.start.value = iso;
+  els.start.fire("change");
+  const words = soon.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
+  assert.equal(els["start-msg"].textContent, `Day 1 opens on ${words}.`);
+  assert.ok(allLocked(els));
+});
+
+test("the Start again button says why it is off until the doctor is named and the box ticked", async () => {
+  const { els } = await loadPage({ start: "2027-01-04", days: { 2: { pain: "yes" } } });
+  els.reviewer.value = "Dr A, podiatrist";
+  els.reviewer.fire("input");
+  assert.equal(els["btn-resume"].disabled, true);
+  assert.equal(els["resume-hint"].hidden, false);
+  els["reviewed-ack"].checked = true;
+  els["reviewed-ack"].fire("change");
+  assert.equal(els["btn-resume"].disabled, false);
+  assert.equal(els["resume-hint"].hidden, true);
+});
+
+test("the sign-off tick is the site's tick box, a whole row at least 44 px tall", async () => {
+  const { readFileSync } = await import("node:fs");
+  const html = readFileSync(new URL("../../web/care.html", import.meta.url), "utf8").replace(/\s+/g, " ");
+  assert.match(html, /<div class="ack"><label><input type="checkbox" id="reviewed-ack"><span class="tick"/);
+  const min = Number(html.match(/\.ack label \{[^}]*min-height: (\d+)px/)?.[1]);
+  assert.ok(min >= 44, `min-height ${min}`);
 });
