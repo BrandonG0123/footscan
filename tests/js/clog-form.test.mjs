@@ -213,6 +213,8 @@ test("the other foot's shoe is the same person's: another person's newer shoe is
   assert.equal(otherShoe(list, ana).capture_id, "l2");          // the same name, however it was spaced or capitalised
   assert.equal(otherShoe(list.slice(0, 3), ana), null);         // Ana has no left shoe: the owner's is not hers
   assert.equal(personOf({ person: "\tAna\n Lee " }), "ana lee");
+  assert.equal(personOf({ person: "\x1cAna\x85Lee\x1f" }), "ana lee");   // spaces to Python's str.split too
+  assert.equal(personOf({ person: "\ufeffAna Lee" }), "ana lee");
   assert.equal(personOf({}), "");
   // folded as Python's casefold folds ß, so the clog page pairs as the studio does
   assert.equal(personOf({ person: "Ana Straße" }), personOf({ person: " ANA STRASSE " }));

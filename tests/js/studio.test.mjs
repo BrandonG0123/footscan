@@ -78,6 +78,9 @@ test("whose foot a capture is reads as the studio's people.person_of does", () =
   assert.equal(personOf({}), "");                             // the owner's
   assert.equal(personOf({ person: "   " }), "");
   assert.equal(personOf({ person: "  Ana   María " }), "ana maría");
+  // split at the same characters as Python's str.split (people.person_of): \x1c-\x1f and \x85 too, \ufeff as well
+  assert.equal(personOf({ person: "Ana\x1fLee\x85" }), "ana lee");
+  assert.equal(personOf({ person: "\ufeffAna\ufeffLee" }), "ana lee");
   assert.equal(personOf({ person: "Straße" }), personOf({ person: "STRASSE" }));  // casefold: ß is ss
   assert.equal(personOf({ person: "Νίκος" }), "νίκοσ");                        // casefold: a final ς is σ
 });

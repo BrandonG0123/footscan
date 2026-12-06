@@ -137,7 +137,8 @@ export function shoeToRecord(shoes, clog, picked) {
 export function personOf(capture) {
   // Upper then lower case folds as Python's casefold does for the likes of ß, as studio.js's personOf does; and a
   // final sigma, which JS lower-cases to ς at a word's end, is σ as casefold has it ("Νίκος" is "νίκοσ").
-  return String(capture?.person ?? "").trim().split(/\s+/).filter(Boolean).join(" ").toUpperCase().toLowerCase()
+  // Split at the spaces Python's str.split splits at, as studio.js's personOf does.
+  return String(capture?.person ?? "").replace(/[\x1c-\x1f\x85]/g, " ").trim().split(/\s+/).filter(Boolean).join(" ").toUpperCase().toLowerCase()
     .replace(/ς/g, "σ");
 }
 

@@ -2858,6 +2858,15 @@ def _scaled_sole_up_obj(foot, scale):
     return synth.sole_up_capture(mesh).export(file_type="obj").encode()
 
 
+def test_whose_foot_splits_names_at_a_byte_order_mark_as_the_studio_pages_do():
+    """people.person_of and the pages' personOf (web/assets/studio.js, clog-form.js) split at the same characters:
+    JS's \\s includes \\ufeff, which Python's str.split doesn't."""
+    from footscan import people
+
+    assert people.person_of({"person": "\ufeffAna\ufeffLee"}) == "ana lee"
+    assert people.person_of({"person": "Ana\x1fLee\x85"}) == "ana lee"
+
+
 def test_a_second_persons_smaller_foot_is_kept_and_only_compared_with_their_own(servers):
     """The owner's right foot (250 mm) is in the studio. A 10% smaller left foot was refused on arrival as "25 mm
     shorter than your right foot's scan"; named as another person's, it's kept."""
