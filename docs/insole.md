@@ -350,8 +350,14 @@ Two more, for the sole scans:
   insole refused one (its saved warnings include this one) shows in the
   studio as out of date and can't be downloaded, with words saying to scan
   that foot again (`server.insole_stale_reason`, "rolled"); making it again
-  removes it, as any failed make does. The other arrival refusals (an end
-  missing, torn) are still warnings here.
+  removes it, as any failed make does. If its model was replaced or the
+  preparation has changed since, it says that instead (made again, the new
+  reading may find the ball level), and still can't be downloaded. A
+  capture marked as a sole scan whose model is a photo reconstruction (only
+  the API makes one) makes no insole or shoe at all: a reconstruction is read
+  as a foot standing on the mat, never prepared as a sole scan, so the roll
+  can't be checked (`server.sole_scan_read_as_standing`). The other arrival
+  refusals (an end missing, torn) are still warnings here.
 - A legs-flat scan with **both feet** in it keeps only the chosen foot: the
   two are cut apart down the gap between the shins, and the result says so.
   Where the feet touched, the inner side is missing, which the torn-scan

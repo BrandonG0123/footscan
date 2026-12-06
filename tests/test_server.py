@@ -1946,6 +1946,53 @@ def test_an_insole_made_from_a_rolled_forefoot_before_make_insole_refused_one_ca
     assert "Make the insole again" not in json.loads(raw)["error"]
 
 
+def test_a_rolled_forefoot_insole_whose_model_or_preparation_changed_since_says_that_and_still_cant_be_downloaded(servers):
+    """An insole made from a rolled-forefoot sole scan (its saved warning says so) whose model was replaced or whose
+    preparation changed since is listed as out of date for that reason, not "rolled": made again, the new model or
+    preparation may read the ball of the foot level, so "no insole is made from this scan" may no longer be true.
+    Either way it can't be downloaded. SYNTHETIC sole-up scan."""
+    op, _, data = servers
+    cid = _new_sole_capture(op, "right")
+    assert call(f"{op}/api/captures/{cid}/mesh?ext=obj&up=y", "PUT", _sole_up_obj("right"),
+                {"Content-Type": "application/octet-stream"})[0] == 200
+    assert call(f"{op}/api/captures/{cid}/insole", "POST", {})[0] == 200
+    meta_file = data / "captures" / cid / "capture.json"
+    made = json.loads(meta_file.read_text())
+    made["insole"]["warnings"].insert(0, "THE FOREFOOT WAS ROLLED ONTO ONE EDGE: one side of the ball of the foot is "
+                                         "9 mm higher than the other. Don't print this insole.")  # as it warned then
+
+    def listed_after(**changed):
+        meta = json.loads(json.dumps(made))
+        meta["insole"].update(changed)
+        meta_file.write_text(json.dumps(meta))
+        assert call(f"{op}/api/captures/{cid}/insole/insole.3mf")[0] == 409
+        return [c for c in body(call(f"{op}/api/captures")) if c["capture_id"] == cid][0]["insole"]["stale_reason"]
+
+    assert listed_after(prep="2026-11-01: an earlier preparation") == "prep"
+    assert listed_after(source="a model replaced since") == "model"
+    assert listed_after() == "rolled"
+
+
+def test_a_photo_reconstruction_marked_as_a_sole_scan_makes_no_insole(tmp_path):
+    """Only an imported sole scan is prepared as its kind and checked for a forefoot rolled onto one edge; a photo
+    reconstruction is read as a foot standing on the mat, so one marked sole-up (only the API makes such a capture)
+    makes no insole: a rolled forefoot would get a wedge under its raised side (posting). The same model marked
+    as a foot on the mat still makes one. SYNTHETIC block foot as the reconstruction."""
+    import synth
+
+    from footscan import server
+
+    folder = tmp_path / "captures" / "c1"
+    (folder / "recon").mkdir(parents=True)
+    synth.block_foot(0.0).export(folder / "recon" / "mesh.ply")
+    meta = dict(capture_id="c1", foot="right", condition="nwb_relaxed", method="bare_skin", scan_kind="sole_up")
+    r = server.make_insole(folder, meta, foot_outline=True)
+    assert "rolled onto one edge" in r.get("error", ""), r
+    assert not (folder / "insole").exists()
+    r = server.make_insole(folder, {**meta, "scan_kind": "foot"}, foot_outline=True)
+    assert "error" not in r, r
+
+
 def test_kinds_the_check_doesnt_read_are_kept_as_before(servers):
     """A foot standing on the floor (not a sole scan) isn't judged by the completeness check."""
     op, _, data = servers

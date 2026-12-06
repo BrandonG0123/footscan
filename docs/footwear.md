@@ -92,7 +92,10 @@ foot that isn't all there. The refusal says what was found and what to do
 on the next scan. In the studio this is for scans kept before the arrival
 check existed, and a shoe made from such a scan earlier is removed, not
 kept. A foam print or a whole-foot model isn't checked on arrival, and
-isn't checked here.
+isn't checked here. A capture marked as a sole scan whose model is a photo
+reconstruction (only the API makes one) makes no shoe either: it is read as
+a foot standing on the mat, so none of these checks can be asked of it
+(`server.sole_scan_read_as_standing`).
 
 ## Preferences
 

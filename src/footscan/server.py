@@ -2247,19 +2247,23 @@ def _made_from_a_rolled_forefoot(ins: dict) -> bool:
 
 
 def insole_stale_reason(folder: Path, meta: dict) -> str | None:
-    """Why this capture's insole is stale: "rolled" (made from a sole scan with a rolled forefoot, which Make insole
-    refuses now), "model" (the foot's model was replaced or rebuilt since), "shoe" (the
-    shoe it was cut to, a saved shoe or a shoe's scan, changed or is gone), "prep" (the way a sole scan is
-    prepared changed), "outline" (cut to the foot's outline by the old default), "surface" (its top isn't the shape
-    the studio makes now, STUDIO_SURFACE), or None (it isn't, or there's no successful insole)."""
+    """Why this capture's insole is stale: "model" (the foot's model was replaced or rebuilt since, or can't be
+    read), "prep" (the way a sole scan is prepared changed), "rolled" (made from a sole scan with a rolled forefoot,
+    which Make insole refuses now), "shoe" (the shoe it was cut to, a saved shoe or a shoe's scan, changed or is
+    gone), "outline" (cut to the foot's outline by the old default), "surface" (its top isn't the shape the studio
+    makes now, STUDIO_SURFACE), or None (it isn't, or there's no successful insole).
+
+    "rolled" says that made again no insole comes from this scan, which holds only while the model and its
+    preparation are the ones it was made from: a new model, or a new preparation, may read the ball of the foot
+    level. So those two are asked first for it; a rolled insole is stale (and not downloadable) whichever is said."""
     ins = meta.get("insole") or {}
     if not ins or "error" in ins:
         return None
-    if _made_from_a_rolled_forefoot(ins):
-        return "rolled"
     try:
         if ins.get("source") != source_stamp(insole_source(folder, meta)):
             return "model"
+        if _made_from_a_rolled_forefoot(ins):
+            return "prep" if _prepared_another_way(meta, ins) else "rolled"
         if _shoe_changed(folder, ins):
             return "shoe"
         if _prepared_another_way(meta, ins):
@@ -2345,6 +2349,28 @@ def shoe_stamp(folder: Path) -> dict:
     return dict(capture=folder.name, source=source_stamp(insole_source(folder, meta)))
 
 
+def sole_scan_read_as_standing(folder: Path, meta: dict) -> str | None:
+    """Why this capture's model can't make a footbed, or None: it is marked as a sole scan the arrival check reads
+    (completeness.CHECKED_KINDS: sole up, legs flat), but its model is a photo reconstruction, not an imported one.
+    A photo reconstruction is read as a foot standing on the mat (insole.from_scan), never prepared as the kind of
+    sole scan it is, so the kind's preparation never measures the two sides of the ball and the rolled-forefoot
+    refusal (foot_prep.rolled_forefoot_refusal) can't be asked: a forefoot rolled onto one edge would be filled
+    under its raised side, a wedge (posting), which a first fit never has. No studio page makes such a capture
+    (only the API takes a scan_kind with a photo method), so this refuses it rather than guessing."""
+    from .recon import completeness
+
+    kind = meta.get("scan_kind") or "foot"
+    if kind not in completeness.CHECKED_KINDS:
+        return None
+    if meta.get("method") == "imported_mesh" and (folder / "mesh.ply").is_file():
+        return None
+    if not (folder / "recon" / "mesh.ply").is_file():
+        return None  # no model at all: the caller says so
+    return (f"this capture is marked as a {KIND_LABELS[kind]}, and only a sole scan imported from a scanning app is "
+            "read as one and checked for a forefoot rolled onto one edge (which would put a wedge under the raised "
+            "side: posting, which a first fit never has). Import the sole scan instead")
+
+
 def make_insole(folder: Path, meta: dict, length_mm: float | None = None, shoe: Path | None = None,
                 saved: tuple[str, dict, str | None] | None = None, foot_outline: bool = False,
                 build: str = STUDIO_BUILD) -> dict:
@@ -2369,6 +2395,9 @@ def make_insole(folder: Path, meta: dict, length_mm: float | None = None, shoe: 
     foot = meta["foot"]
     if build not in insole_mod.BUILDS:
         return dict(error=f"unknown build {build!r}: one of {', '.join(insole_mod.BUILDS)}")
+    unread = sole_scan_read_as_standing(folder, meta)
+    if unread:
+        return dict(error=f"no insole is made from this model: {unread}.")
     stamp = source_stamp(insole_source(folder, meta))
     # the studio makes the designed top (a smooth standard footbed, the arch measured from the scan): the scan top
     # carried every bump of the phone's model (docs/insole.md, "The top's shape")
@@ -2520,6 +2549,9 @@ def make_clog(folder: Path, meta: dict, choices: dict | None = None, trials: boo
 
     foot = meta["foot"]
     choices = dict(choices or {})
+    unread = sole_scan_read_as_standing(folder, meta)
+    if unread:  # the scan, not the choices: as footwear.unfit_for_a_footbed, no earlier shoe from it is kept
+        return dict(error=f"no shoe is made from this model: its footbed is the first-fit insole's, and {unread}.")
     stamp = source_stamp(insole_source(folder, meta))
     try:
         params = footwear_choices.params_from(choices)
