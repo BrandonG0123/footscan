@@ -73,6 +73,17 @@ struct ConnectCodes {
         }
     }
 
+    @Test func anIPv4AddressWithALeadingZeroIsNotOwnNetwork() {
+        // some address readers take a leading zero as octal: 010.0.0.1 is 8.0.0.1, 0100.0100.1.1 is 64.64.1.1 (public)
+        for odd in ["https://010.0.0.1", "https://0100.0100.1.1:8766", "https://192.168.001.5", "https://00.0.0.0"] {
+            #expect(!StudioStore.isOwnNetwork(URL(string: odd)!), "\(odd)")
+        }
+        #expect(StudioStore.isOwnNetwork(URL(string: "https://10.0.0.1")!))
+        #expect(StudioStore.isOwnNetwork(URL(string: "https://100.100.1.1")!))
+        #expect(StudioStore.parse("footscan-capture://connect?url=https://010.0.0.1:8765&key=k&fp=\(String(repeating: "a", count: 64))",
+                                  allowPublic: false) == nil)
+    }
+
     @Test(arguments: [
         "footscan-capture://connect?url=http://192.168.1.20:8765&key=k",          // not https: never send the key in the clear
         "footscan-capture://connect?url=https://192.168.1.20:8765",               // no key
@@ -192,6 +203,8 @@ struct StudioAddresses {
         ("mac.local", .homeNetwork), ("100.101.102.103", .tailscale), ("100.64.0.1", .tailscale),
         ("tank.example.ts.net", .tailscale), ("100.128.0.1", .other), ("172.32.0.1", .other),
         ("footscan.example.dev", .other), ("999.1.1.1", .other),
+        // a leading zero can be read as octal (010 is 8, 0100 is 64): not taken as a home or Tailscale address
+        ("010.0.0.1", .other), ("0100.0100.1.1", .other), ("192.168.01.5", .other),
     ])
     func addressesAreToldApart(_ host: String, _ kind: StudioAddressKind) {
         #expect(StudioAddressKind(host: host) == kind)
