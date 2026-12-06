@@ -546,6 +546,22 @@ def test_the_outer_edge_is_rounded_and_bevelled_from_where_the_heel_cup_ends_and
             in row)
 
 
+def test_the_edge_row_says_where_the_bevel_starts_on_a_designed_top_with_a_square_edge():
+    """build() moves the outer bevel's start to where the heel cup ends whenever the top is designed, rounded or not:
+    with no rounding (edge_roll_mm 0) the sheet still says where the bevel starts on each side. An edge that is
+    neither rounded nor thinned (edge_mm = base_mm) has nothing starting there, and the sheet says nothing of it."""
+    L = 250.0
+    r = dict(base_taper_x_mm=[10.0, 10.0 + L])
+    row = insole.edge_row(r, insole.InsoleParams(surface="designed", edge_roll_mm=0.0))
+    assert row.startswith("square (not rounded); the edge's bevel fades in over")
+    assert (f"over {0.15 * L:.0f} mm, starting {insole.DESIGN_CUP_TO[1] * L:.0f} mm from the back of the heel on the "
+            f"outer side" in row and f"and {0.30 * L:.0f} mm on the inner side" in row)
+    rounded = insole.edge_row(r, insole.InsoleParams(surface="designed"))
+    assert "(the rounding and the edge's bevel fade in over" in rounded
+    plain = insole.edge_row(r, insole.InsoleParams(surface="designed", edge_roll_mm=0.0, edge_mm=3.0))
+    assert plain == "square (not rounded)"
+
+
 def test_a_mirrored_insole_puts_its_raised_outer_side_on_its_own_outer_side(curled):
     """A left insole mirrored from a right one (insole.mirrored): the outer side's highest point is reported on the
     left insole's outer side (+y), the mirror of the right's, at the same height and distance from the heel."""

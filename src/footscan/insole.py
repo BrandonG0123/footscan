@@ -2149,16 +2149,22 @@ def edge_row(r: dict, p: InsoleParams) -> str:
     """The sheet's line on the insole's edge beyond the heel: its rounding, and how tall it stands at its tallest
     (where the arch fill reaches the outline, the arch border is a place to check the skin for pressure marks).
     For the designed top it says where the rounding and bevel start on each side (build() step 5: on the outer side
-    where the designed heel cup ends, DESIGN_CUP_TO) and how far they take to fade in."""
+    where the designed heel cup ends, DESIGN_CUP_TO) and how far they take to fade in, the bevel's too when the edge
+    isn't rounded."""
     e = r.get("edge_beyond_heel")
     rounding = (f"top corner rounded to {p.edge_roll_mm:g} mm beyond the heel" if p.edge_roll_mm > 0 else
                 "square (not rounded)")
     taper = r.get("base_taper_x_mm")
-    if p.edge_roll_mm > 0 and p.surface == "designed" and taper:
+    # both start where build() step 5 says, whichever there is: the rounding (edge_roll_mm), and the bevel wherever
+    # the edge thins (edge_mm below base_mm). A square edge can still be bevelled
+    fades = [w for w, on in (("rounding", p.edge_roll_mm > 0), ("edge's bevel", p.edge_mm < p.base_mm)) if on]
+    if fades and p.surface == "designed" and taper:
         L = taper[1] - taper[0]
-        rounding += (f" (the rounding and the edge's bevel fade in over {0.15 * L:.0f} mm, starting "
-                     f"{min(DESIGN_CUP_TO[1], p.heel_zone) * L:.0f} mm from the back of the heel on the outer side, just "
-                     f"past the heel cup's outer side, and {p.heel_zone * L:.0f} mm on the inner side)")
+        what = "the rounding and the edge's bevel fade" if len(fades) == 2 else f"the {fades[0]} fades"
+        starts = (f"{what} in over {0.15 * L:.0f} mm, starting {min(DESIGN_CUP_TO[1], p.heel_zone) * L:.0f} mm from "
+                  f"the back of the heel on the outer side, just past the heel cup's outer side, and "
+                  f"{p.heel_zone * L:.0f} mm on the inner side")
+        rounding += f" ({starts})" if p.edge_roll_mm > 0 else f"; {starts}"
     if not e:
         return rounding
     f = e.get("from_mm") or {}
