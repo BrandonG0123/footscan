@@ -973,7 +973,12 @@ the outer side followed it now measures the outer edge from where the heel
 cup's outer side ends (24%), says where each side was measured from, and
 reads 13.2 mm on the outer side 58 mm from the back of the heel (cloud, 4
 Dec 2026). That is the edge a shoe's side meets, and where to look for
-pressure marks.
+pressure marks. That 13.2 mm edge was square: the edge's rounding and bevel
+started only at 30% of the length (the heel zone's end), so from 24% to
+30% the outer edge stood as tall as the followed top beside it, while the
+sheet said the edge was rounded (code review, 5 Dec 2026). On the designed
+top they now start on the outer side where its heel cup ends (24%; see
+the rounding below).
 
 The rest of this section describes the scan top and what all three share
 (caps, outline, heel cup wall, base, edges).
@@ -1012,6 +1017,24 @@ peak is near that edge). On the right-foot sole-up scan
 closer than the relief to the sole; the heel zone keeps its cup wall as
 it was (the rounding fades in with the heel's weight). The sheet's *Edge*
 line gives the tallest edge forward of the heel and on which side.
+
+On the designed top the heel cup's outer side is gone by 24% of the
+length (`DESIGN_CUP_TO`), sooner than the heel zone's 30%, so on the outer
+half the rounding and the bevel start there instead: the same fade over
+15% of the length, from 24% (whole by 39%, where it was 45%). Nothing
+behind 24% changes (the heel cup and its rim), nor does the inner half,
+whose cup reaches on to 34%, nor anything forward of 45%; between 30% and
+45% the outer edge is lowered a little more than before, since the fade
+is further along there. It only ever lowers the top. The sheet's *Edge*
+line says where the rounding and bevel start on each side. SYNTHETIC
+(curved_foot, right, outer border curled 6 mm, designed, generic outline
+at 275 mm; foot 250 mm long, 6 Dec 2026), the outer edge's top just
+inside the outline: at 24-27% of the length at most 5.99 mm off the table
+before (as tall as with a square, unbevelled edge) and 5.38 mm after; at
+27-30%, 6.60 and 5.01 mm; at 30-36%, 6.59 and 4.64 mm. The sheet's
+tallest edge went from 6.7 mm at 74 mm from the heel to 5.3 mm at 62 mm,
+on the outer side; the heel cup rim (11.6 inner, 12.0 back, 11.9 outer)
+and the inner edge are unchanged. Not yet run on a real scan.
 
 Under the ball of the foot, no lip. An unloaded foot (sole up, legs
 flat) is scanned with the ball's edges rounding up off the floor, and where
