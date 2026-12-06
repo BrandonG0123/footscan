@@ -27,7 +27,7 @@ import Foundation
 enum ScanCheck {
     /// Bump when a check changes: scans checked by an older version are checked again (until they're sent).
     static let version = 3  // 2: the tips of the toes (SoleUp.toeTipsThin); 3: an insole too small to measure, sole
-                            // tilts tried to 55 degrees by their real angle
+                            // tilts tried to 55 degrees by their real angle, a table's underside levelled up to 2
 
     // MARK: what it finds
 
@@ -544,20 +544,30 @@ extension ScanCheck {
     /// Seen from below in 2 mm squares, the lowest surface in each: on a flat underside nearly all of them are
     /// within `flatMM` of the bottom (its 1st percentile, so a speck doesn't set it). The share that are is
     /// `flatShare`.
+    ///
+    /// The model's own floor needn't be quite level with the table: a flat insole tipped 2 degrees along its 270 mm
+    /// rises 9.4 mm from one end to the other, and read against a level floor only a third of it was "flat". So the
+    /// bottom is first levelled: a plane fitted to the lowest squares (those within `flatMM` of it, fitted again
+    /// three times), tipped at most `maxLevelDeg`, so a guessed wedge (tens of degrees) is never levelled away.
     enum Underside {
         static let cellMM = 2.0
         static let flatMM = 3.0
+        static let maxLevelDeg = 2.0
         // Below this share the underside was guessed. Set on: the calibration block's design (tests' synthetic
         // copy of calib.build()) 1.00; the real calibration scan of 17 Nov 2026 (LIDAR_calibration_X_..._bff2),
-        // with its made-up wedge, 0.04.
+        // with its made-up wedge, 0.04 (read before the levelling, which can tip it 2 degrees at most; not re-read
+        // since: the scan isn't in the repo).
         static let minFlatShare = 0.5
 
         struct Measure: Hashable {
             var flatShare: Double
             /// How far the underside rises from its lowest (its 90th percentile), mm.
             var depthMM: Double
+            /// How far the bottom was levelled before measuring, degrees (at most `maxLevelDeg`).
+            var levelledDeg = 0.0
             var asDictionary: [String: Double] {
-                ["flat_share": (flatShare * 1000).rounded() / 1000, "underside_depth_mm": (depthMM * 10).rounded() / 10]
+                ["flat_share": (flatShare * 1000).rounded() / 1000, "underside_depth_mm": (depthMM * 10).rounded() / 10,
+                 "levelled_deg": (levelledDeg * 100).rounded() / 100]
             }
         }
 
@@ -569,11 +579,35 @@ extension ScanCheck {
                 lowest[key] = min(lowest[key] ?? .infinity, p.y)
             }
             guard lowest.count >= 50 else { return nil }
-            let heights = lowest.values.sorted()
+            // each square's centre (x, z) and its lowest height
+            let cells = lowest.map { (xz: (SIMD2<Double>(Double($0.key.x), Double($0.key.y)) + 0.5) * cellMM, h: $0.value) }
+            // level the bottom: height = a x + b z + c through the squares near the bottom, tipped at most maxLevelDeg
+            var a = 0.0, b = 0.0
+            for _ in 0..<3 {
+                let r = cells.map { $0.h - a * $0.xz.x - b * $0.xz.y }
+                let bottom = quantile(r.sorted(), 1)
+                let near = zip(cells, r).filter { $0.1 - bottom < flatMM }.map { $0.0 }
+                guard near.count >= 3 else { break }
+                let mx = near.reduce(0.0) { $0 + $1.xz.x } / Double(near.count)
+                let mz = near.reduce(0.0) { $0 + $1.xz.y } / Double(near.count)
+                let mh = near.reduce(0.0) { $0 + $1.h } / Double(near.count)
+                var sxx = 0.0, szz = 0.0, sxz = 0.0, sxh = 0.0, szh = 0.0
+                for c in near {
+                    let x = c.xz.x - mx, z = c.xz.y - mz, h = c.h - mh
+                    sxx += x * x; szz += z * z; sxz += x * z; sxh += x * h; szh += z * h
+                }
+                let det = sxx * szz - sxz * sxz
+                guard det > 1e-9 * max(1, sxx * szz) else { break }  // the squares in a line: no plane to fit
+                a = (sxh * szz - szh * sxz) / det
+                b = (szh * sxx - sxh * sxz) / det
+                let slope = (a * a + b * b).squareRoot(), most = tan(maxLevelDeg * .pi / 180)
+                if slope > most { a *= most / slope; b *= most / slope }
+            }
+            let heights = cells.map { $0.h - a * $0.xz.x - b * $0.xz.y }.sorted()
             let floor = quantile(heights, 1)
             let rise = heights.map { $0 - floor }
             return Measure(flatShare: Double(rise.filter { $0 < flatMM }.count) / Double(rise.count),
-                           depthMM: quantile(rise, 90))
+                           depthMM: quantile(rise, 90), levelledDeg: atan((a * a + b * b).squareRoot()) * 180 / .pi)
         }
 
         static func findings(_ m: Measure, kind: Kind) -> [Finding] {

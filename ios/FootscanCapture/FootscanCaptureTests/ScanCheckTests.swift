@@ -319,6 +319,31 @@ struct UndersideCheck {
         #expect(insole.map(\.code) == ["underside_guessed"] && insole[0].scanAgain)
     }
 
+    @Test(arguments: [true, false])
+    func aFlatInsoleTippedTwoDegreesIsLevelledNotCalledGuessed(_ alongItsLength: Bool) throws {
+        // SYNTHETIC: a shoe's insole 270 x 95 mm, 6 mm thick, its flat bottom tipped 2 degrees (along its length, or
+        // corner to corner): 9.4 mm from end to end, so read against a level floor only a third of it was flat
+        let t = tan(2 * Double.pi / 180)
+        let drop: (V2) -> Double = alongItsLength ? { $0.x * t } : { ($0.x + $0.y) * t / 2.0.squareRoot() }
+        let tipped = Shapes.onTable(Shapes.solid(x: 0...270, y: 0...95, inside: { _ in true },
+                                                 top: { 6 + drop($0) }, bottom: drop))
+        let m = try #require(ScanCheck.Underside.measure(tipped))
+        #expect(m.flatShare > 0.95 && abs(m.levelledDeg - 2) < 0.1, "\(m)")
+        #expect(ScanCheck.Underside.findings(m, kind: .shoeInsole).isEmpty)
+    }
+
+    @Test func levellingNeverTipsTheBottomMoreThanTwoDegrees() throws {
+        // a guessed wedge stays guessed: the middle of the block's underside made up 34 mm below its base
+        let m = try #require(ScanCheck.Underside.measure(wedged))
+        #expect(m.levelledDeg <= ScanCheck.Underside.maxLevelDeg + 1e-9 && m.flatShare < 0.3, "\(m)")
+        // and a one-sided ramp, 30 mm down across an insole's width (17 degrees), is levelled only 2 of them
+        let ramp = Shapes.onTable(Shapes.solid(x: 0...270, y: 0...95, inside: { _ in true }, top: { _ in 6 },
+                                               bottom: { -30 * $0.y / 95 }))
+        let r = try #require(ScanCheck.Underside.measure(ramp))
+        #expect(r.levelledDeg <= ScanCheck.Underside.maxLevelDeg + 1e-9, "\(r)")
+        #expect(ScanCheck.Underside.findings(r, kind: .shoeInsole).map(\.code) == ["underside_guessed"], "\(r)")
+    }
+
     @Test func anInsoleTooSmallToMeasureSaysScanAgain() throws {
         // an 8 x 8 mm scrap: at most 25 squares of 2 mm seen from below, under the 50 the check needs
         let scrap = Shapes.onTable(Shapes.solid(x: 0...8, y: 0...8, cell: 4, inside: { _ in true }, top: { _ in 3 }))

@@ -135,7 +135,9 @@ fine on the phone and still be no use.
   says to end the second lap level with the toes, round their tips.
 - **Your shoe's insole**: if the phone guessed the underside (under half of it
   lies flat, within 3 mm of the bottom), scan again; scan again too when the
-  model has too little in it to measure at all.
+  model has too little in it to measure at all. The bottom is levelled first,
+  by at most 2 degrees, so a flat insole whose model sits a little tipped
+  isn't called guessed, while a made-up wedge still is.
 - **Calibration object**: the same underside check, but only as a note: the
   block's top still tells the phone's scale, so it isn't a reason to scan again.
 - Other kinds (legs flat, foam prints, a whole foot) aren't checked on the phone.
