@@ -42,3 +42,28 @@ test("readings typed into the caliper form while a model builds aren't wiped by 
   assert.equal(page.els.get("root").writes, 3);
   assert.doesNotMatch(page.els.get("root").innerHTML, /caliper-form/);
 });
+
+test("each caliper box says its readings are in mm, with the model's size in mm on a line of its own", async () => {
+  const page = fakePage();
+  globalThis.document = page;
+  globalThis.location = { search: "?capture=cal-2", href: "http://localhost/studio/model.html?capture=cal-2" };
+  const json = (obj) => new Response(JSON.stringify(obj), { status: 200, headers: { "Content-Type": "application/json" } });
+  globalThis.fetch = async (url) => json(String(url).endsWith("/recon") ? { state: "running", stage: "depth", calipers: {} } : { condition: "calibration" });
+  await import("../../web/assets/model-page.js?units");
+  for (let i = 0; i < 20 && !page.els.get("calipers").writes; i++) await new Promise((r) => setTimeout(r, 5));
+  const html = page.els.get("calipers").innerHTML;
+  assert.match(html, /Overall length \(mm\) <span class="hint caliper-model">model 150 mm<\/span><\/label>/);
+  assert.equal((html.match(/\(mm\) <span class="hint caliper-model">model \d+ mm<\/span>/g) || []).length, 6);
+});
+
+test("the banner for a studio that can't be asked keeps a gap before the card under it", async () => {
+  const page = fakePage();
+  globalThis.document = page;
+  globalThis.location = { search: "?capture=cal-3", href: "http://localhost/studio/model.html?capture=cal-3" };
+  globalThis.fetch = async (url) => new Response(JSON.stringify(String(url).endsWith("/recon") ? { error: "busy" } : { condition: "calibration" }),
+    { status: String(url).endsWith("/recon") ? 503 : 200, headers: { "Content-Type": "application/json" } });
+  globalThis.setTimeout = ((st) => (fn, ms) => (ms >= 1000 ? 0 : st(fn, ms)))(globalThis.setTimeout);  // no 5 s retry
+  await import("../../web/assets/model-page.js?banner");
+  for (let i = 0; i < 20 && !page.els.get("root").innerHTML.includes("callout"); i++) await new Promise((r) => setTimeout(r, 5));
+  assert.match(page.els.get("root").innerHTML, /<div class="callout stop" style="margin:0 0 16px"><p>Couldn't ask the studio/);
+});

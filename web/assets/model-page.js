@@ -55,7 +55,7 @@ async function refresh() {
     // request now and then while a model builds). A refusal (no such capture, not the studio's operator) won't
     // change by asking again: shown once.
     const again = status === 0 || status >= 500;
-    $("root").innerHTML = `<div class="callout stop"><p>Couldn't ask the studio about this model: ${esc(s.error)}.
+    $("root").innerHTML = `<div class="callout stop" style="margin:0 0 16px"><p>Couldn't ask the studio about this model: ${esc(s.error)}.
       ${again ? "Asking again in a few seconds…" : ""}</p></div>`;
     $("root-rest").innerHTML = "";
     if (again) timer = setTimeout(refresh, 5000);
@@ -159,7 +159,7 @@ function calipersCard(s) {
   return `<section class="card"><h2 style="margin:0;font-size:1.2rem">Your caliper readings</h2>
     <p class="muted" style="margin:6px 0 0">Measure the printed object (see the Project page for how). With these, the dimensions are compared with the real print instead of the model, so printer error isn't counted as scan error.</p>
     <form id="caliper-form"><div class="calipers">${CALIPERS.map(([k, label, nominal]) => `
-      <div class="field"><label for="c-${k}">${esc(label)} <span class="hint">model ${nominal}</span></label>
+      <div class="field"><label for="c-${k}">${esc(label)} (mm) <span class="hint caliper-model">model ${nominal} mm</span></label>
         <input id="c-${k}" name="${k}" type="number" inputmode="decimal" step="0.01" min="1" max="300" value="${have[k] ?? ""}"></div>`).join("")}
     </div><div class="btn-row"><button class="btn secondary" type="submit">Save readings</button></div>
     <p class="hint" id="caliper-msg" role="status" style="margin:8px 0 0"></p></form>
