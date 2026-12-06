@@ -329,7 +329,8 @@ private struct Controls: View {
         .animation(.spring(duration: 0.45, bounce: 0.2), value: stepIndex)
         // the haptics live here only: the top part is a second copy of this view
         .sensoryFeedback(.selection, trigger: session.numberOfShotsTaken)
-        .sensoryFeedback(.success, trigger: session.userCompletedScanPass)
+        // a lap just went all the way round: not when the flag goes back to false as the next lap starts
+        .sensoryFeedback(.success, trigger: session.userCompletedScanPass) { old, new in !old && new }
         // once any lap has gone all the way round, Finish stays available (a further lap only adds photos)
         .onChange(of: session.userCompletedScanPass, initial: true) { _, done in if done { allSides = true } }
         .sensoryFeedback(.impact(weight: .medium), trigger: stepIndex)
