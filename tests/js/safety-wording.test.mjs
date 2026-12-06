@@ -20,3 +20,16 @@ test("the scan page's sport tick and its after-sending steps both say the summar
   const text = read("web/index.html");
   assert.equal(text.match(/sign its summary sheet|signs its summary sheet/g)?.length, 2);
 });
+
+// docs/SAFETY.md requirement 2: the break-in includes a skin check after every wear and stopping on new pain. Every
+// short break-in line a person reads before wearing something says both, not only "a little at a time".
+for (const page of ["web/index.html", "web/assets/break-in.js", "web/assets/captures-page.js"]) {
+  test(`${page}'s break-in line says to check the skin after each wear and to stop on new pain`, () => {
+    const text = read(page);
+    assert.match(text, /BREAK_IN_HTML|check (my|the) skin|Check the skin/);
+    if (!/BREAK_IN_HTML/.test(text) || page.endsWith("break-in.js")) {
+      assert.match(text, /(check (my|the) skin|Check the skin)/i);
+      assert.match(text, /new pain/);
+    }
+  });
+}

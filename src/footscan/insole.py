@@ -1840,7 +1840,9 @@ def read_3mf(path: Path):
 
 
 PRINT_NOTES = """Footscan first-fit insole: print notes
-NOT A MEDICAL DEVICE. Walking-only break-in; no sport until a clinician has signed the summary sheet.
+NOT A MEDICAL DEVICE. Walking-only break-in for 14 days, 1 h on day 1 ramping as on the summary sheet;
+no sport until a clinician has signed the summary sheet. Check both feet after every wear; stop on any new
+pain, numbness or tingling.
 
 Starting points only. None of these settings has been tested on this design yet (that is Phase 5).
 - Material: TPU (95A is the usual starting point for insoles).
@@ -2352,7 +2354,8 @@ def write_outputs(insole: Insole, out_dir: Path, name: str, scan_label: str, syn
     out.mkdir(parents=True, exist_ok=True)
     tag = "SYNTHETIC TEST GEOMETRY, not a foot. " if synthetic else ""
     notes = (f"{tag}Footscan first-fit insole ({insole.foot} foot). NOT A MEDICAL DEVICE. No posting. "
-             "Walking-only break-in; no sport until a clinician has signed the summary sheet.")
+             "Walking-only break-in; no sport until a clinician has signed the summary sheet. Check both feet after "
+             "every wear; stop on any new pain, numbness or tingling.")
     files = dict(threemf=out / f"{name}.3mf", stl=out / f"{name}.stl", summary=out / f"{name}-summary.html",
                  notes=out / "print-notes.txt", json=out / f"{name}.json")
     write_3mf(insole.mesh, files["threemf"], title=f"{tag}{name}", notes=notes, bed_mm=insole.params.bed_mm,

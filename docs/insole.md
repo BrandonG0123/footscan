@@ -237,7 +237,8 @@ project, from the same `.json`.
 
 The project's notes always carry the not-a-medical-device line (no posting;
 walking-only break-in; no sport until a clinician has signed the summary
-sheet), from an STL too, which has no notes of its own. The no-print area
+sheet; check both feet after every wear and stop on any new pain, numbness or
+tingling), from an STL too, which has no notes of its own. The no-print area
 comes from the printer profile as Bambu draws it (its own shape, not a box
 round it). The plain 3MF from `footscan insole` is placed by the same search,
 with the X1/P1's corner, so opened as it is on one of those printers it also

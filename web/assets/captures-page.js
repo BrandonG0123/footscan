@@ -1,4 +1,5 @@
 // Studio: the capture library (captures.html): each capture's card, Make insole, saved shoes, comparisons.
+import { BREAK_IN_HTML } from "/assets/break-in.js";
 import { ask, esc, personOf } from "/assets/studio.js";
 const $ = (id) => document.getElementById(id);
 const KIND_BADGE = { sole_up: `<span class="badge">sole up</span>`, sole_hanging: `<span class="badge">legs flat</span>`,
@@ -426,7 +427,7 @@ function insoleHtml(id, r) {
       <a class="btn secondary" href="${base}summary.html" target="_blank" rel="noopener">Summary sheet</a>
       <a class="btn secondary" href="${base}print-notes.txt" target="_blank" rel="noopener">Print notes</a>
       <a class="btn secondary" href="${base}insole.stl">STL</a></p>
-    <p class="hint" style="margin:8px 0 0">Not a medical device. Walking-only break-in; no sport until a clinician has signed the summary sheet.</p>
+    <p class="hint" style="margin:8px 0 0">Not a medical device. ${BREAK_IN_HTML} No sport until a clinician has signed the summary sheet.</p>
   </div>`;
 }
 

@@ -416,7 +416,9 @@ def cmd_footwear(args) -> int:
                 print(f"  warning: {line}", file=sys.stderr)
             for k, v in files.items():
                 print(f"  {k}: {v}")
-    print("NOT A MEDICAL DEVICE. Untested design. Walking and casual wear only, not sport; break-in as on the summary sheet.")
+    print("NOT A MEDICAL DEVICE. Untested design. Walking and casual wear only, never sport. Break-in: 1 h on day 1, "
+          "ramping over two weeks as on the summary sheet. Check both feet after every wear; stop on any new pain, "
+          "numbness or tingling.")
     return status
 
 
