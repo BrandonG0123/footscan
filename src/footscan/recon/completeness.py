@@ -312,7 +312,8 @@ def from_prep(info: dict) -> list[str]:
     front too steep to be toes hanging up (left as scanned, so short), more than one large piece with none
     clearly this foot (foot_prep._finish_unloaded), and a forefoot rolled onto one edge
     (the insole would fill under the raised side: a wedge, which a first fit must not have). On arrival they refuse
-    the scan. Make insole refuses the rolled forefoot too (``rolled_forefoot``) and warns about the rest
+    the scan. Make insole refuses the rolled forefoot too, by the same rule (``ball_roll_mm``) in its own words
+    (foot_prep.rolled_forefoot_refusal, foot_prep.rolled_forefoot_words), and warns about the rest
     (foot_prep.plausibility)."""
     from . import foot_prep
 
@@ -360,9 +361,10 @@ def ball_roll_mm(info: dict) -> float | None:
 
 def rolled_forefoot(info: dict) -> str | None:
     """The refusal for a forefoot rolled onto one edge (one side of the ball of the foot more than
-    foot_prep.BALL_ROLL_WARN_MM above the other once the floor is set), or None. One of ``from_prep``'s, and the
-    one Make insole refuses too (foot_prep.insole_from_object_capture): standing, both sides rest on the floor, so
-    the insole would fill under the raised side, a wedge, and a first fit never adds posting."""
+    foot_prep.BALL_ROLL_WARN_MM above the other once the floor is set), or None. One of ``from_prep``'s. Make insole
+    refuses the same scans by the same rule (``ball_roll_mm``), not with this line: in its own words
+    (foot_prep.rolled_forefoot_refusal, foot_prep.rolled_forefoot_words). Standing, both sides rest on the floor,
+    so the insole would fill under the raised side, a wedge, and a first fit never adds posting."""
     roll = ball_roll_mm(info)
     if roll is not None:
         return (f"THE FOREFOOT WAS ROLLED ONTO ONE EDGE: one side of the ball of the foot is "

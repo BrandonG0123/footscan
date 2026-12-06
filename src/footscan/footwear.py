@@ -1348,7 +1348,8 @@ def unfit_for_a_footbed(prep: dict, kind: str) -> list[str]:
 
     ``prep``: what the scan's preparation found (``insole.report["prep"]``, foot_prep.insole_from_object_capture).
 
-    The insole generator refuses the rolled forefoot too (foot_prep.rolled_forefoot_refusal, the same line), and
+    The insole generator refuses the rolled forefoot too (foot_prep.rolled_forefoot_refusal: the same rule,
+    completeness.ball_roll_mm, in its own words, foot_prep.rolled_forefoot_words), and
     warns about the rest and still writes its insole: an insole is a small print that is looked at on its own. A
     shoe's footbed can't be taken out of it. Under a rolled forefoot the fill is higher on the raised side, a wedge
     across the shoe's floor, and a first fit has no posting (docs/SAFETY.md); with part of the foot missing, the footbed and the walls let out to the scan follow a foot
