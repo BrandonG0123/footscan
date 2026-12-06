@@ -56,3 +56,11 @@ test("the footer's and the done page's break-in lines say to check the skin and 
     assert.doesNotMatch(text, /stop if anything hurts/, name);
   }
 });
+
+// The person ticks the sport box as their own promise ("I will have ... check it"), not as a promise made for them
+// by someone else ("a foot doctor will check it").
+test("the scan page's sport tick is the person's own promise to have it checked and the sheet signed", () => {
+  const tick = read("web/index.html").match(/name="clinician_review">(.*?)<\/label>/)?.[1];
+  assert.ok(tick, "sport tick not found");
+  assert.match(tick.replace(/<\/?strong>/g, ""), /Before I play sport in it, I will have a foot doctor \(a podiatrist\), a sports doctor, a physical therapist or a certified athletic trainer check it and sign its summary sheet\. No signed sheet, no sport\./);
+});
