@@ -118,7 +118,8 @@ photos didn't show it fills in with a smooth guess, so a model can look
 fine on the phone and still be no use.
 
 - **Left/Right sole** (sole up). The phone turns the model over and tries
-  every tilt up to 50 degrees, keeping the one that lays the most underside
+  every tilt up to 55 degrees (as far as the studio rests a sole-up scan; a
+  relaxed foot points its toes down about 50), keeping the one that lays the most underside
   flat on the floor: the sole resting on the heel and the ball of the foot.
   From there it reads which way the sole faced while it was scanned, and the
   outline below 30 mm (as the insole's outline is read). It says scan again

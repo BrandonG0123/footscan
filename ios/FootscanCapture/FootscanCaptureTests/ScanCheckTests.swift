@@ -156,6 +156,23 @@ struct SoleUpCheck {
         #expect(abs(m.pitchDeg.magnitude - pitch) <= 3 && abs(m.sidewaysDeg) <= 8, "\(m)")
     }
 
+    @Test(arguments: [(50.0, 63.0), (50.0, -30.0), (50.0, 120.0), (45.0, 120.0)])
+    func aWholeFootWithItsToesPointedDownAsFarAsARelaxedFootGoesIsNotHeld(_ pitch: Double, _ yaw: Double) throws {
+        // level sideways: tried only to 50 degrees (and by the length of the two tilts, which stops short on the
+        // diagonals), these rested at the edge of what was tried and read as "the sole wasn't facing the ceiling"
+        let m = try #require(ScanCheck.SoleUp.measure(Shapes.soleUp(Shapes.foot(), pitch: pitch, yaw: yaw)))
+        #expect(!m.atTiltLimit, "\(m)")
+        #expect(ScanCheck.SoleUp.findings(m).isEmpty, "\(m)")
+        #expect(abs(m.pitchDeg.magnitude - pitch) <= 3 && abs(m.sidewaysDeg) <= 8, "\(m)")
+    }
+
+    @Test func aFootTippedFurtherThanTheStudioRestsOneIsStillHeld() throws {
+        // toes down 60: past the 55 the studio rests a sole-up scan on (foot_prep.REST_MAX_TIP_DEG)
+        let m = try #require(ScanCheck.SoleUp.measure(Shapes.soleUp(Shapes.foot(), pitch: 60)))
+        #expect(m.atTiltLimit, "\(m)")
+        #expect(ScanCheck.SoleUp.findings(m).map(\.code) == ["sole_not_up"])
+    }
+
     @Test(arguments: [35.0, -35.0])
     func aSoleFacingTheSideSaysScanAgainWithTheSoleUp(_ sideways: Double) throws {
         // the cousin's 2026-11-17 left sole scan (real; its capture id isn't recorded in this repo) read 40 degrees

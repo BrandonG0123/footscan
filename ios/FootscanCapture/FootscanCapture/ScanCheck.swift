@@ -26,7 +26,8 @@ import Foundation
 
 enum ScanCheck {
     /// Bump when a check changes: scans checked by an older version are checked again (until they're sent).
-    static let version = 3  // 2: the tips of the toes (SoleUp.toeTipsThin); 3: an insole too small to measure
+    static let version = 3  // 2: the tips of the toes (SoleUp.toeTipsThin); 3: an insole too small to measure, sole
+                            // tilts tried to 55 degrees by their real angle
 
     // MARK: what it finds
 
@@ -223,13 +224,18 @@ extension ScanCheck {
     ///
     /// The studio turns the model over and rests it on its convex hull (foot_prep.prepare_sole_up). The phone
     /// does something simpler that comes to the same thing on a whole foot: turned over (sole down, shin up),
-    /// it tries every tilt up to `maxTipDeg` and keeps the one that lays the most downward-facing surface
+    /// it tries every tilt up to `maxTipDeg` (the angle between the floor tried and the model's own floor, in
+    /// any direction) and keeps the one that lays the most downward-facing surface
     /// within `floorBandMM` of the lowest point. That is the sole resting flat, on the heel and the ball of the
     /// foot. Everything below `outlineMM` is then the foot seen from above, as the insole's outline is
     /// (insole.SILHOUETTE_HEIGHT_MM), and its length runs along the outline's longest direction.
     enum SoleUp {
         static let keepMM = 300.0          // the foot and some shin, as foot_prep.SOLE_UP_KEEP_MM
-        static let maxTipDeg = 50.0        // as foot_prep.SOLE_UP_MAX_TIP_DEG: a relaxed foot points its toes down this far
+        // As foot_prep.REST_MAX_TIP_DEG: the studio rests a sole-up scan on floors up to this far over. A relaxed foot
+        // points its toes down about 50 (foot_prep.SOLE_UP_MAX_TIP_DEG, where the studio starts to warn), so the phone
+        // tries past that: tried only to 50, a whole foot pitched 50 rested at the edge of what was tried and was held
+        // back as "the sole wasn't facing the ceiling".
+        static let maxTipDeg = 55.0
         static let floorBandMM = 10.0
         static let downward = -0.3         // a face's normal at least this far down counts as underside
         static let outlineMM = 30.0        // insole.SILHOUETTE_HEIGHT_MM
@@ -242,6 +248,9 @@ extension ScanCheck {
         // The sole facing the side: SYNTHETIC whole feet (tests/synth.py's shaped and curved feet, turned as a
         // phone hands them over) read 1-5 degrees, the same feet turned 15 and 30 degrees about their length read
         // 20 and 30-37; the cousin's 2026-11-17 left sole scan (real; capture id not recorded in this repo) 40.4.
+        // Those were read with tilts tried to 50 degrees. Tried to 55 by their real angle (6 Dec 2026, a Python copy
+        // of these steps on this file's tests' SYNTHETIC foot, yaws 63, 10, 200, -30, 120 degrees): whole feet
+        // pitched 10-45 read 0.7-4.8, turned 15 read 13.9-19.8, turned 30 read 29.5-37.3.
         static let sidewaysDeg = 25.0
         // Square ends and the size of one foot: the studio's own (completeness.TOE_END_SQUARE, HEEL_END_SQUARE,
         // foot_prep.FOOT_LENGTH_MM, FOOT_RATIO). Measured the phone's way, SYNTHETIC: toes whole 0.31-0.39 (bent up
@@ -252,7 +261,8 @@ extension ScanCheck {
         static let footRatio = 0.28...0.50
         // The ball rolled. The studio refuses past 5 mm (foot_prep.BALL_ROLL_WARN_MM), from its own tripod floor. The
         // phone's floor leaves whole SYNTHETIC feet reading 0.2-5.4 mm (a forefoot rolled 5 degrees 1.6 mm, 15 degrees
-        // 12.1 mm), so the phone waits for 7: past what a whole foot reads here. No real scan is known to be rolled
+        // 12.1 mm), so the phone waits for 7: past what a whole foot reads here. Whole feet pitched 50, rested since tilts
+        // are tried to 55 (the Python copy, 6 Dec 2026, this file's tests' SYNTHETIC foot, five yaws): 0.0-6.4 mm. No real scan is known to be rolled
         // now: the left scan the studio once read as rolled 8.6 mm (LIDAR_nwb_relaxed_L_20261027-151404-89df) reads
         // level to 1.0 mm on every pose with the studio's fixed floor (draft PR #53), so that reading was the floor's.
         static let ballRollMM = 7.0
@@ -319,6 +329,10 @@ extension ScanCheck {
                 let v = Vec(tan(tx * .pi / 180), tan(ty * .pi / 180), 1)
                 return v / length3(v)
             }
+            // How far `up(tx, ty)` is tipped from straight up, in degrees. Not the length of (tx, ty): tipped both
+            // ways, 30 and 40 degrees tip it 45.5, so a limit on that length stopped short of the limit on the
+            // diagonals, and a whole foot lying that way rested at the edge of what was tried.
+            func tilt(_ tx: Double, _ ty: Double) -> Double { acos(min(1, up(tx, ty).z)) * 180 / .pi }
             // every 5 degrees, then every 1 round the best, then every half round that
             var best = -1.0, at = (0.0, 0.0)
             for (span, step, aroundBest) in [(maxTipDeg, 5.0, false), (5.0, 1.0, true), (1.0, 0.5, true)] {
@@ -327,14 +341,14 @@ extension ScanCheck {
                 for i in -k...k {
                     for j in -k...k {
                         let tx = cx + Double(i) * step, ty = cy + Double(j) * step
-                        guard (tx * tx + ty * ty).squareRoot() <= maxTipDeg else { continue }
+                        guard abs(tx) < 89, abs(ty) < 89, tilt(tx, ty) <= maxTipDeg + 1e-9 else { continue }
                         let s = underside(up(tx, ty))
                         if s > best { best = s; at = (tx, ty) }
                     }
                 }
             }
             let u = up(at.0, at.1)
-            let atLimit = (at.0 * at.0 + at.1 * at.1).squareRoot() > maxTipDeg - 1
+            let atLimit = tilt(at.0, at.1) > maxTipDeg - 1
             let e1 = unit3(cross3(Vec(0, 1, 0), u)), e2 = cross3(u, e1)
             let lo = lowest(u)
 
