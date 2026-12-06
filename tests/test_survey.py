@@ -77,6 +77,22 @@ def test_refused_answers_say_why_in_plain_words_the_scan_page_shows_as_they_are(
     assert e.value.errors[qid] == message
 
 
+@pytest.mark.parametrize("patch,qid,message", [
+    ({"arch": ["flat"]}, "arch", "That isn't one of the answers here. Please pick one again."),
+    ({"arch": {"flat": True}}, "arch", "That isn't one of the answers here. Please pick one again."),
+    ({"goals": [["comfort"]]}, "goals", "Some of those aren't answers here. Please tick them again."),
+    ({"goals": [{"comfort": 1}]}, "goals", "Some of those aren't answers here. Please tick them again."),
+    ({"use": "sport", "sport": ["tennis"]}, "sport", "Please type your answer again."),
+    ({"shoe_size": {"eu": 43}}, "shoe_size", "Please type your answer again."),
+])
+def test_a_list_or_object_where_one_answer_goes_is_refused_under_its_question_not_a_crash(patch, qid, message):
+    """A tampered or broken page posting a list or an object as an answer gets that question's error (shown under it
+    on the scan page), not a server error from comparing an unhashable value with the answers."""
+    with pytest.raises(SurveyError) as e:
+        validate({**BASE, **patch})
+    assert e.value.errors[qid] == message
+
+
 @pytest.mark.parametrize("condition", ["diabetes", "numbness", "circulation", "wounds"])
 def test_high_risk_conditions_block(condition):
     r = evaluate(validate({**BASE, "conditions": [condition, "arthritis"]}), ["right"])

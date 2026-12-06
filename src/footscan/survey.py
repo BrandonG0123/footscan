@@ -155,11 +155,12 @@ def validate(raw: dict) -> dict:
         opts = {o[0] for o in q.get("options", [])}
         t = q["type"]
         if t == "single":
-            if value not in opts:
+            if not isinstance(value, str) or value not in opts:  # a list or object isn't an answer (nor hashable)
                 errors[qid] = "That isn't one of the answers here. Please pick one again."
                 continue
         elif t == "multi":
-            if not isinstance(value, list) or len(set(value)) != len(value) or not set(value) <= opts:
+            if (not isinstance(value, list) or not all(isinstance(v, str) for v in value)
+                    or len(set(value)) != len(value) or not set(value) <= opts):
                 errors[qid] = "Some of those aren't answers here. Please tick them again."
                 continue
             if q.get("exclusive") in value and len(value) > 1:
@@ -171,6 +172,9 @@ def validate(raw: dict) -> dict:
                 continue
             value = [o[0] for o in q["options"] if o[0] in value]
         elif t == "text":
+            if isinstance(value, (list, dict, bool)):
+                errors[qid] = "Please type your answer again."
+                continue
             value = str(value).strip()[: q.get("max", 200)]
             if not value:
                 if q.get("required"):
