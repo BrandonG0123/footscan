@@ -658,6 +658,20 @@ struct ScanList {
         #expect(order == ["other-b", "calibration-object-c", "right-foot-a"])
     }
 
+    @Test func twoScansOfTheSameKindInTheSameSecondGetTheirOwnFolders() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let second = Date(timeIntervalSince1970: 1_800_000_000)
+        let first = try ScanStore.create(.leftSole, in: root, at: second)
+        let again = try ScanStore.create(.leftSole, in: root, at: second)
+        let third = try ScanStore.create(.leftSole, name: "Sam", in: root, at: second)
+        #expect(first.folder != again.folder && again.folder != third.folder)
+        #expect(again.folder.lastPathComponent == first.folder.lastPathComponent + "-2")
+        #expect(third.folder.lastPathComponent == first.folder.lastPathComponent + "-3")
+        #expect(ScanStore.all(in: root).count == 3)
+        #expect(first.record?.name == nil && third.record?.name == "Sam")
+    }
+
     @Test func aRecordSurvivesSavingAndReading() throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
         defer { try? FileManager.default.removeItem(at: root) }
