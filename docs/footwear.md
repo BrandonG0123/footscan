@@ -181,7 +181,10 @@ answers only on the studio's own computer or with the studio key.
   no insole made whose shoe Make shoe refused for a rolled forefoot (or as
   such a photo reconstruction) leads with scanning again too, with a **Scan
   again** badge and no Make insole: Make insole would refuse it by the same
-  rule. The library and the status page count each of these as a scan to
+  rule; where nothing else on its card says why (no insole made, and a
+  "standing" refusal kept while the reconstruction is missing, so no
+  `standing_rescan`), the card's printed shoe line is the shoe's saved
+  refusal. The library and the status page count each of these as a scan to
   take again, never as a failed insole (`server.scan_again`, `scanAgainFirst`
   in `web/assets/insole-attention.js`). A
   build that fails leaves nothing to download.

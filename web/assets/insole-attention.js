@@ -54,12 +54,15 @@ export function noShoeReason(c) {
   return null;
 }
 export const makesNoShoe = (c) => noShoeReason(c) !== null;
-// The saved refusal of a shoe Make shoe refused for the scan itself ("rolled" or "unfit"), as the card's printed
-// shoe line: the card offers no Make printed shoe for it, so it says why. "" when the card already shows the words
-// to scan again (its insole's, or standing_rescan's), and for any other shoe.
+// The saved refusal of a shoe Make shoe refused for the scan itself ("rolled", "unfit", or "standing": a photo
+// reconstruction marked as a sole scan), as the card's printed shoe line: the card offers no Make printed shoe for
+// it, so it says why. A "standing" refusal stands while the reconstruction is missing (server
+// _no_longer_a_photo_sole_scan), when the library lists no standing_rescan: with no insole made, these are then the
+// only words on the card for its Scan again badge. "" when the card already shows the words to scan again (its
+// insole's, or standing_rescan's), and for any other shoe.
 export function refusedShoeHtml(c) {
   const r = c.clog;
-  if (!r?.error || !["rolled", "unfit"].includes(r.refused) || needsRescan(c) || c.standing_rescan) return "";
+  if (!r?.error || !["rolled", "unfit", "standing"].includes(r.refused) || needsRescan(c) || c.standing_rescan) return "";
   return `<p class="hint" style="color:var(--warn);margin:8px 0 0">${esc(sentence(r.error))}</p>`;
 }
 // A saved refusal starts in lower case ("no shoe is made from this sole scan: …"): as a line of its own, capitalised

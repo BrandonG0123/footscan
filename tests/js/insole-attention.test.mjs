@@ -273,3 +273,17 @@ test("a capture with no insole whose shoe Make shoe refused for a rolled forefoo
   assert.ok(!scanAgainFirst({ capture_id: "u", clog: { error: "…", refused: "unfit" } }));
   assert.ok(!scanAgainFirst({ capture_id: "f", clog: { error: "couldn't read the model" } }));
 });
+
+test("a photo reconstruction's shoe refused as one, with no insole and no standing_rescan, says why on the card", () => {
+  // as server.listed_capture lists it while recon/mesh.ply is missing: the refusal stands, but the library can't read
+  // the capture as one (sole_scan_read_as_standing false), so there is no standing_rescan; the shoe's refusal is the
+  // card's only words for its Scan again badge
+  const photo = { capture_id: "s", insole: null, sole_scan_read_as_standing: false,
+    clog: { error: "no shoe is made from this model: its footbed is the first-fit insole's, and this capture is marked as a sole scan …",
+      refused: "standing" } };
+  assert.ok(scanAgainFirst(photo) && makesNoShoe(photo));
+  assert.match(refusedShoeHtml(photo), /No shoe is made from this model: .*marked as a sole scan/);
+  // once the card shows standing_rescan's words (or its insole's), not again
+  assert.equal(refusedShoeHtml({ ...photo, standing_rescan: { headline: "…" } }), "");
+  assert.equal(refusedShoeHtml({ ...photo, insole: { error: "…", refused: "standing", rescan: {} } }), "");
+});
