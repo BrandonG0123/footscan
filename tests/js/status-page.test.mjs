@@ -50,7 +50,9 @@ test("sole scans Make insole refused are counted apart from insoles: to take aga
   let n = notes(st);
   assert.equal(n.length, 1);
   // the count takes a photo reconstruction marked as a sole scan too (refused "standing"): the note names both reasons
-  assert.match(n[0], /^1 sole scan made no insole: either the sole scan's forefoot was rolled onto one edge, or its 3D model is a photo reconstruction, which is never checked for a rolled forefoot, so scan that foot again/);
+  // and one with nothing tried yet: "made no insole" would say one was tried
+  assert.match(n[0], /^1 scan to take again, with no insole made from it \(refused, failed, or none tried yet\): either the sole scan's forefoot was rolled onto one edge, or its 3D model is a photo reconstruction, which is never checked for a rolled forefoot, so scan that foot again/);
+  assert.ok(!n[0].includes("made no insole"));
   assert.ok(!/: the (sole scan's )?forefoot was rolled/.test(n[0]));
   assert.ok(!n[0].includes("insole can't be downloaded"));
   st.data.scans_to_take_again = 0;
@@ -62,8 +64,24 @@ test("sole scans Make insole refused are counted apart from insoles: to take aga
     search_engines: "kept out (noindex)", address: { host: "127.0.0.1", port: 8766, https: false, public: false, phones_can_connect: false, tailscale: [] } });
   Object.assign(st.data, { folder: "d", captures: 3, sole_scans: 3, insoles: 2, scans_to_take_again: 1, shoes_saved: 0, submissions: 0 });
   const html = statusHtml(st);
-  assert.match(html, /Sole scans<\/dt><dd>3 \(1 to take again\) \(<a href="\/studio\/captures.html\?attention=1">2 to make the insole again<\/a>\)/);
+  assert.match(html, /Sole scans<\/dt><dd>3 \(<a href="\/studio\/captures.html\?attention=1">2 to make the insole again<\/a>\)<\/dd>/);
   assert.match(html, /Insoles<\/dt><dd>2<\/dd>/);
+});
+
+test("scans to take again are counted on their own row, never beside the sole scans' total, which counts imported sole scans only", () => {
+  // as server.status counts them: a photo reconstruction marked as a sole scan with nothing tried (standing_rescan)
+  // is a scan to take again but not one of sole_scans (imported sole scans only)
+  const st = structuredClone(OK);
+  Object.assign(st, { started: "2026-11-25T08:00:00", up_s: 60, python: "3.12", system: "Linux", sole_scan_preparation: "x",
+    search_engines: "kept out (noindex)", address: { host: "127.0.0.1", port: 8766, https: false, public: false, phones_can_connect: false, tailscale: [] } });
+  Object.assign(st.data, { folder: "d", captures: 1, sole_scans: 0, insoles: 0, scans_to_take_again: 1, shoes_saved: 0, submissions: 0 });
+  const html = statusHtml(st);
+  assert.match(html, /Sole scans<\/dt><dd>0<\/dd>/);
+  assert.ok(!html.includes("to take again)"), "no \"0 (1 to take again)\"");
+  // its own row, linking the library's Show only these, as the out-of-date count does
+  assert.match(html, /Scans to take again<\/dt><dd><a href="\/studio\/captures.html\?attention=1">1<\/a> \(no insole made from it\)<\/dd>/);
+  st.data.scans_to_take_again = 0;
+  assert.match(statusHtml(st), /Scans to take again<\/dt><dd>none<\/dd>/);
 });
 
 test("an app turned away for a wrong key since it last got in is told to scan the connect code again", () => {

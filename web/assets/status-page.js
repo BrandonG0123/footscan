@@ -30,10 +30,11 @@ export function notes(st) {
   if (st.data.insoles_out_of_date) out.push(`${st.data.insoles_out_of_date} insole${st.data.insoles_out_of_date === 1 ? "" : "s"} can't be downloaded until made again: the library lists them, with a button to make them all again.`);
   const rescan = st.data.insoles_to_scan_again;
   if (rescan) out.push(`${rescan} insole${rescan === 1 ? "" : "s"} can't be downloaded: ${RESCAN_WHY}, so scan that foot again (the old scan stays in the library). The library says how.`);
-  // sole scans to scan again with no insole made from them (refused, failed or none tried: server.scan_again), so
-  // they aren't counted as insoles
+  // captures to scan again with no insole made from them (Make insole refused them, the last attempt failed, or none
+  // was tried yet: server.scan_again), so they aren't counted as insoles. Not only imported sole scans: a photo
+  // reconstruction marked as a sole scan is one too, so they are said as scans, as the library's summary says them
   const retake = st.data.scans_to_take_again;
-  if (retake) out.push(`${retake} sole scan${retake === 1 ? "" : "s"} made no insole: ${RESCAN_WHY}, so scan that foot again (the old scan stays in the library). The library says how.`);
+  if (retake) out.push(`${retake} scan${retake === 1 ? "" : "s"} to take again, with no insole made from ${retake === 1 ? "it" : "them"} (refused, failed, or none tried yet): ${RESCAN_WHY}, so scan that foot again (the old scan stays in the library). The library says how.`);
   const retry = st.data.scans_to_make_again;
   if (retry) out.push(`${retry} sole scan${retry === 1 ? "" : "s"} Make insole refused ${retry === 1 ? "is" : "are"} prepared another way since: make the insole again to see whether the forefoot still reads as rolled. The library lists ${retry === 1 ? "it" : "them"} with the out-of-date insoles.`);
   if (st.claude.check_scans && !st.claude.api_key_set) out.push("Claude's look at sole scans is on, but no ANTHROPIC_API_KEY is set for the studio, so unless another sign-in is found every scan is kept without a look.");
@@ -101,7 +102,10 @@ export function statusHtml(st) {
       ["Disk free", disk.error ? "couldn't be read" : `${esc(size(disk.free_bytes))} of ${esc(size(disk.total_bytes))}`],
       ["Captures", esc(d.captures)],
       ["Newest capture", d.newest_capture ? `<a href="/studio/captures.html#${encodeURIComponent(d.newest_capture.id)}">${esc(d.newest_capture.id)}</a><br><span class="muted">${esc(String(d.newest_capture.created || "").replace("T", " "))}</span>` : "none yet", true],
-      ["Sole scans", `${esc(d.sole_scans)}${d.scans_to_take_again ? ` (${esc(d.scans_to_take_again)} to take again)` : ""}${d.scans_to_make_again ? ` (<a href="/studio/captures.html?attention=1">${esc(d.scans_to_make_again)} to make the insole again</a>)` : ""}`],
+      // imported sole scans (the arrival check reads them); the scans to take again on their own row, as they include
+      // photo reconstructions marked as sole scans, which aren't counted here
+      ["Sole scans", `${esc(d.sole_scans)}${d.scans_to_make_again ? ` (<a href="/studio/captures.html?attention=1">${esc(d.scans_to_make_again)} to make the insole again</a>)` : ""}`],
+      ["Scans to take again", d.scans_to_take_again ? `<a href="/studio/captures.html?attention=1">${esc(d.scans_to_take_again)}</a> (no insole made from ${d.scans_to_take_again === 1 ? "it" : "them"})` : "none"],
       ["Insoles", `${esc(d.insoles)}${d.insoles_out_of_date ? ` (<a href="/studio/captures.html?attention=1">${esc(d.insoles_out_of_date)} out of date</a>)` : ""}${d.insoles_failed ? ` (${esc(d.insoles_failed)} failed)` : ""}${d.insoles_to_scan_again ? ` (${esc(d.insoles_to_scan_again)} to scan again)` : ""}`],
       ["3D model being built", st.working?.model_being_built ? esc(st.working.model_being_built) : "none (one is built at a time)", !!st.working?.model_being_built],
       ["Saved shoes", esc(d.shoes_saved)],

@@ -310,7 +310,9 @@ from an earlier model, that it no longer matches). A new scan is a new
 capture; the old one stays in the library (there is no way to remove it from
 the studio yet). The status page counts these apart too, and a scan Make
 insole refused apart from the insoles (no insole was made from it): "1 scan to
-take again". A refused scan whose kind of scan is prepared another way since
+take again", on a row of its own (it may be a photo reconstruction marked as a
+sole scan, which the Sole scans row, imported sole scans only, doesn't count),
+linking the library's Show only these. A refused scan whose kind of scan is prepared another way since
 is counted to make again, and **Make the out-of-date ones again** makes it.
 A capture with no insole made whose printed shoe Make shoe refused for a
 rolled forefoot is a scan to take again the same way (Make insole would
