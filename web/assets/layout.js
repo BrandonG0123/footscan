@@ -95,9 +95,10 @@ function mountLayout() {
     <p><strong>footscan is not a medical device.</strong> It does not treat any illness or injury. These insoles are
     not the same as insoles a doctor prescribes, and are not a replacement for them. The wrong shape under a foot can
     cause knee, hip or back problems. No sport in it until a foot doctor (podiatrist), sports doctor, physical
-    therapist or certified athletic trainer has checked it and signed its summary sheet. Wear it a little at a time,
-    check your skin after each wear, and stop for any new pain, numbness or tingling, or a red mark still there the
-    next day.</p></div>`;
+    therapist or certified athletic trainer has checked it and signed its summary sheet. Wear it a little at a time:
+    1 hour on day one, building up over two weeks to all day, walking only. Check the skin of both feet after every
+    wear. Stop at once for any new pain, numbness, tingling or burning, a red mark or blister still there the next
+    day, or an old pain getting worse, and don't wear it again until it has been looked at.</p></div>`;
 
   document.body.prepend(header);
   document.body.prepend(strip);
