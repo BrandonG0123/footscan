@@ -2,10 +2,45 @@
 // (tests/js/clog-form.test.mjs). What is sent to the studio for the form's values, how a description's
 // reading is laid over the form, and the words for each choice. The lists and limits themselves come from
 // the studio (/api/footwear/options, the generator's own tables): nothing here knows a style's name.
+import { noShoeReason } from "./insole-attention.js";
 
 export const SETTING_NAMES = {
   style: "Style", fit: "Fit", toe: "Toe", cushion: "Cushioning", sole_mm: "Sole thickness",
   openness: "How open the pattern is", sock_mm: "Room for a thicker sock",
+};
+
+/**
+ * The Make button under the form, for the shoe on the page (null: none yet) of this capture (as the library lists
+ * it). A capture that makes no shoe again (insole-attention.js noShoeReason: a photo reconstruction marked as a
+ * sole scan, or a forefoot rolled onto one edge, whether its shoe or its insole was refused for it, or made before
+ * that; or Make shoe refused the scan for another reason, "unfit") has no button, and the line beside it says why
+ * and how to scan again. Where the shoe on the page is Make shoe's own refusal for the scan ("rolled" or "unfit"),
+ * the page's stop box below the form (clog-page.js: #result follows the Make button) shows its saved words in full
+ * (every reason found, and how to scan again), so the line beside the button only points there: once, and never only
+ * the roll when more was found. Otherwise "Make it
+ * again" once a shoe was made, else "Make shoe".
+ */
+export function makeButton(clog, capture = {}) {
+  const why = noShoeReason({ ...capture, clog });
+  if (why && clog?.error && clog.refused === why && SAID_BELOW.includes(why)) return { shown: false, label: "Make shoe", why: SEE_BELOW };
+  if (why) return { shown: false, label: "Make shoe", why: NO_SHOE[why] ?? NO_SHOE.unfit };
+  return { shown: true, label: clog && !clog.error ? "Make it again" : "Make shoe", why: "" };
+}
+
+// the shoe's own refusals for the scan whose saved words the page shows below the button (clog-page.js resultHtml,
+// in #result after #make and #making)
+const SAID_BELOW = ["rolled", "unfit"];
+export const SEE_BELOW = "No shoe is made from this scan: see below.";
+
+const NO_SHOE = {
+  standing: "No shoe is made from this capture: its 3D model is a photo reconstruction, never checked for a forefoot "
+    + "rolled onto one edge. Scan this foot again, standing on the mat with the studio's scan page or as a sole scan "
+    + "with the iPhone app.",
+  rolled: "No shoe is made from this capture: its sole scan's forefoot was rolled onto one edge, so the shoe's "
+    + "footbed would put a wedge under the raised side. Scan this foot again with the ball of the foot level.",
+  // a refusal "unfit" whose saved words are missing (an empty error): there is no stop box to point to, so say it here
+  unfit: "No shoe is made from this capture: Make shoe refused its sole scan (an end missing, torn, or more than one "
+    + "foot), and made again it is refused again. Scan this foot again.",
 };
 
 const NUMBERS = ["sole_mm", "sock_mm", "length_mm", "width_mm"];

@@ -167,7 +167,8 @@ def test_pieces_that_hurt_get_the_stop_rule_and_no_suggestion_at_all():
     stop = said["stop"]
     for words in ("Stop trying these pieces", "do not go on until it has been reviewed", "any new pain",
                   "numbness, tingling or burning", "an existing pain that gets worse",
-                  "a mark on the skin that has not gone by the next day", "docs/SAFETY.md", "not a medical device"):
+                  "a red mark, blister or other skin finding that has not gone by the next day", "docs/SAFETY.md",
+                  "not a medical device"):
         assert words in stop, words
     assert said["notes"][0] == ff.NOTHING_FOR_HURT and "does not adjust a shoe round a pain" in said["notes"][0]
     assert any("not reshaped to how it felt" in n for n in said["notes"][1:])     # the other fixed answers still stand

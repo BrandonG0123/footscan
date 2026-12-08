@@ -310,8 +310,17 @@ from an earlier model, that it no longer matches). A new scan is a new
 capture; the old one stays in the library (there is no way to remove it from
 the studio yet). The status page counts these apart too, and a scan Make
 insole refused apart from the insoles (no insole was made from it): "1 scan to
-take again". A refused scan whose kind of scan is prepared another way since
+take again", on a row of its own (it may be a photo reconstruction marked as a
+sole scan, which the Sole scans row, imported sole scans only, doesn't count),
+linking the library's Show only these. A refused scan whose kind of scan is prepared another way since
 is counted to make again, and **Make the out-of-date ones again** makes it.
+A capture with no insole made whose printed shoe Make shoe refused for a
+rolled forefoot is a scan to take again the same way (Make insole would
+refuse it by the same rule): one notion for the card, the summary and the
+status page (`server.scan_again`, `scanAgainFirst` in
+`web/assets/insole-attention.js`). That holds for a refusal prepared another
+way since too, once Make shoe has refused the scan as it is prepared now: its
+card says to scan again, not to make the insole again.
 **Show only these** hides the rest.
 
 **3D preview** (the card's *3D preview* button, `studio/insole.html`): the
@@ -378,7 +387,31 @@ Two more, for the sole scans:
   can't be downloaded. A capture marked as a sole scan whose model is a
   photo reconstruction (only the API makes one) makes no insole or shoe at
   all: a reconstruction is read as a foot standing on the mat, never prepared
-  as a sole scan, so the roll can't be checked (`server.sole_scan_read_as_standing`). The other arrival
+  as a sole scan, so the roll can't be checked (`server.sole_scan_read_as_standing`). The refusal is
+  kept with the reason (refused "standing", `server.STANDING_REFUSED`), so
+  the library lists that capture to scan again, never as a failed attempt
+  with Make insole offered again. An insole or
+  printed shoe made from such a capture before that refusal can't be
+  downloaded either (409): the library lists it to scan again, not to make
+  again ("standing", `server.STANDING_RESCAN`), and the shoe's page says the
+  same (`server.CLOG_STALE_MESSAGES`). Such a shoe is never offered to open
+  or make again, whatever the capture's insole is (none yet, or a failed
+  attempt): the library's card shows the shoe's reason with no link and no
+  Make printed shoe button (`makesNoShoe` in `web/assets/insole-attention.js`),
+  and the shoe's page has no Make button, only why. Make shoe refusing such
+  a capture keeps why too (the shoe's refused "standing"; refused "rolled"
+  for a rolled forefoot), and the library lists for every capture whether
+  it is such a photo reconstruction (`sole_scan_read_as_standing`), so
+  neither pressing Make shoe again, nothing made yet, nor opening the
+  shoe's page directly brings a Make button back. With nothing made yet,
+  its card leads with the words Make insole would refuse it with
+  (`standing_rescan`) and offers no Make insole; so it does when the last
+  insole attempt failed for another reason. Either is counted as a scan to
+  take again, in the library's summary, **Show only these** and on the
+  status page, never as a failed insole (`server.scan_again`). A kept "standing" is
+  dropped only once the capture is known to have changed (no longer marked
+  as a sole scan, or an imported model now), never just because its
+  reconstruction is missing. The other arrival
   refusals (an end missing, torn) are still warnings here.
 - A legs-flat scan with **both feet** in it keeps only the chosen foot: the
   two are cut apart down the gap between the shins, and the result says so.
@@ -531,7 +564,12 @@ Those lengths predate laying hung-up toes flat (29 Oct): 89df's toe tip was
 before are measured again before a length comparison, and a sole scan's
 insole made before then shows as out of date until it's made again
 (`foot_prep.prep_version(kind)`, one per scan kind: changed again on 30 Oct
-for both sole kinds, and legs-flat scans also for how one leg is read).
+for both sole kinds, and legs-flat scans also for how one leg is read; on
+25 Nov for resting where the sole stands; and on 8 Dec 2026 for both sole
+kinds, because a scan with more than one large piece (both feet, say) now
+keeps the piece that looks like the chosen foot rather than the biggest, so
+an insole or printed shoe made before from a two-foot scan whose other foot
+was the bigger piece shows as out of date and has to be made again).
 Saved measures are also taken again when the measuring itself changes
 (`completeness.MEASURES_VERSION`, saved with the preparation's as
 `measured_as`; changed on 6 Dec 2026 for the toe-tips reading and the

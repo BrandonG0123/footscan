@@ -8,7 +8,7 @@ export const BREAK_IN_LINES = [
   "<strong>Break-in:</strong> 1 hour on day one, building up over two weeks to all day, walking only.",
   "<strong>Skin check:</strong> Check the skin of both feet after every wear.",
   "<strong>Stop at once</strong> on any new pain (foot, ankle, shin, knee, hip or back), numbness, tingling or "
-    + "burning, a red mark or blister still there the next day, or an old pain getting worse.",
+    + "burning, a red mark, blister or other skin finding still there the next day, or an old pain getting worse.",
   "<strong>Don't wear it again</strong> until it has been looked at.",
   '<a href="/care.html">The break-in and skin checks</a>.',
 ];

@@ -3,6 +3,24 @@
 > Not a medical device. See [SAFETY.md](SAFETY.md). This app measures how
 > accurate LiDAR scanning is; it designs and treats nothing.
 
+On first launch the app asks for four safety points to be ticked (Settings >
+Safety shows them again): not a medical device; before sport a podiatrist,
+sports doctor, physical therapist or certified athletic trainer checks it and
+signs its summary sheet (no signed sheet, no sport: [SAFETY.md](SAFETY.md)
+requirement 1); wear it a little at a time (1 hour on day one, building up
+over two weeks to all day, walking only; a skin check of both feet after every
+wear; stop at once for any new pain, numbness, tingling or burning, a red mark,
+blister or other skin finding still there the next day, or an old pain getting worse, and don't
+wear it again until it has been looked at); scans sent are kept. Inside the
+break-in point's card, under its words, a disclosure holds the whole of
+[SAFETY.md](SAFETY.md) requirement 2, open from the start ("Hide the two-week
+schedule, skin check and stop rule" closes it, so the fourth point sits right
+below; "See ..." opens it again): the day-by-day schedule, day 15 on
+(sport only once a clinician has signed), what the skin check looks for
+(including redness not faded after 20 minutes) and every sign of the stop
+rule (`BreakIn.swift`). Settings > Safety links to the same page for the two
+weeks themselves.
+
 Step 1 of moving footscan to an iPhone app: before building a whole app,
 find out whether LiDAR scanning is more accurate than footscan's photo
 pipeline. `ios/FootscanCapture` is a small app that scans with Apple's
@@ -112,7 +130,8 @@ photos didn't show it fills in with a smooth guess, so a model can look
 fine on the phone and still be no use.
 
 - **Left/Right sole** (sole up). The phone turns the model over and tries
-  every tilt up to 50 degrees, keeping the one that lays the most underside
+  every tilt up to 55 degrees (as far as the studio rests a sole-up scan; a
+  relaxed foot points its toes down about 50), keeping the one that lays the most underside
   flat on the floor: the sole resting on the heel and the ball of the foot.
   From there it reads which way the sole faced while it was scanned, and the
   outline below 30 mm (as the insole's outline is read). It says scan again
@@ -127,7 +146,10 @@ fine on the phone and still be no use.
   `toe_tips`, docs/insole.md), so the scan will read the foot short; the note
   says to end the second lap level with the toes, round their tips.
 - **Your shoe's insole**: if the phone guessed the underside (under half of it
-  lies flat, within 3 mm of the bottom), scan again.
+  lies flat, within 3 mm of the bottom), scan again; scan again too when the
+  model has too little in it to measure at all. The bottom is levelled first,
+  by at most 2 degrees, so a flat insole whose model sits a little tipped
+  isn't called guessed, while a made-up wedge still is.
 - **Calibration object**: the same underside check, but only as a note: the
   block's top still tells the phone's scale, so it isn't a reason to scan again.
 - Other kinds (legs flat, foam prints, a whole foot) aren't checked on the phone.
@@ -167,7 +189,9 @@ the simulator (see *Tests*).
   capture's X asks *Stop this scan?*. A scan stopped that way keeps its
   photos, says *Stopped early*, and isn't nagged about on the home screen. A
   capture cancelled before its first photo leaves nothing behind. Delete, from
-  a card's menu or the scan's page, says what will be gone first.
+  a card's menu or the scan's page, says what will be gone first. A scan that
+  started building or sending while Delete was being confirmed isn't deleted:
+  the app says so, and the scan's page stays open.
 - **Camera not allowed.** Before a scan opens the camera, the app checks that
   Footscan may use it. If not, the home screen says so, with Open Settings
   (or, when Screen Time or a device profile blocks it, says that instead).
@@ -183,8 +207,8 @@ the simulator (see *Tests*).
   the studio's list that it is still waiting for its model) instead of making
   another empty one.
 - **No studio in reach.** A scan waiting on a studio that didn't answer goes
-  again by itself when the phone joins a network (a Wi-Fi, or Tailscale
-  coming on), every so often while the app is open (after 2 minutes, then
+  again by itself when the phone joins a network (a Wi-Fi, including moving
+  from one Wi-Fi to another, or Tailscale coming on), every so often while the app is open (after 2 minutes, then
   less often, up to every 16, so a silent studio doesn't cost a whole upload
   every 2 minutes), and when the app comes back to the front. Pulling the home screen down tries straight away. Until
   one gets through, the dot on the studio button (top left) is amber, not
@@ -221,14 +245,30 @@ the simulator (see *Tests*).
   screenshot: the code in it holds the studio's key.
 - **Scale in pounds.** The scale-reading box for a seated foot scan has a
   kg / lb switch (it starts from the phone's region). Pounds are turned into
-  kilograms before anything is sent, and the box shows the kg figure the
-  studio will get.
+  kilograms before anything is sent (to 0.01 kg), and the box shows the kg
+  figure the studio will get. A reopened scan shows a pounds reading to 0.1 lb,
+  so a reading typed to 0.1 lb comes back as typed. Sending a reopened scan
+  again without touching the box sends the saved kilograms themselves, not the
+  shown figure read back (a reading saved as 68.25 kg shows as 150.5 lb, which
+  would be 68.27 kg); an edited reading, or a switched unit, sends what the box
+  now says.
 - **Delete all.** Settings' *Delete all scans* says how many scans haven't
   been sent to the studio, and so will be gone for good.
-- **A link for another studio.** A `footscan-capture://` link (from the
-  Camera app, say) for a studio other than the connected one opens the studio
-  screen and asks *Connect to a different studio?* first, since waiting scans
-  would go there.
+- **A connect link always asks.** A `footscan-capture://` link (from the
+  Camera app, say) opens the studio screen and asks before connecting, since
+  once connected, waiting scans go there by themselves: with no studio
+  connected, *Connect to the studio at (its address)? Scans you send will go
+  there.*; with another studio connected, *Connect to a different studio?*
+  (waiting scans would go there instead); its buttons are *Connect* and
+  *Don't connect* (*Keep this one* with another studio connected), the
+  address said only above them. So a link opened by mistake, or sent
+  by someone else, never pairs the phone without a yes. Only the connected
+  studio's own code again (a new key, say) connects without asking, and a code
+  that isn't a studio's says why. A question left unanswered for 5 minutes
+  is dropped. The studio screen's own *Scan* and *Use a screenshot* don't
+  ask: choosing them is the yes. Disconnect waits while a code is being checked, and a check
+  that answers after a Disconnect is dropped, so the studio isn't connected
+  again behind the person's back.
 - **Sharing a model.** A shared .obj or .usdz is named after its scan (its
   name, or what it is of, and when it was taken), so models AirDropped to the
   Mac no longer arrive as model.obj, model-1.obj, and so on.

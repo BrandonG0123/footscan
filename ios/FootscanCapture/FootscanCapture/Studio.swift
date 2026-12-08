@@ -83,9 +83,7 @@ enum StudioAddressKind: Equatable {
 
     init(host: String) {
         let h = host.lowercased()
-        let parts = h.split(separator: ".", omittingEmptySubsequences: false)
-        let octets = parts.compactMap { UInt8($0) }
-        if parts.count == 4, octets.count == 4 {
+        if let octets = Self.dottedQuad(h) {
             switch (octets[0], octets[1]) {
             case (100, 64...127): self = .tailscale
             case (10, _), (192, 168), (169, 254), (172, 16...31): self = .homeNetwork
@@ -98,6 +96,18 @@ enum StudioAddressKind: Equatable {
         } else {
             self = .other
         }
+    }
+
+    /// The four numbers of an IPv4 address written the one plain way: four parts 0-255, no leading zeros. "010.0.0.1"
+    /// is not 10.0.0.1 to everything that reads it: some address readers (inet_aton's) take a leading zero as
+    /// octal, 8.0.0.1, a public address; so an address written that way counts as no IPv4 address at all.
+    static func dottedQuad(_ host: String) -> [UInt8]? {
+        let parts = host.split(separator: ".", omittingEmptySubsequences: false)
+        let octets = parts.compactMap { p -> UInt8? in
+            guard let n = UInt8(p), String(n) == p else { return nil }
+            return n
+        }
+        return parts.count == 4 && octets.count == 4 ? octets : nil
     }
 }
 
@@ -135,9 +145,7 @@ enum StudioStore {
             let g = host.split(separator: ":").compactMap { UInt16($0, radix: 16) }
             if g.count == 2 { host = "\(g[0] >> 8).\(g[0] & 0xff).\(g[1] >> 8).\(g[1] & 0xff)" }
         }
-        let parts = host.split(separator: ".", omittingEmptySubsequences: false)
-        let octets = parts.compactMap { UInt8($0) }
-        if parts.count == 4, octets.count == 4 {
+        if let octets = StudioAddressKind.dottedQuad(host) {
             switch (octets[0], octets[1]) {
             case (10, _), (192, 168), (169, 254), (172, 16...31), (100, 64...127): return true
             default: return false

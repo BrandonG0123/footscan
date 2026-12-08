@@ -80,7 +80,9 @@ def test_footscan_insole_trial_writes_the_piece_and_says_never_to_stand_on_it(tm
     last = said.strip().splitlines()[-1]
     for must in ("NOT A MEDICAL DEVICE", "walking only for 14 days", "sport only from day 15", "signed",
                  "short, low-intensity session", "redness not faded after 20 minutes", "blisters", "hot spots",
-                 "stop on any new pain"):
+                 "stop on any new pain", "numbness, tingling or burning",
+                 "a red mark, blister or other skin finding still there the next day", "an existing pain getting worse",
+                 "don't wear it again until reviewed"):
         assert must in last, must
     for end in (".3mf", ".stl", ".txt"):
         assert (out / f"right-insole-arch-trial{end}").is_file()

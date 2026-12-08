@@ -575,6 +575,12 @@ def prep_version(kind: str | None = None) -> str:
         # 2026-10-30: the leg's direction read from one piece; the gap between shins found by where triangles
         # reach, not their centres
         v += "; one leg read alone"
+    if kind in ("sole_up", "sole_hanging"):
+        # 2026-12-08: of more than one large piece (both feet in the scan, say), the one that looks like the chosen
+        # foot is kept, not simply the biggest (_finish_unloaded). That came in on 5 Dec (PR #71) under the 25 Nov
+        # string, so an insole or shoe made before it from a two-foot scan whose other foot was the bigger piece
+        # (the other foot's shape) still read as current; this string makes everything from before it stale
+        v += "; of more than one large piece, the one that looks like this foot"
     return v
 
 TOES_PROFILE_STEP_MM = 2.0   # the underside's lowest point is read in steps this long, heel to toe

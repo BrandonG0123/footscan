@@ -364,7 +364,8 @@ def cmd_insole(args) -> int:
     print("NOT A MEDICAL DEVICE. No posting. Break-in: walking only for 14 days, 1 h on day 1 ramping as on the summary "
           "sheet; sport only from day 15 and only after a clinician has signed the sheet, starting with a short, "
           "low-intensity session. Check both feet after every wear (redness not faded after 20 minutes, blisters, "
-          "hot spots); stop on any new pain, numbness or tingling.")
+          "hot spots); stop on any new pain, numbness, tingling or burning, a red mark, blister or other skin finding "
+          "still there the next day, or an existing pain getting worse, and don't wear it again until reviewed.")
     return 0
 
 
@@ -419,7 +420,8 @@ def cmd_footwear(args) -> int:
                 print(f"  {k}: {v}")
     print("NOT A MEDICAL DEVICE. Untested design. Walking and casual wear only, never sport. Break-in: 1 h on day 1, "
           "ramping over two weeks as on the summary sheet. Check both feet after every wear; stop on any new pain, "
-          "numbness or tingling.")
+          "numbness, tingling or burning, a red mark, blister or other skin finding still there the next day, or an "
+          "existing pain getting worse, and don't wear it again until reviewed.")
     return status
 
 

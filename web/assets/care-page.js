@@ -9,7 +9,7 @@ const SKIN = [
   ["", "Choose one…"],
   ["clear", "All fine"],
   ["faded", "A red mark that went away"],
-  ["persistent", "A red mark that stayed"],
+  ["persistent", "A red mark, hard skin or a pressed-in line that stayed"],
   ["blister", "A blister or hot spot"],
   ["numb", "Numb or tingly"],
 ];
@@ -38,7 +38,7 @@ function evaluateStop() {
     if (e.pain === "yes") return `Day ${d}: something hurt.`;
     if (STOP_SKIN.has(e.skin)) return `Day ${d}: ${SKIN.find(([v]) => v === e.skin)[1].toLowerCase()}.`;
     if (e.skin === "persistent" && state.days[d + 1]?.skin === "persistent")
-      return `Day ${d} and day ${d + 1}: a red mark was still there the next day.`;
+      return `Day ${d} and day ${d + 1}: a skin finding was still there the next day.`;
   }
   return null;
 }
@@ -97,7 +97,7 @@ function render() {
             <option value="no"${e.pain === "no" ? " selected" : ""}>No</option>
             <option value="yes"${e.pain === "yes" ? " selected" : ""}>Yes</option></select></div>
         ${over ? `<p class="flag" style="color:var(--warn)">That is more than today's plan. Going faster can hurt.</p>` : ""}
-        ${persistentOnce && !state.stopped ? `<p class="flag" style="color:var(--warn)">Leave the insole out until the red mark is gone. If it is still there tomorrow, stop and see a doctor.</p>` : ""}
+        ${persistentOnce && !state.stopped ? `<p class="flag" style="color:var(--warn)">Leave the insole out until it is gone. If it is still there tomorrow, stop and see a doctor.</p>` : ""}
       </div></div>`);
   }
   $("days").innerHTML = html.join("");

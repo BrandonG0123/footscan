@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { readFileSync } from "node:fs";
 
 import {
-  SETTING_NAMES, changeLine, choicesFrom, findingsFrom, letOutText, otherShoe, pairDifferences, pairText, personOf, shoeAbove,
+  SETTING_NAMES, changeLine, choicesFrom, findingsFrom, letOutText, makeButton, otherShoe, pairDifferences, pairText, personOf, shoeAbove,
   shoeToRecord, understoodLine, valueText, valuesFrom, withoutSwitchedOff, withPairChoices, withReading, withSuggestion,
 } from "../../web/assets/clog-form.js";
 
@@ -267,4 +268,93 @@ test("a pair is compared by the feet the two shoes were made for, in the reports
   right.made_for = { foot_length_mm: 246.4, foot_width_mm: 96, length_from: "ruler" };
   assert.ok(pairText(right, left).endsWith(": the same length. One length is a ruler's and the other a scan's, and the two don't "
     + "always agree: measure both feet by ruler before printing a pair."));
+});
+
+test("a shoe from a photo reconstruction marked as a sole scan gets no Make button, and the page says why", () => {
+  const standing = { style: "stone", stale: true, stale_reason: "standing", stale_message: "This shoe can't be downloaded: …" };
+  const b = makeButton(standing);
+  assert.equal(b.shown, false);
+  assert.match(b.why, /^No shoe is made from this capture: .*photo reconstruction.*Scan this foot again, standing on the mat .*iPhone app\.$/);
+  // any other shoe keeps its button: made again after a new model, or for the first time
+  assert.deepEqual(makeButton({ style: "stone", stale: true, stale_reason: "model" }), { shown: true, label: "Make it again", why: "" });
+  assert.deepEqual(makeButton({ style: "stone" }), { shown: true, label: "Make it again", why: "" });
+  assert.deepEqual(makeButton(null), { shown: true, label: "Make shoe", why: "" });
+  assert.deepEqual(makeButton({ error: "no shoe is made from this model: …" }), { shown: true, label: "Make shoe", why: "" });
+  // and the page uses it, with the capture: the button hidden, the reason in the line beside it
+  const page = readFileSync(new URL("../../web/assets/clog-page.js", import.meta.url), "utf8");
+  const shown = page.slice(page.indexOf("async function showResult("), page.indexOf("if (!clog || clog.error || clog.stale) return;"));
+  assert.match(shown, /const button = makeButton\(clog, capture\);/);
+  assert.match(shown, /\$\("make"\)\.hidden = !button\.shown;/);
+  assert.match(shown, /if \(!button\.shown\) \$\("making"\)\.textContent = button\.why;/);
+});
+
+test("Make shoe pressed again on a capture that makes no shoe still shows no Make button, nor does the page opened for one", () => {
+  // Make shoe refused it (the shoe's record keeps why, server.make_clog): made again it is refused again
+  const refusedStanding = { error: "no shoe is made from this model: …", refused: "standing" };
+  assert.equal(makeButton(refusedStanding).shown, false);
+  assert.match(makeButton(refusedStanding).why, /photo reconstruction/);
+  const refusedRolled = { error: "no shoe is made from this sole scan: …", refused: "rolled", prep: 3 };
+  assert.equal(makeButton(refusedRolled).shown, false);
+  // its refusal is in the page's stop box below the button, in full: the line beside the hidden button points there
+  assert.equal(makeButton(refusedRolled).why, "No shoe is made from this scan: see below.");
+  // no shoe yet: the capture says so (a photo reconstruction marked as a sole scan, or its insole refused)
+  assert.equal(makeButton(null, { sole_scan_read_as_standing: true }).shown, false);
+  assert.equal(makeButton(null, { insole: { error: "…", refused: "standing" } }).shown, false);
+  const rolledInsole = { insole: { error: "…", refused: "rolled", rescan: {} } };
+  assert.equal(makeButton(null, rolledInsole).shown, false);
+  assert.match(makeButton(null, rolledInsole).why, /rolled onto one edge/);
+  // the shoe on the page is the one asked about, not the capture's older record
+  assert.equal(makeButton(refusedRolled, { clog: { style: "stone" } }).shown, false);
+  // a capture that makes shoes: a refusal of the choices (refused true, never kept) or a plain failure keeps the button
+  assert.deepEqual(makeButton({ error: "couldn't read the model" }, { sole_scan_read_as_standing: false, insole: {} }),
+    { shown: true, label: "Make shoe", why: "" });
+});
+
+test("Make shoe refused for an end missing, a tear or more than one foot shows no Make button, and its refusal once", () => {
+  // the shoe's record keeps why (server.make_clog, refused "unfit") until the model or the preparation changes
+  const unfit = { error: "no shoe is made from this sole scan: its footbed is built into the shoe … THE TOES ARE MISSING: … Scan again.",
+    refused: "unfit", source: "mesh.ply:1:1", prep: "p" };
+  const b = makeButton(unfit);
+  assert.equal(b.shown, false);
+  // the refusal is said once, in the page's stop box below; the line beside the hidden button points there
+  assert.equal(b.why, "No shoe is made from this scan: see below.");
+  // pressed again from a page opened for it: the shoe on the page is the refused one, whatever the capture
+  assert.equal(makeButton(unfit, { sole_scan_read_as_standing: false, insole: {} }).shown, false);
+  // listed once the model or preparation changed (the refusal dropped): a plain failed attempt, Make shoe again
+  const { refused, ...dropped } = unfit;
+  assert.ok(refused);
+  assert.deepEqual(makeButton(dropped), { shown: true, label: "Make shoe", why: "" });
+});
+
+test("a shoe refused \"unfit\" with no saved words still says why beside the hidden Make button, never \"undefined\"", () => {
+  for (const error of ["", null, undefined]) {
+    const b = makeButton({ refused: "unfit", error });
+    assert.equal(b.shown, false);
+    // no stop box to point to (its words are empty), so the line says it in its own words
+    assert.equal(typeof b.why, "string");
+    assert.ok(!b.why.includes("undefined") && b.why !== "No shoe is made from this scan: see below.", String(b.why));
+    assert.match(b.why, /^No shoe is made from this capture: Make shoe refused its sole scan .*Scan this foot again\.$/);
+  }
+});
+
+test("a shoe refused for a rolled forefoot and something else says every reason once, never only the roll", () => {
+  const both = { error: "no shoe is made from this sole scan: … THE TOES ARE MISSING: … THE FOREFOOT WAS ROLLED ONTO ONE EDGE: … "
+    + "Scan again with the ball of the foot level …", refused: "rolled", prep: "p" };
+  const b = makeButton(both, { sole_scan_read_as_standing: false });
+  assert.equal(b.shown, false);
+  // not the fixed rolled-forefoot line, which leaves the missing toes out: a pointer to the saved refusal below
+  assert.ok(!b.why.includes("rolled onto one edge"), b.why);
+  assert.equal(b.why, "No shoe is made from this scan: see below.");
+  // the page's stop box is that saved refusal, whole, and the only place it is said
+  const page = readFileSync(new URL("../../web/assets/clog-page.js", import.meta.url), "utf8");
+  const result = page.slice(page.indexOf("function resultHtml("), page.indexOf("if (r.stale) {", page.indexOf("function resultHtml(")));
+  assert.match(result, /if \(r\.error\) return `<div class="callout stop"><p>\$\{esc\(r\.error\)\}<\/p><\/div>`;/);
+  // and it is below the line that points to it: the page lays out #make and #making, then #result
+  const form = page.slice(page.indexOf('id="make"'));
+  assert.ok(form.indexOf('id="making"') < form.indexOf('<div id="result"'), "the stop box comes after the Make button's line");
+  assert.ok(page.indexOf('id="make"') < page.indexOf('<div id="result"'));
+  // a capture whose insole says to scan again, with a plain failed shoe on the page: that error says nothing about
+  // the roll, so the line beside the button does
+  const failed = makeButton({ error: "couldn't read the model" }, { insole: { error: "…", refused: "rolled", rescan: {} } });
+  assert.match(failed.why, /^No shoe is made from this capture: its sole scan's forefoot was rolled onto one edge/);
 });

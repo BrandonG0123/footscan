@@ -13,8 +13,12 @@ struct ScanDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var loadText = ""
+    /// The saved reading the box was filled from when the scan was opened: sent as it is unless the box is edited.
+    @State private var loadFilledFrom: Double?
     @State private var showStudio = false
     @State private var confirmDelete = false
+    /// The scan started building or sending while Delete was being confirmed: it wasn't deleted, and the page stays.
+    @State private var deleteRefused = false
     @State private var preview: URL?
     @State private var naming: Scan?
     @FocusState private var loadFocused: Bool
@@ -76,11 +80,18 @@ struct ScanDetailView: View {
         .sheet(isPresented: $showStudio) { StudioView() }
         .quickLookPreview($preview)
         .confirmationDialog("Delete this scan from the phone?", isPresented: $confirmDelete, titleVisibility: .visible) {
-            Button("Delete", role: .destructive) { library.delete(scan); dismiss() }
+            Button("Delete", role: .destructive) { if library.delete(scan) { dismiss() } else { deleteRefused = true } }
         } message: {
             Text(scan.deleteWarning)
         }
-        .onAppear { if let l = rec?.loadKg { loadText = ScaleReading.text(kilograms: l, unit: settings.scaleUnit) } }
+        .alert("The scan wasn't deleted", isPresented: $deleteRefused) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(ScanLibrary.deleteRefusedMessage)
+        }
+        .onAppear {
+            if let l = rec?.loadKg { loadText = ScaleReading.text(kilograms: l, unit: settings.scaleUnit); loadFilledFrom = l }
+        }
         // a scan built before the phone checked models (or by an older check) is checked when it's opened
         .task { await library.check(scan) }
     }
@@ -296,7 +307,7 @@ struct ScanDetailView: View {
         }
     }
 
-    private var parsedLoad: Double? { ScaleReading.kilograms(loadText, unit: settings.scaleUnit) }
+    private var parsedLoad: Double? { ScaleReading.toSend(loadText, unit: settings.scaleUnit, filledFrom: loadFilledFrom) }
 
     /// The bathroom-scale reading for a seated foot scan, in kg or lb (what the scale shows), with what the studio
     /// will get in kg under it.

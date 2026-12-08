@@ -137,7 +137,8 @@ struct PrepSheet: View {
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
         }
         .sensoryFeedback(.impact(weight: .light), trigger: ticked)
-        .sensoryFeedback(.success, trigger: ticked.count == subject.checklist.count)
+        // every item just ticked: not when one is unticked again
+        .sensoryFeedback(.success, trigger: ticked.count == subject.checklist.count) { old, new in !old && new }
     }
 
     private func row(_ i: Int, _ item: (String, String, String)) -> some View {

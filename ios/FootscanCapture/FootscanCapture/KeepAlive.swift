@@ -38,8 +38,9 @@ enum KeepAlive {
         backgroundHolders += 1
         if background == .invalid {
             background = UIApplication.shared.beginBackgroundTask(withName: name) {
-                // iOS is out of patience: hand the time back so the app isn't killed.
-                Task { @MainActor in endBackground() }
+                // iOS is out of patience: hand the time back before this returns, or the app is killed. iOS
+                // calls this on the main thread; a Task would end it only after the handler had returned.
+                MainActor.assumeIsolated { endBackground() }
             }
         }
         var released = false

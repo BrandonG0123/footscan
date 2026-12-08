@@ -1,6 +1,6 @@
 // Studio: the capture library (captures.html): each capture's card, Make insole, saved shoes, comparisons.
 import { safetyNote } from "/assets/break-in.js";
-import { attentionSummary, earlierClogHtml, needsAttention, needsRescan, remakeable, rescanHtml } from "/assets/insole-attention.js";
+import { attentionSummary, earlierClogHtml, makesNoShoe, needsAttention, needsRescan, refusedShoeHtml, remakeable, rescanHtml, scanAgainFirst, scanAgainInsoleText } from "/assets/insole-attention.js";
 import { ask, esc, personOf } from "/assets/studio.js";
 const $ = (id) => document.getElementById(id);
 const KIND_BADGE = { sole_up: `<span class="badge">sole up</span>`, sole_hanging: `<span class="badge">legs flat</span>`,
@@ -25,7 +25,7 @@ async function load() {
 let saved = { shoes: [], default: null };
 const UNLISTED = { shoes: [], default: null, unlisted: true };
 const building = new Set();     // captures whose insole is being made now (from this page)
-let onlyAttention = false;      // show only the scans whose insole needs making again (or failed)
+let onlyAttention = false;      // show only the scans whose insole needs making again (or failed), or to scan again
 let remaking = null;            // {done, of} while "Make them all again" runs
 let note = "";                  // one line of news for the top of the list (a shoe saved, insoles remade)
 
@@ -94,7 +94,7 @@ function render() {
     return `<article class="card cap" id="${esc(c.capture_id)}">${thumb}<div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:4px">
         <span class="badge brand">${esc(c.condition)}</span>${KIND_BADGE[c.scan_kind] ?? ""}${c.foot ? `<span class="badge">${esc(c.foot)} foot</span>` : c.condition === "calibration" ? `<span class="badge">accuracy study</span>` : c.condition === "shoe_insole" ? `<span class="badge">for Make insole: fit to this shoe</span>` : `<span class="badge warn">not measurable</span>`}${
-          needsRescan(c) ? `<span class="badge warn">Scan again</span>` : remakeable(c) ? `<span class="badge warn">Out of date</span>` : ""}${status}</div>
+          scanAgainFirst(c) ? `<span class="badge warn">Scan again</span>` : remakeable(c) ? `<span class="badge warn">Out of date</span>` : ""}${status}</div>
       <h3 class="mono">${esc(c.capture_id)} <button class="linkish" type="button" data-copy-id="${esc(c.capture_id)}" style="font:inherit;font-size:.8rem">Copy</button></h3>
       <dl>
         <div><dt>Session</dt><dd>${esc(c.session)}</dd></div>
@@ -121,16 +121,19 @@ function render() {
         ${c.condition === "shoe_insole" && c.mesh
           ? `<button class="btn secondary" type="button" data-save-shoe="${esc(c.capture_id)}" aria-expanded="${Boolean(shoeForms[c.capture_id]?.open)}">Save as a shoe</button>` : ""}
         ${c.foot && (c.frame_files?.length || c.mesh)
-          // a rolled forefoot's insole: made again, the scan makes no insole, so the card's step is scanning again
-          ? `${needsRescan(c) ? "" : `${shoePicker(c)}<span class="shoe-len"><input type="number" inputmode="decimal" min="150" max="360" step="1"
+          // a rolled forefoot's insole: made again, the scan makes no insole, so the card's step is scanning again;
+          // so is a photo reconstruction marked as a sole scan with nothing made yet, or a scan Make shoe refused for
+          // either with no insole made (Make insole would only refuse it): insole-attention.js scanAgainFirst
+          ? `${scanAgainFirst(c) ? "" : `${shoePicker(c)}<span class="shoe-len"><input type="number" inputmode="decimal" min="150" max="360" step="1"
                placeholder="shoe insole, mm" aria-label="Shoe insole length in mm (optional)" data-length-for="${esc(c.capture_id)}"
                value="${c.insole && !c.insole.error ? (c.insole.shoe_length_mm ?? "") : outlineChoice(c) === "generic" ? lastShoeLength() : ""}" style="width:9.5em" ${takesLength(outlineChoice(c)) ? "" : "disabled"}></span>
              <button class="btn secondary" type="button" data-insole="${esc(c.capture_id)}" ${building.has(c.capture_id) ? "disabled" : ""}>${
                building.has(c.capture_id) ? "Making the insole…" : c.insole && !c.insole.error ? "Remake insole" : "Make insole"}</button>`}
-             ${needsRescan(c) ? "" /* nor a shoe: its footbed would be the same wedge (the card says so) */
+             ${makesNoShoe(c) ? "" /* nor a shoe: its footbed would be the same wedge (the card says so) */
                : `<a class="btn secondary" href="/studio/clog.html?capture=${encodeURIComponent(c.capture_id)}">${c.clog && !c.clog.error ? "Printed shoe" : "Make printed shoe"}</a>`}` : ""}</p>
       ${c.condition === "shoe_insole" && c.mesh ? saveShoeForm(c) : ""}
-      <div class="insole-out" id="insole-${esc(c.capture_id)}">${c.insole ? insoleHtml(c.capture_id, c.insole) : ""}</div>
+      <div class="insole-out" id="insole-${esc(c.capture_id)}">${c.standing_rescan ? rescanHtml(c.standing_rescan)
+        : c.insole ? insoleHtml(c) : ""}</div>
       ${clogHtml(c)}
       ${compareHtml(c)}
     </div></article>`;
@@ -383,19 +386,26 @@ document.addEventListener("click", async (e) => {
 // otherwise a bought shoe an insole is cut to fit. Not a medical device; walking and casual wear only.
 function clogHtml(c) {
   const r = c.clog;
-  if (!r || r.error) return "";
-  if (needsRescan(c)) return earlierClogHtml(r);  // no shoe from this scan: never an open or Make it again link
+  if (!r) return "";
+  if (r.error) return refusedShoeHtml(c);  // Make shoe refused the scan itself: why, as no Make printed shoe is offered
+  if (makesNoShoe(c)) return earlierClogHtml(r);  // no shoe from this scan: never an open or Make it again link
   const page = `/studio/clog.html?capture=${encodeURIComponent(c.capture_id)}`;
-  if (r.stale) return `<p class="hint" style="color:var(--warn);margin:8px 0 0">The 3D model has changed since this capture's printed
-    shoe was made, so it no longer matches. <a href="${page}">Make it again</a>.</p>`;
+  if (r.stale) return `<p class="hint" style="color:var(--warn);margin:8px 0 0">${r.stale_message
+    ? esc(r.stale_message) : "The 3D model has changed since this capture's printed shoe was made, so it no longer matches."}
+    <a href="${page}">Make it again</a>.</p>`;
   return `<p class="hint" style="margin:8px 0 0"><strong>Printed shoe</strong> (clog, ${esc(r.style)}, ${esc(r.length_mm)} × ${esc(r.width_mm)} mm,
     untested design, walking and casual wear only): <a href="${page}">open it</a>.</p>`;
 }
 
 // First-fit insole: not a medical device; no posting; walking-only until a clinician signs the sheet.
-function insoleHtml(id, r) {
+function insoleHtml(c) {
+  const id = c.capture_id, r = c.insole;
   // a rolled forefoot's scan, refused or made from before the refusal: what to do first, then why, then the steps
   if (r.rescan) return rescanHtml(r.rescan);
+  // a refusal to make again (prepared another way since) that Make shoe has refused as the scan is prepared now: the
+  // card offers no Make insole, so not "make the insole again" but scan again (insole-attention.js)
+  const again = scanAgainInsoleText(c);
+  if (again) return `<p class="hint" style="color:var(--warn);margin:8px 0 0">${esc(again)}</p>`;
   if (r.error) return `<p class="hint" style="color:var(--warn);margin:8px 0 0">${esc(r.error)}</p>`;
   if (r.stale) return `<p class="hint" style="color:var(--warn);margin:8px 0 0">${esc(r.stale_message || "This insole no longer matches what it was made from.")}
     Press Remake insole to make it again.</p>`;
@@ -562,7 +572,7 @@ function showThumbs() {
 const FILTERS = [["q", "f-text"], ["condition", "f-cond"], ["foot", "f-foot"]];
 function filtersFromAddress() {
   const q = new URLSearchParams(location.search);
-  onlyAttention = q.get("attention") === "1";  // ?attention=1: only the insoles to make again (the Status page links it)
+  onlyAttention = q.get("attention") === "1";  // ?attention=1: only the insoles to make again or scans to take again (the Status page links it)
   for (const [name, id] of FILTERS) {
     const v = q.get(name);
     // a menu takes only one of its own choices: anything else in the address is left out

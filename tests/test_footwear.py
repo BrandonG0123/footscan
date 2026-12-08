@@ -1215,6 +1215,7 @@ def test_a_sole_scan_with_a_rolled_forefoot_makes_no_shoe():
     said = str(refused.value)
     assert said.startswith("no shoe is made from this sole scan: its footbed is built into the shoe")
     assert "THE FOREFOOT WAS ROLLED ONTO ONE EDGE" in said and "a wedge" in said and "Scan again" in said
+    assert refused.value.rolled  # the studio keeps it so (server.make_clog: refused "rolled"), to scan again
     shoe = fw.from_scan(_rolled_forefoot_scan(5.0), "right", fw.ShoeParams(style="stone"), kind="sole_up")
     assert shoe.mesh.is_watertight and not any("ROLLED" in w for w in shoe.report["footbed"]["insole_warnings"])
 
@@ -1263,7 +1264,7 @@ def test_the_command_writes_a_pair_from_one_scan_and_refuses_nonsense(tmp_path, 
     assert "right clog's trial pieces: no trial piece could be cut" in said.err and "Traceback" not in said.err
     assert "The shoe's own files above are written" in said.err
     assert (tmp_path / "refused" / "right-clog.3mf").exists() and not list((tmp_path / "refused").glob("*trial*"))
-    assert said.out.rstrip().endswith("stop on any new pain, numbness or tingling.") and "NOT A MEDICAL DEVICE" in said.out   # still the last word
+    assert said.out.rstrip().endswith("and don't wear it again until reviewed.") and "NOT A MEDICAL DEVICE" in said.out   # still the last word
     monkeypatch.undo()
     # one piece left out (faked: the second piece's closed-surface step fails) is a warning, and the rest are written
     real, cut = fw._closed_mesh, []

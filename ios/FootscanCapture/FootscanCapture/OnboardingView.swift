@@ -17,18 +17,38 @@ struct OnboardingView: View {
     @State private var acks = Set<Int>()
     @State private var camera = AVCaptureDevice.authorizationStatus(for: .video)
     @State private var showStudio = false
+    /// The full break-in under the break-in point: open from the start, so nobody ticks and agrees without the
+    /// day-by-day schedule, the skin check and the stop rule in front of them; it can be closed.
+    @State private var breakInOpen = true
 
+    // docs/SAFETY.md, in the words the studio and the website use (web/index.html's ticks, web/assets/break-in.js).
     static let acknowledgments: [(String, String)] = [
         ("This is not a medical device.", "It's homemade. A doctor didn't prescribe it, and it doesn't treat any illness or injury."),
-        ("Before sport, a clinician checks it.", "A foot doctor (podiatrist), physical therapist, sports doctor or athletic trainer looks at it first. The wrong shape under a foot can hurt knees, hips or back."),
-        ("I'll wear it a little at a time.", "One hour on day one, a bit more each day for two weeks. If anything starts to hurt, I stop."),
+        // requirement 1: a clinician (an athletic trainer only if certified) checks it and signs the summary sheet
+        ("Before sport, a clinician signs it off.", "A foot doctor (podiatrist), sports doctor, physical therapist or certified athletic trainer checks it and signs its summary sheet. No signed sheet, no sport. The wrong shape under a foot can hurt knees, hips or back."),
+        // requirement 2, short but whole: the schedule's outline, walking only, the skin check of both feet, every
+        // sign of the stop rule, and no wearing it again until it has been looked at. It says all of that on its own,
+        // and the day-by-day schedule and what the skin check looks for (BreakInDetails) stand open under it, in a
+        // disclosure that can be closed to reach the last point sooner. Each screen shows its own pointer to them
+        // (here a disclosure in its card, under its words; in Settings a row that opens them), so the point itself names none.
+        ("I'll wear it a little at a time.", "1 hour on day one, building up over two weeks to all day, walking only. I check the skin of both feet after every wear. I stop at once for any new pain, numbness, tingling or burning, a red mark, blister or other skin finding still there the next day, or an old pain getting worse, and I don't wear it again until it has been looked at."),
         ("Scans I send are kept.", "Scans stay on this phone until I send them; the studio keeps the ones I send, so an insole can be made."),
     ]
+    /// The break-in point, which has the full schedule, skin check and stop rule to open under it.
+    static let breakInIndex = 2
+    /// What opens them, on the safety page, and what closes them again (they start open).
+    static let breakInMore = "See the two-week schedule, skin check and stop rule"
+    static let breakInLess = "Hide the two-week schedule, skin check and stop rule"
+    static func breakInLabel(open: Bool) -> String { open ? breakInLess : breakInMore }
 
     var body: some View {
         VStack(spacing: 0) {
             progress
-                .padding(.horizontal, 24).padding(.top, 12)
+                .padding(.horizontal, 24).padding(.top, 12).padding(.bottom, 8)
+                .frame(maxWidth: .infinity)
+                // opaque and on top: a page scrolled up passes under the bar, not through it
+                .background(Color.fsBackground.ignoresSafeArea(edges: .top))
+                .zIndex(1)
             ZStack {
                 content(page)
                     .id(page)
@@ -103,38 +123,75 @@ struct OnboardingView: View {
         VStack(alignment: .leading, spacing: 14) {
             header("Before anything else", "Please read these and tick all four. They stay true for every scan.", symbol: "checkmark.shield.fill")
             ForEach(Array(Self.acknowledgments.enumerated()), id: \.offset) { i, ack in
-                Button {
-                    if acks.contains(i) { acks.remove(i) } else { acks.insert(i) }
-                } label: {
-                    HStack(alignment: .top, spacing: 14) {
-                        ZStack {
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .fill(acks.contains(i) ? Color.fsBrand : Color.fsSurface)
-                                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .stroke(acks.contains(i) ? Color.fsBrand : Color.fsLine, lineWidth: 2))
-                            Image(systemName: "checkmark")
-                                .font(.system(size: 14, weight: .heavy))
-                                .foregroundStyle(Color.fsBrandInk)
-                                .scaleEffect(acks.contains(i) ? 1 : 0.2)
-                                .opacity(acks.contains(i) ? 1 : 0)
+                if i == Self.breakInIndex {
+                    // the days, the skin check and the stop rule in full, inside the card of the point that says them
+                    // in short, under its words, so they read as that point's; closed, the fourth point is right below
+                    VStack(alignment: .leading, spacing: 12) {
+                        ackButton(i, ack, inCard: false)
+                        DisclosureGroup(isExpanded: $breakInOpen) {
+                            BreakInDetails()
+                                // cut to its card's rounded shape (CardModifier's), here only: opened in the
+                                // disclosure, its shadow was cut off square at the disclosure's edges and showed as a
+                                // faint square-cornered background behind the rounded corners
+                                .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                                .padding(.top, 8)
+                        } label: {
+                            Text(Self.breakInLabel(open: breakInOpen))
+                                .font(.subheadline.weight(.semibold))
+                                .multilineTextAlignment(.leading)
                         }
-                        .frame(width: 28, height: 28)
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(ack.0).font(.headline).foregroundStyle(Color.fsInk)
-                            Text(ack.1).font(.subheadline).foregroundStyle(Color.fsMuted).fixedSize(horizontal: false, vertical: true)
-                        }
-                        Spacer(minLength: 0)
+                        .disclosureGroupStyle(BrandDisclosureStyle())
                     }
                     .card(padding: 16)
-                    .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous)
-                        .stroke(acks.contains(i) ? Color.fsBrand.opacity(0.6) : .clear, lineWidth: 1.5))
+                    .overlay(ackBorder(i))
+                } else {
+                    ackButton(i, ack, inCard: true)
                 }
-                .buttonStyle(PressableStyle())
-                .animation(.spring(duration: 0.3, bounce: 0.5), value: acks)
-                .sensoryFeedback(.impact(weight: .light), trigger: acks.contains(i))
-                .accessibilityAddTraits(acks.contains(i) ? [.isSelected] : [])
             }
         }
+    }
+
+    /// One point to tick. ``inCard``: the point is a card of its own; otherwise its card also holds what opens under
+    /// it, and the whole row is still the tick's button.
+    private func ackButton(_ i: Int, _ ack: (String, String), inCard: Bool) -> some View {
+        Button {
+            if acks.contains(i) { acks.remove(i) } else { acks.insert(i) }
+        } label: {
+            let row = HStack(alignment: .top, spacing: 14) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(acks.contains(i) ? Color.fsBrand : Color.fsSurface)
+                        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .stroke(acks.contains(i) ? Color.fsBrand : Color.fsLine, lineWidth: 2))
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 14, weight: .heavy))
+                        .foregroundStyle(Color.fsBrandInk)
+                        .scaleEffect(acks.contains(i) ? 1 : 0.2)
+                        .opacity(acks.contains(i) ? 1 : 0)
+                }
+                .frame(width: 28, height: 28)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(ack.0).font(.headline).foregroundStyle(Color.fsInk)
+                    Text(ack.1).font(.subheadline).foregroundStyle(Color.fsMuted).fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+            }
+            if inCard {
+                row.card(padding: 16).overlay(ackBorder(i))
+            } else {
+                row.contentShape(Rectangle())  // the whole row ticks it, as a card of its own does
+            }
+        }
+        .buttonStyle(PressableStyle())
+        .animation(.spring(duration: 0.3, bounce: 0.5), value: acks)
+        .sensoryFeedback(.impact(weight: .light), trigger: acks.contains(i))
+        .accessibilityAddTraits(acks.contains(i) ? [.isSelected] : [])
+    }
+
+    /// A ticked point's card is ringed in the brand colour.
+    private func ackBorder(_ i: Int) -> some View {
+        RoundedRectangle(cornerRadius: 22, style: .continuous)
+            .stroke(acks.contains(i) ? Color.fsBrand.opacity(0.6) : .clear, lineWidth: 1.5)
     }
 
     private var howTo: some View {

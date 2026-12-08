@@ -234,7 +234,7 @@ def test_the_sheets_break_in_matches_safety_md_day_15_sport_row_and_skin_check(r
     for must in ("Walking only. Day 1: 1 h", "days 11&ndash;14: all day", "Day 15 on: sport <b>only</b> after a clinician has signed",
                  "short, low-intensity session", "Not signed: walking only",
                  "redness that has not faded after 20 minutes", "blisters", "hot spots", "Stop at once",
-                 "numb, tingly or burning"):
+                 "numb, tingly or burning", "a red mark, blister or other skin finding is still there the next day"):
         assert must in sheet, must
     # the heading must not read as if sport were allowed as soon as it is signed, before day 15
     assert "walking only until signed above" not in sheet

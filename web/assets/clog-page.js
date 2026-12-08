@@ -9,7 +9,7 @@ import { safetyNote } from "./break-in.js";
 import { MeshViewer } from "./mesh-viewer.js";
 import { parseViewerBin } from "./viewer-math.js";
 import {
-  SETTING_NAMES, changeLine, choicesFrom, findingsFrom, letOutText, otherShoe, pairDifferences, pairText, shoeAbove,
+  SETTING_NAMES, changeLine, choicesFrom, findingsFrom, letOutText, makeButton, otherShoe, pairDifferences, pairText, shoeAbove,
   shoeToRecord, understoodLine, valuesFrom, withoutSwitchedOff, withPairChoices, withReading, withSuggestion,
 } from "./clog-form.js";
 
@@ -222,8 +222,12 @@ function resultHtml() {
   if (!r) return "";
   if (r.error) return `<div class="callout stop"><p>${esc(r.error)}</p></div>`;
   if (r.stale) {
-    return `<div class="callout warn"><p>The 3D model has changed since this shoe was made, so its footbed no longer
-      matches. Press Make shoe to make it again.</p></div>`;
+    // why, in the studio's words (server.CLOG_STALE_MESSAGES); a photo reconstruction marked as a sole scan
+    // ("standing") makes no shoe again, so it isn't told to press Make shoe
+    if (r.stale_reason === "standing") return `<div class="callout stop"><p>${esc(r.stale_message)}</p></div>`;
+    return `<div class="callout warn"><p>${r.stale_message ? esc(r.stale_message)
+      : "The 3D model has changed since this shoe was made, so its footbed no longer matches."} Press Make shoe to make it
+      again.</p></div>`;
   }
   const style = options.styles.find((s) => s.key === r.style);
   const fb = r.footbed;
@@ -302,7 +306,10 @@ async function showResult() {
   state.open = false;
   viewer = null;
   $("result").innerHTML = resultHtml();
-  $("make").textContent = clog && !clog.error ? "Make it again" : "Make shoe";
+  const button = makeButton(clog, capture);  // none for a capture that makes no shoe again, with why beside it
+  $("make").textContent = button.label;
+  $("make").hidden = !button.shown;
+  if (!button.shown) $("making").textContent = button.why;
   if (!clog || clog.error || clog.stale) return;
   try {
     viewer = new MeshViewer($("canvas"));

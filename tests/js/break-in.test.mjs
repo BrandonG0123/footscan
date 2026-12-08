@@ -9,10 +9,12 @@ const page = (name) => readFileSync(new URL(`../../web/assets/${name}`, import.m
 test("the break-in shown with a made insole or shoe is docs/SAFETY.md's schedule, skin check and stop rule", () => {
   for (const must of ["1 hour on day one", "over two weeks", "walking only", "skin of both feet after every wear",
     "Stop at once", "any new pain", "(foot, ankle, shin, knee, hip or back)", "numbness, tingling or burning",
-    "a red mark or blister still there the next day", "old pain getting worse",
+    "a red mark, blister or other skin finding still there the next day", "old pain getting worse",
     "Don't wear it again</strong> until it has been looked at", '<a href="/care.html">']) {
     assert.ok(BREAK_IN_HTML.includes(must), must);
   }
+  // docs/SAFETY.md stops on any skin check finding not resolved by the next day, not only a red mark or blister
+  assert.ok(!BREAK_IN_HTML.includes("a red mark or blister still there"));
 });
 
 test("the break-in is one line each for the schedule, the skin check, the stop signs and not wearing it again", () => {
