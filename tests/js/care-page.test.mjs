@@ -116,7 +116,7 @@ test("with no start date a red mark on day 3 still there on day 4 stops the plan
   assert.equal(state().stopped, null);
   assert.ok(!lockedDays(els).includes(4), "day 4 shut, so the second red mark can't be reported");
   els.days.fire("change", { target: { dataset: { day: "4", k: "skin" }, value: "persistent" } });
-  assert.equal(state().stopped, "Day 3 and day 4: a red mark was still there the next day.");
+  assert.equal(state().stopped, "Day 3 and day 4: a skin finding was still there the next day.");
   assert.equal(lockedDays(els).length, 14);   // stopped: shut until the doctor's sign-off, as always
 });
 

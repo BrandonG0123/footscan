@@ -1296,10 +1296,12 @@ struct SafetyAcknowledgments {
         let breakIn = try #require(OnboardingView.acknowledgments.first(where: { $0.0.contains("a little at a time") }))
         #expect(OnboardingView.acknowledgments[OnboardingView.breakInIndex].0 == breakIn.0)
         for words in ["1 hour on day one", "two weeks", "walking only", "both feet after every wear", "new pain",
-                      "numbness", "tingling", "burning", "still there the next day", "old pain getting worse",
-                      "don't wear it again until it has been looked at"] {
+                      "numbness", "tingling", "burning", "a red mark, blister or other skin finding still there the next day",
+                      "old pain getting worse", "don't wear it again until it has been looked at"] {
             #expect(breakIn.1.contains(words), "the break-in point leaves out \(words)")
         }
+        // SAFETY.md stops for any skin check finding not resolved by the next day, not only a red mark or blister
+        #expect(!breakIn.1.contains("a red mark or blister still there"))
         // "a bit more each day" isn't a schedule: the point no longer says it
         #expect(!breakIn.1.contains("a bit more each day"))
     }
@@ -1335,7 +1337,8 @@ struct SafetyAcknowledgments {
 
     @Test func theStopRuleHasEverySignAndNoWearingItAgainUntilLookedAt() {
         let signs = BreakIn.stopSigns.joined(separator: "; ")
-        for words in ["anything new hurts: foot, ankle, shin, knee, hip or back", "still there the next day",
+        for words in ["anything new hurts: foot, ankle, shin, knee, hip or back",
+                      "a red mark, blister or other skin finding is still there the next day",
                       "numb", "tingly", "burning", "a pain you already had gets worse"] {
             #expect(signs.contains(words), "the stop rule leaves out \(words)")
         }

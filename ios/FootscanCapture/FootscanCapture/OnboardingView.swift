@@ -26,7 +26,7 @@ struct OnboardingView: View {
         // requirement 2, short but whole: walking only, the skin check, every sign of the stop rule, and no wearing
         // it again until it has been looked at. The day-by-day schedule and what the skin check looks for are in
         // BreakInDetails, shown right under this point before it's ticked.
-        ("I'll wear it a little at a time.", "1 hour on day one, building up over two weeks to all day, walking only (the schedule is below). I check the skin of both feet after every wear. I stop at once for any new pain, numbness, tingling or burning, a red mark or blister still there the next day, or an old pain getting worse, and I don't wear it again until it has been looked at."),
+        ("I'll wear it a little at a time.", "1 hour on day one, building up over two weeks to all day, walking only (the schedule is below). I check the skin of both feet after every wear. I stop at once for any new pain, numbness, tingling or burning, a red mark, blister or other skin finding still there the next day, or an old pain getting worse, and I don't wear it again until it has been looked at."),
         ("Scans I send are kept.", "Scans stay on this phone until I send them; the studio keeps the ones I send, so an insole can be made."),
     ]
     /// The break-in point, which has the full schedule, skin check and stop rule shown under it.

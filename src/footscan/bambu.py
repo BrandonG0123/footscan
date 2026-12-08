@@ -469,7 +469,8 @@ def placed_vertices(transform, vertices) -> np.ndarray:
 # Every project carries this, whatever it was made from: an STL has no notes of its own to pass on.
 SAFETY_NOTE = ("NOT A MEDICAL DEVICE. No posting. Walking-only break-in for 14 days, 1 h on day 1 ramping as on the "
                "summary sheet; no sport until a clinician has signed the summary sheet. Check both feet after every "
-               "wear; stop on any new pain, numbness or tingling.")
+               "wear; stop on any new pain, numbness, tingling or burning, a red mark, blister or other skin finding "
+               "still there the next day, or an existing pain getting worse, and don't wear it again until reviewed.")
 
 
 def _firm(zone):

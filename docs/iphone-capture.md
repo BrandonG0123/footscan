@@ -9,8 +9,8 @@ sports doctor, physical therapist or certified athletic trainer checks it and
 signs its summary sheet (no signed sheet, no sport: [SAFETY.md](SAFETY.md)
 requirement 1); wear it a little at a time (1 hour on day one, building up
 over two weeks to all day, walking only; a skin check of both feet after every
-wear; stop at once for any new pain, numbness, tingling or burning, a red mark
-or blister still there the next day, or an old pain getting worse, and don't
+wear; stop at once for any new pain, numbness, tingling or burning, a red mark,
+blister or other skin finding still there the next day, or an old pain getting worse, and don't
 wear it again until it has been looked at); scans sent are kept. Right under
 the break-in point, before it is ticked, the page shows the whole of
 [SAFETY.md](SAFETY.md) requirement 2: the day-by-day schedule, day 15 on

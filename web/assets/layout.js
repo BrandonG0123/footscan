@@ -97,8 +97,8 @@ function mountLayout() {
     cause knee, hip or back problems. No sport in it until a foot doctor (podiatrist), sports doctor, physical
     therapist or certified athletic trainer has checked it and signed its summary sheet. Wear it a little at a time:
     1 hour on day one, building up over two weeks to all day, walking only. Check the skin of both feet after every
-    wear. Stop at once for any new pain, numbness, tingling or burning, a red mark or blister still there the next
-    day, or an old pain getting worse, and don't wear it again until it has been looked at.</p></div>`;
+    wear. Stop at once for any new pain, numbness, tingling or burning, a red mark, blister or other skin finding
+    still there the next day, or an old pain getting worse, and don't wear it again until it has been looked at.</p></div>`;
 
   document.body.prepend(header);
   document.body.prepend(strip);
