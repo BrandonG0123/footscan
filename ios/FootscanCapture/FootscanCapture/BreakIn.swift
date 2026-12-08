@@ -73,5 +73,8 @@ struct BreakInDetails: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .card(padding: 16)
+        // cut to the card's own rounded shape (CardModifier's): opened in a disclosure, its shadow was cut off square
+        // at the disclosure's edges and showed as a faint square-cornered background behind the rounded corners
+        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 }

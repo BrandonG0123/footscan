@@ -1333,6 +1333,9 @@ struct SafetyAcknowledgments {
         let point = OnboardingView.acknowledgments[OnboardingView.breakInIndex].1
         #expect(!point.contains("below"))
         #expect(OnboardingView.breakInMore == "See the two-week schedule, skin check and stop rule")
+        // it starts open, so its label then says it hides them; closed, that it shows them
+        #expect(OnboardingView.breakInLabel(open: true) == "Hide the two-week schedule, skin check and stop rule")
+        #expect(OnboardingView.breakInLabel(open: false) == OnboardingView.breakInMore)
     }
 
     @Test func theClinicianPointNamesACertifiedTrainerAndTheSignedSummarySheet() throws {

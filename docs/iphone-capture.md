@@ -11,10 +11,11 @@ requirement 1); wear it a little at a time (1 hour on day one, building up
 over two weeks to all day, walking only; a skin check of both feet after every
 wear; stop at once for any new pain, numbness, tingling or burning, a red mark,
 blister or other skin finding still there the next day, or an old pain getting worse, and don't
-wear it again until it has been looked at); scans sent are kept. Under the
-break-in point, "See the two-week schedule, skin check and stop rule" opens
-(closed until tapped, so the fourth point sits right below) the whole of
-[SAFETY.md](SAFETY.md) requirement 2: the day-by-day schedule, day 15 on
+wear it again until it has been looked at); scans sent are kept. Inside the
+break-in point's card, under its words, a disclosure holds the whole of
+[SAFETY.md](SAFETY.md) requirement 2, open from the start ("Hide the two-week
+schedule, skin check and stop rule" closes it, so the fourth point sits right
+below; "See ..." opens it again): the day-by-day schedule, day 15 on
 (sport only once a clinician has signed), what the skin check looks for
 (including redness not faded after 20 minutes) and every sign of the stop
 rule (`BreakIn.swift`). Settings > Safety links to the same page for the two
