@@ -1339,7 +1339,8 @@ def make_handler(web_dir: Path = WEB_DIR, data_dir: Path = DATA_DIR, local_check
                     if meta.get("foot") not in FEET:
                         raise BadRequest("a shoe needs a foot capture (left or right)")
                     result = make_clog(d, meta, choices, trials=trials)
-                    # refused True: these choices, not the scan (refused "standing" or "rolled", the scan's, is kept)
+                    # refused True: these choices, not the scan (refused "standing", "rolled" or "unfit", the
+                    # scan's, is kept)
                     if result.get("refused") is True and result.pop("refused") and clog_downloadable(d, meta):
                         # The generator won't make a shoe to these choices (a ruler length too far from the
                         # scan's, a pattern that left the upper in pieces). Nothing was written and the model
