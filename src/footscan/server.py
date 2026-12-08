@@ -1434,8 +1434,8 @@ def make_handler(web_dir: Path = WEB_DIR, data_dir: Path = DATA_DIR, local_check
             except OSError as e:
                 disk = dict(error=str(e))
             captures = list_captures(captures_dir)
-            made = [c["insole"] for c in captures if c.get("insole")]
-            insoles = [i for i in made if "error" not in i]
+            insoles = [c for c in captures if c.get("insole") is not None and "error" not in c["insole"]]  # made
+            tried = [c for c in captures if "error" in (c.get("insole") or {})]  # no insole: refused or failed
             return dict(
                 checkout=checkout_version(ROOT), python=sys.version.split()[0],
                 system=f"{platform.system()} {platform.release()}".strip(),
@@ -1448,17 +1448,18 @@ def make_handler(web_dir: Path = WEB_DIR, data_dir: Path = DATA_DIR, local_check
                           # the latest to arrive (the list is newest first): did the scan just sent land?
                           newest_capture=dict(id=captures[0].get("capture_id"), created=captures[0].get("created"))
                           if captures else None,
-                          # a rolled forefoot's (rolled_rescan) is neither: made again, its scan makes no insole
+                          # a capture to scan again (scan_again) is neither out of date nor failed: made again,
+                          # its scan makes no insole
                           insoles=len(insoles),
-                          insoles_out_of_date=sum(1 for i in insoles if i.get("stale") and not i.get("rescan")),
-                          insoles_failed=sum(1 for i in made if "error" in i and not i.get("rescan")
-                                             and not i.get("stale")),
-                          insoles_to_scan_again=sum(1 for i in insoles if i.get("rescan")),
-                          # sole scans Make insole refused (rolled): no insole was made from them, so they are
-                          # counted apart from the insoles. To take again; or, prepared another way since, to
-                          # make the insole again (REFUSED_PREPARED_SINCE)
-                          scans_to_take_again=sum(1 for i in made if "error" in i and i.get("rescan")),
-                          scans_to_make_again=sum(1 for i in made if "error" in i and i.get("stale")),
+                          insoles_out_of_date=sum(1 for c in insoles if c["insole"].get("stale") and not scan_again(c)),
+                          insoles_failed=sum(1 for c in tried if not c["insole"].get("stale") and not scan_again(c)),
+                          insoles_to_scan_again=sum(1 for c in insoles if scan_again(c)),
+                          # sole scans to scan again with no insole made from them (refused, failed, or none
+                          # tried), counted apart from the insoles; and refused scans prepared another way since,
+                          # to make the insole again (REFUSED_PREPARED_SINCE)
+                          scans_to_take_again=sum(1 for c in captures if scan_again(c)
+                                                  and (c.get("insole") is None or "error" in c["insole"])),
+                          scans_to_make_again=sum(1 for c in tried if c["insole"].get("stale") and not scan_again(c)),
                           shoes_saved=len(shoes_mod.listed(shoes_dir)),
                           submissions=len(list_submissions(submissions_dir))),
                 claude=dict(check_scans=second_look is not None, describe_shoes=describe_with_claude,
@@ -3032,6 +3033,21 @@ def listed_capture(folder: Path, meta: dict) -> dict:
         meta["clog"] = {**meta["clog"], "stale": True, "stale_reason": clog_why,
                         "stale_message": CLOG_STALE_MESSAGES[clog_why]}
     return meta
+
+
+def scan_again(listed: dict) -> bool:
+    """Is this capture (as listed_capture lists it) one to scan again, so its card leads with that and offers no
+    Make insole, and the library's summary and the Status page count it to scan again, never as failed or out of
+    date? Its insole says so (``rescan``: a rolled forefoot or a photo reconstruction marked as a sole scan, refused
+    or made before the refusal); or it is such a reconstruction whose insole doesn't say so yet (``standing_rescan``:
+    nothing made, or a plain failed attempt); or no insole was made from it and Make shoe refused the scan for a
+    rolled forefoot or as such a reconstruction (the shoe's refused "rolled" or "standing"): Make insole would refuse
+    it by the same rule. The library's page asks the same (web/assets/insole-attention.js scanAgainFirst)."""
+    ins = listed.get("insole")
+    if (ins or {}).get("rescan") is not None or listed.get("standing_rescan") is not None:
+        return True
+    no_insole = ins is None or "error" in ins  # none tried yet, or the last attempt has an error
+    return no_insole and (listed.get("clog") or {}).get("refused") in ("rolled", "standing")
 
 
 def list_captures(captures_dir: Path) -> list[dict]:

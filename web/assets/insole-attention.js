@@ -19,12 +19,24 @@ export const STALE_SHORT = {
 // An insole from a photo reconstruction marked as a sole scan ("standing", server.sole_scan_read_as_standing) is
 // scanned again too: it was never checked for a rolled forefoot, and made again it makes no insole. So is such a
 // capture Make insole refused (refused "standing"): made again, it is refused again, so it isn't counted as failed.
-export const needsAttention = (c) => Boolean(c.insole?.stale || c.insole?.error);
 const standing = (c) => (Boolean(c.insole?.stale) && c.insole.stale_reason === "standing") || c.insole?.refused === "standing";
 export const needsRescan = (c) => (Boolean(c.insole?.stale) && c.insole.stale_reason === "rolled")
   || c.insole?.refused === "rolled" || standing(c);
-export const remakeable = (c) => Boolean(c.insole?.stale) && !needsRescan(c);
-const failed = (c) => Boolean(c.insole?.error) && !c.insole.stale && !needsRescan(c);
+// no insole was made from this capture (none tried yet, or the last attempt has an error)
+const noInsole = (c) => !c.insole || Boolean(c.insole.error);
+// A capture to scan again: one notion for the card (its Scan again badge, no Make insole), the summary, Show only
+// these and the Status page's counts (server.scan_again, the same rule). Its insole says so (needsRescan); or it is a
+// photo reconstruction marked as a sole scan whose insole doesn't say so yet (server.listed_capture's
+// standing_rescan: nothing made, or a plain failed attempt); or no insole was made from it and Make shoe refused
+// the scan for a rolled forefoot or as such a reconstruction (the shoe's refused "rolled" or "standing"): Make
+// insole would refuse it by the same rule (completeness.ball_roll_mm). Counted to scan again, never as failed.
+export const scanAgainFirst = (c) => needsRescan(c) || Boolean(c.standing_rescan)
+  || (noInsole(c) && ["rolled", "standing"].includes(c.clog?.refused));
+export const needsAttention = (c) => Boolean(c.insole?.stale || c.insole?.error) || scanAgainFirst(c);
+export const remakeable = (c) => Boolean(c.insole?.stale) && !scanAgainFirst(c);
+const failed = (c) => Boolean(c.insole?.error) && !c.insole.stale && !scanAgainFirst(c);
+// to scan again as a photo reconstruction marked as a sole scan, in those words (else for a rolled forefoot)
+const photoRescan = (c) => standing(c) || Boolean(c.standing_rescan) || c.clog?.refused === "standing";
 // Why no printed shoe is offered from this capture (no Make printed shoe, no open or Make it again link, no Make
 // button on the shoe's page), or null. "standing": a photo reconstruction marked as a sole scan
 // (server.sole_scan_read_as_standing, which the library lists for every capture), whatever was made from it: its
@@ -42,28 +54,25 @@ export function noShoeReason(c) {
   return null;
 }
 export const makesNoShoe = (c) => noShoeReason(c) !== null;
-// A capture whose card leads with scanning again and offers no Make insole (nor Make printed shoe): its insole says
-// to scan again (needsRescan), or it is a photo reconstruction marked as a sole scan with nothing made from it yet
-// that says so (server.listed_capture's standing_rescan: Make insole would only refuse it, in those words).
-export const scanAgainFirst = (c) => needsRescan(c) || Boolean(c.standing_rescan);
 // The saved refusal of a shoe Make shoe refused for the scan itself ("rolled" or "unfit"), as the card's printed
-// shoe line: the card offers no Make printed shoe for it, so it says why. "" when the card already says to scan
-// again (its insole's or standing_rescan's words), and for any other shoe.
+// shoe line: the card offers no Make printed shoe for it, so it says why. "" when the card already shows the words
+// to scan again (its insole's, or standing_rescan's), and for any other shoe.
 export function refusedShoeHtml(c) {
   const r = c.clog;
-  if (!r?.error || !["rolled", "unfit"].includes(r.refused) || scanAgainFirst(c)) return "";
+  if (!r?.error || !["rolled", "unfit"].includes(r.refused) || needsRescan(c) || c.standing_rescan) return "";
   return `<p class="hint" style="color:var(--warn);margin:8px 0 0">${esc(sentence(r.error))}</p>`;
 }
 // A saved refusal starts in lower case ("no shoe is made from this sole scan: …"): as a line of its own, capitalised
 export const sentence = (t) => String(t).charAt(0).toUpperCase() + String(t).slice(1);
-// a scan Make insole refused (it has an error, so no insole was made from it), not an insole made before the refusal
-const refusedScan = (c) => needsRescan(c) && Boolean(c.insole?.error);
+// a scan to take again with no insole made from it (refused, failed or none tried), not an insole made before the
+// refusal
+const refusedScan = (c) => scanAgainFirst(c) && noInsole(c);
 
 // The library's summary of them: a short headline, then one line per group (scan again first), plain text
 // (nothing in it comes from a capture). The headline counts scans Make insole refused apart from insoles: none was
 // made from them.
 export function attentionSummary(captures) {
-  const remake = captures.filter(remakeable), rescan = captures.filter(needsRescan), broke = captures.filter(failed);
+  const remake = captures.filter(remakeable), rescan = captures.filter(scanAgainFirst), broke = captures.filter(failed);
   const s = (k) => (k === 1 ? "" : "s");
   const why = {};
   for (const c of remake) why[c.insole.stale_reason] = (why[c.insole.stale_reason] || 0) + 1;
@@ -72,7 +81,7 @@ export function attentionSummary(captures) {
   const n = remake.length + broke.length + rescan.length - scans;
   const said = [n ? `${n} insole${s(n)} can't be downloaded` : "", scans ? `${scans} scan${s(scans)} to take again` : ""];
   const headline = said.filter(Boolean).join("; ") || "Every insole is up to date.";
-  const rolled = rescan.filter((c) => !standing(c)).length, photo = rescan.filter(standing).length;
+  const rolled = rescan.filter((c) => !photoRescan(c)).length, photo = rescan.filter(photoRescan).length;
   const stay = (k) => `the old scan${s(k)} stay${k === 1 ? "s" : ""} in the library.`;
   const lines = [
     rolled ? `${rolled} to scan again: the sole scan's forefoot was rolled onto one edge, so it makes no `

@@ -219,9 +219,13 @@ test("a photo reconstruction marked as a sole scan with nothing made yet leads w
     detail: "A photo reconstruction is read as a foot standing on the mat …", steps: ["Scan it standing on the mat …"] };
   const c = { capture_id: "p", foot: "left", sole_scan_read_as_standing: true, standing_rescan: words };
   assert.ok(scanAgainFirst(c) && makesNoShoe(c));
-  // not an insole that can't be downloaded: none was made, and nothing was refused yet
-  assert.ok(!needsAttention(c) && !needsRescan(c));
-  assert.equal(attentionSummary([c]).shown, false);
+  // a scan to take again, as its badge says: in Show only these and the summary, not an insole (none was made)
+  assert.ok(needsAttention(c) && !needsRescan(c) && !remakeable(c));
+  const sum = attentionSummary([c]);
+  assert.equal(sum.shown, true);
+  assert.equal(sum.headline, "1 scan to take again");
+  assert.deepEqual(sum.rescan.map((x) => x.capture_id), ["p"]);
+  assert.match(sum.lines[0], new RegExp(`^1 to scan again: ${STALE_SHORT.standing}, so it makes no insole`));
   // the card: the Scan again badge, no Make insole (nor its outline and length), no Make printed shoe
   assert.match(page, /scanAgainFirst\(c\) \? `<span class="badge warn">Scan again<\/span>`/);
   const row = page.slice(page.indexOf("${shoePicker(c)}") - 200, page.indexOf('"Make printed shoe"}</a>') + 30);
@@ -232,4 +236,40 @@ test("a photo reconstruction marked as a sole scan with nothing made yet leads w
   const html = rescanHtml(words);
   assert.ok(html.indexOf("<strong>No insole from this capture") < html.indexOf("A photo reconstruction is read"));
   assert.ok(html.includes("<li>Scan it standing on the mat …</li>"));
+});
+
+test("a photo reconstruction marked as a sole scan whose last insole attempt failed is counted to scan again, not failed", () => {
+  // as server.listed_capture lists it: a plain failed attempt (no refused), and standing_rescan
+  const c = { capture_id: "p", foot: "left", sole_scan_read_as_standing: true, standing_rescan: { headline: "…" },
+    insole: { error: "couldn't read the model" } };
+  assert.ok(scanAgainFirst(c) && needsAttention(c) && !remakeable(c));
+  const sum = attentionSummary([c, { capture_id: "f", insole: { error: "couldn't read the model" } }]);
+  assert.deepEqual(sum.failed.map((x) => x.capture_id), ["f"]);
+  assert.deepEqual(sum.rescan.map((x) => x.capture_id), ["p"]);
+  // no insole was made from it: a scan to take again, beside the one insole that failed
+  assert.equal(sum.headline, "1 insole can't be downloaded; 1 scan to take again");
+  assert.match(sum.lines[0], new RegExp(`^1 to scan again: ${STALE_SHORT.standing}`));
+  assert.equal(sum.lines[1], "1 failed the last time; the card says why.");
+});
+
+test("a capture with no insole whose shoe Make shoe refused for a rolled forefoot leads with scanning again, not Make insole", () => {
+  // Make insole refuses it by the same rule (completeness.ball_roll_mm): the card says to scan again instead
+  for (const insole of [undefined, { error: "couldn't read the model" }]) {
+    const c = { capture_id: "r", foot: "right", sole_scan_read_as_standing: false, insole,
+      clog: { error: "no shoe is made from this sole scan: … THE FOREFOOT WAS ROLLED ONTO ONE EDGE: …", refused: "rolled" } };
+    assert.ok(scanAgainFirst(c) && needsAttention(c) && makesNoShoe(c) && !remakeable(c));
+    const sum = attentionSummary([c]);
+    assert.equal(sum.headline, "1 scan to take again");
+    assert.deepEqual(sum.failed, []);
+    assert.match(sum.lines[0], /^1 to scan again: the sole scan's forefoot was rolled onto one edge/);
+    // nothing else on the card says why: the shoe's line is its refusal, in its own words
+    assert.match(refusedShoeHtml(c), /No shoe is made from this sole scan: … THE FOREFOOT WAS ROLLED/);
+  }
+  // so does one refused as a photo reconstruction marked as a sole scan
+  assert.ok(scanAgainFirst({ capture_id: "s", clog: { error: "…", refused: "standing" } }));
+  // an insole made from the scan stands on its own: the shoe's refusal doesn't hide it; nor does a shoe refused
+  // for another reason (unfit) or a plain failed shoe call for scanning again
+  assert.ok(!scanAgainFirst({ capture_id: "i", insole: {}, clog: { error: "…", refused: "rolled" } }));
+  assert.ok(!scanAgainFirst({ capture_id: "u", clog: { error: "…", refused: "unfit" } }));
+  assert.ok(!scanAgainFirst({ capture_id: "f", clog: { error: "couldn't read the model" } }));
 });

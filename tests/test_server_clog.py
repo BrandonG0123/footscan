@@ -568,6 +568,51 @@ def test_a_photo_reconstruction_marked_as_a_sole_scan_makes_no_shoe(tmp_path):
     assert not (folder / "clog").exists()
 
 
+def test_the_status_page_counts_a_capture_to_scan_again_as_its_card_does_never_as_a_failed_insole(servers):
+    """One notion of a capture to scan again (server.scan_again, insole-attention.js scanAgainFirst): a photo
+    reconstruction marked as a sole scan with nothing made, or with a plain failed insole attempt, and a scan with no
+    insole whose shoe Make shoe refused for a rolled forefoot, are each counted as a scan to take again: never as a
+    failed insole, nor left out. SYNTHETIC sole-up scans, imported (one then turned into a photo reconstruction of
+    the same model); the records are written as Make insole and Make shoe leave them."""
+    import shutil
+
+    from footscan.recon import foot_prep
+
+    op, _, data = servers
+
+    def edit(cid, **changes):
+        f = data / "captures" / cid / "capture.json"
+        f.write_text(json.dumps(dict(json.loads(f.read_text()), **changes)))
+
+    def counts():
+        st = body(call(f"{op}/api/studio/status"))["data"]
+        return (st["scans_to_take_again"], st["insoles_failed"], st["insoles_to_scan_again"], st["insoles_out_of_date"])
+
+    photo = _new_sole_capture(op, "left")
+    assert call(f"{op}/api/captures/{photo}/mesh?ext=obj&up=y", "PUT", _sole_up_obj("left"), OBJ)[0] == 200
+    folder = data / "captures" / photo
+    (folder / "recon").mkdir()
+    shutil.copy2(folder / "mesh.ply", folder / "recon" / "mesh.ply")
+    edit(photo, method="bare_skin")
+    assert server.scan_again(_listed(op, photo)) and counts() == (1, 0, 0, 0)   # nothing made yet
+    edit(photo, insole=dict(error="couldn't read the model"))   # a plain failed attempt: no refused
+    listed = _listed(op, photo)
+    assert "standing_rescan" in listed and server.scan_again(listed)
+    assert counts() == (1, 0, 0, 0)
+
+    rolled = _new_sole_capture(op, "right")
+    assert call(f"{op}/api/captures/{rolled}/mesh?ext=obj&up=y", "PUT", _sole_up_obj("right"), OBJ)[0] == 200
+    assert not server.scan_again(_listed(op, rolled)) and counts() == (1, 0, 0, 0)
+    edit(rolled, clog=dict(error="no shoe is made from this sole scan: … THE FOREFOOT WAS ROLLED ONTO ONE EDGE: …",
+                           refused="rolled", prep=foot_prep.prep_version("sole_up")))
+    assert server.scan_again(_listed(op, rolled)) and counts() == (2, 0, 0, 0)
+    edit(rolled, insole=dict(error="couldn't read the model"))   # and its insole failed once: still to scan again
+    assert counts() == (2, 0, 0, 0)
+    # a shoe refused for another reason, or a plain failed one, doesn't say to scan again: the failed insole counts
+    edit(rolled, clog=dict(error="couldn't read the model"))
+    assert not server.scan_again(_listed(op, rolled)) and counts() == (1, 1, 0, 0)
+
+
 def test_make_shoe_refusing_a_photo_reconstruction_marked_as_a_sole_scan_keeps_why_and_lists_it(servers):
     """Make shoe pressed on a photo reconstruction marked as a sole scan: the refusal is kept with refused
     "standing" (pressed again, the library and the shoe's page still offer no Make shoe), and every listed capture

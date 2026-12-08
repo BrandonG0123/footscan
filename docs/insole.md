@@ -312,6 +312,11 @@ the studio yet). The status page counts these apart too, and a scan Make
 insole refused apart from the insoles (no insole was made from it): "1 scan to
 take again". A refused scan whose kind of scan is prepared another way since
 is counted to make again, and **Make the out-of-date ones again** makes it.
+A capture with no insole made whose printed shoe Make shoe refused for a
+rolled forefoot is a scan to take again the same way (Make insole would
+refuse it by the same rule): one notion for the card, the summary and the
+status page (`server.scan_again`, `scanAgainFirst` in
+`web/assets/insole-attention.js`).
 **Show only these** hides the rest.
 
 **3D preview** (the card's *3D preview* button, `studio/insole.html`): the
@@ -396,7 +401,10 @@ Two more, for the sole scans:
   neither pressing Make shoe again, nothing made yet, nor opening the
   shoe's page directly brings a Make button back. With nothing made yet,
   its card leads with the words Make insole would refuse it with
-  (`standing_rescan`) and offers no Make insole. A kept "standing" is
+  (`standing_rescan`) and offers no Make insole; so it does when the last
+  insole attempt failed for another reason. Either is counted as a scan to
+  take again, in the library's summary, **Show only these** and on the
+  status page, never as a failed insole (`server.scan_again`). A kept "standing" is
   dropped only once the capture is known to have changed (no longer marked
   as a sole scan, or an imported model now), never just because its
   reconstruction is missing. The other arrival

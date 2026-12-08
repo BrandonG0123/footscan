@@ -169,12 +169,21 @@ answers only on the studio's own computer or with the studio key.
   more than one foot) make no shoe either and keep why the same way
   (refused "unfit", with the model's stamp and the preparation), until the
   model is replaced or rebuilt or sole scans are prepared another way: the
-  shoe's page shows no Make button, the refusal's own words beside it, and
-  the library's card shows those words and no Make printed shoe. A
+  shoe's page shows no Make button, the refusal's own words in its stop box
+  (said once: the line beside the hidden button only points there, as it
+  does for a shoe refused "rolled", whose saved words name every reason
+  found, not only the roll), and the library's card shows those words and
+  no Make printed shoe. A
   capture marked as a sole scan whose model is a photo reconstruction, with
   nothing made yet, is listed with the words Make insole would refuse it
   with (`standing_rescan`, `server.STANDING_REFUSED`): its card leads with
-  them and offers neither Make insole nor Make printed shoe. A
+  them and offers neither Make insole nor Make printed shoe. A capture with
+  no insole made whose shoe Make shoe refused for a rolled forefoot (or as
+  such a photo reconstruction) leads with scanning again too, with a **Scan
+  again** badge and no Make insole: Make insole would refuse it by the same
+  rule. The library and the status page count each of these as a scan to
+  take again, never as a failed insole (`server.scan_again`, `scanAgainFirst`
+  in `web/assets/insole-attention.js`). A
   build that fails leaves nothing to download.
 - Above the files, in a warning box, the page says in bold that the shoe is
   never for sport, even with a signed summary sheet, then gives the break-in

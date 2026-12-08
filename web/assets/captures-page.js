@@ -25,7 +25,7 @@ async function load() {
 let saved = { shoes: [], default: null };
 const UNLISTED = { shoes: [], default: null, unlisted: true };
 const building = new Set();     // captures whose insole is being made now (from this page)
-let onlyAttention = false;      // show only the scans whose insole needs making again (or failed)
+let onlyAttention = false;      // show only the scans whose insole needs making again (or failed), or to scan again
 let remaking = null;            // {done, of} while "Make them all again" runs
 let note = "";                  // one line of news for the top of the list (a shoe saved, insoles remade)
 
@@ -122,7 +122,8 @@ function render() {
           ? `<button class="btn secondary" type="button" data-save-shoe="${esc(c.capture_id)}" aria-expanded="${Boolean(shoeForms[c.capture_id]?.open)}">Save as a shoe</button>` : ""}
         ${c.foot && (c.frame_files?.length || c.mesh)
           // a rolled forefoot's insole: made again, the scan makes no insole, so the card's step is scanning again;
-          // so is a photo reconstruction marked as a sole scan with nothing made yet (Make insole would only refuse it)
+          // so is a photo reconstruction marked as a sole scan with nothing made yet, or a scan Make shoe refused for
+          // either with no insole made (Make insole would only refuse it): insole-attention.js scanAgainFirst
           ? `${scanAgainFirst(c) ? "" : `${shoePicker(c)}<span class="shoe-len"><input type="number" inputmode="decimal" min="150" max="360" step="1"
                placeholder="shoe insole, mm" aria-label="Shoe insole length in mm (optional)" data-length-for="${esc(c.capture_id)}"
                value="${c.insole && !c.insole.error ? (c.insole.shoe_length_mm ?? "") : outlineChoice(c) === "generic" ? lastShoeLength() : ""}" style="width:9.5em" ${takesLength(outlineChoice(c)) ? "" : "disabled"}></span>
@@ -566,7 +567,7 @@ function showThumbs() {
 const FILTERS = [["q", "f-text"], ["condition", "f-cond"], ["foot", "f-foot"]];
 function filtersFromAddress() {
   const q = new URLSearchParams(location.search);
-  onlyAttention = q.get("attention") === "1";  // ?attention=1: only the insoles to make again (the Status page links it)
+  onlyAttention = q.get("attention") === "1";  // ?attention=1: only the insoles to make again or scans to take again (the Status page links it)
   for (const [name, id] of FILTERS) {
     const v = q.get(name);
     // a menu takes only one of its own choices: anything else in the address is left out

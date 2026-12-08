@@ -30,7 +30,8 @@ export function notes(st) {
   if (st.data.insoles_out_of_date) out.push(`${st.data.insoles_out_of_date} insole${st.data.insoles_out_of_date === 1 ? "" : "s"} can't be downloaded until made again: the library lists them, with a button to make them all again.`);
   const rescan = st.data.insoles_to_scan_again;
   if (rescan) out.push(`${rescan} insole${rescan === 1 ? "" : "s"} can't be downloaded: ${RESCAN_WHY}, so scan that foot again (the old scan stays in the library). The library says how.`);
-  // sole scans Make insole refused: no insole was made from them, so they aren't counted as insoles
+  // sole scans to scan again with no insole made from them (refused, failed or none tried: server.scan_again), so
+  // they aren't counted as insoles
   const retake = st.data.scans_to_take_again;
   if (retake) out.push(`${retake} sole scan${retake === 1 ? "" : "s"} made no insole: ${RESCAN_WHY}, so scan that foot again (the old scan stays in the library). The library says how.`);
   const retry = st.data.scans_to_make_again;
