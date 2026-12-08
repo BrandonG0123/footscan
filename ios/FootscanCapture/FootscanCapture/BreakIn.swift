@@ -1,6 +1,6 @@
 // The break-in of docs/SAFETY.md requirement 2, in full: the default two-week schedule, the skin check after every
-// wear and the stop rule. The onboarding safety page shows it under the break-in point, before that point is
-// ticked, and Settings > Safety shows it again for the two weeks themselves. The words are the studio's and the
+// wear and the stop rule. The onboarding safety page has it to open under the break-in point (which says it all in
+// short), and Settings > Safety has a row that opens it, for the two weeks themselves. The words are the studio's and the
 // summary sheet's (web/assets/break-in.js, insole.py's BREAK_IN_HTML and SPORT_AFTER_BREAK_IN_HTML). These are
 // safety requirements: don't soften or shorten them.
 import SwiftUI
@@ -58,7 +58,11 @@ struct BreakInDetails: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(BreakIn.stopIf).font(.subheadline.weight(.semibold)).foregroundStyle(Color.fsStop)
                 ForEach(BreakIn.stopSigns, id: \.self) { sign in
-                    Text("•  \(sign)").font(.subheadline).foregroundStyle(Color.fsInk).fixedSize(horizontal: false, vertical: true)
+                    // the bullet apart from the words, so a sign that wraps lines up under its words, not the bullet
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text("•").font(.subheadline).foregroundStyle(Color.fsInk)
+                        Text(sign).font(.subheadline).foregroundStyle(Color.fsInk).fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 Text(BreakIn.untilReviewed).font(.subheadline.weight(.semibold)).foregroundStyle(Color.fsInk)
                     .fixedSize(horizontal: false, vertical: true)

@@ -66,7 +66,8 @@ test("the footer's and the done page's break-in lines give the whole break-in an
 });
 
 // The scan page's break-in tick is the same promise the iPhone's safety page asks for (OnboardingView.acknowledgments),
-// word for word but for the iPhone's pointer to the schedule shown under it (here a link to /care.html).
+// word for word. Each screen adds its own pointer to the schedule after it (here a link to /care.html; on the iPhone a
+// control under the point), so neither point names one.
 test("the scan page's break-in tick says what the iPhone's break-in point says", () => {
   const tick = read("web/index.html").match(/name="break_in">(.*?)<\/label>/)?.[1];
   assert.ok(tick, "break-in tick not found");
@@ -74,7 +75,8 @@ test("the scan page's break-in tick says what the iPhone's break-in point says",
   const swift = read("ios/FootscanCapture/FootscanCapture/OnboardingView.swift");
   const phone = swift.match(/\("I'll wear it a little at a time\.", "(.*?)"\)/)?.[1];
   assert.ok(phone, "the iPhone's break-in point not found");
-  assert.equal(words, `I will wear it a little at a time. ${phone.replace(" (the schedule is below)", "")} See how.`);
+  assert.equal(words, `I will wear it a little at a time. ${phone} See how.`);
+  assert.doesNotMatch(phone, /below/);
   for (const said of BREAK_IN_WHOLE) assert.match(words, said);
 });
 

@@ -1327,6 +1327,14 @@ struct SafetyAcknowledgments {
         #expect(!breakIn.1.contains("a bit more each day"))
     }
 
+    @Test func theBreakInPointNamesNoScheduleBelowAndItsDisclosureSaysWhatItOpens() {
+        // the point says the whole break-in in short; where the full schedule is differs by screen (a disclosure
+        // under it on the safety page, a row that opens it in Settings), so the point itself points nowhere
+        let point = OnboardingView.acknowledgments[OnboardingView.breakInIndex].1
+        #expect(!point.contains("below"))
+        #expect(OnboardingView.breakInMore == "See the two-week schedule, skin check and stop rule")
+    }
+
     @Test func theClinicianPointNamesACertifiedTrainerAndTheSignedSummarySheet() throws {
         // docs/SAFETY.md requirement 1: reviewed by a podiatrist, sports-medicine physician, physical therapist or
         // certified athletic trainer, who signs the sheet; no sport without it
