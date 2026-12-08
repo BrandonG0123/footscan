@@ -58,9 +58,11 @@ struct BreakInDetails: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(BreakIn.stopIf).font(.subheadline.weight(.semibold)).foregroundStyle(Color.fsStop)
                 ForEach(BreakIn.stopSigns, id: \.self) { sign in
-                    // the bullet apart from the words, so a sign that wraps lines up under its words, not the bullet
+                    // the bullet apart from the words, so a sign that wraps lines up under its words, not the bullet;
+                    // hidden from VoiceOver, which reads each sign's words alone, not "bullet" before them
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text("•").font(.subheadline).foregroundStyle(Color.fsInk)
+                            .accessibilityHidden(true)
                         Text(sign).font(.subheadline).foregroundStyle(Color.fsInk).fixedSize(horizontal: false, vertical: true)
                     }
                 }
