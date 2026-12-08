@@ -2,7 +2,7 @@
 // (tests/js/clog-form.test.mjs). What is sent to the studio for the form's values, how a description's
 // reading is laid over the form, and the words for each choice. The lists and limits themselves come from
 // the studio (/api/footwear/options, the generator's own tables): nothing here knows a style's name.
-import { noShoeReason, sentence } from "./insole-attention.js";
+import { noShoeReason } from "./insole-attention.js";
 
 export const SETTING_NAMES = {
   style: "Style", fit: "Fit", toe: "Toe", cushion: "Cushioning", sole_mm: "Sole thickness",
@@ -14,15 +14,21 @@ export const SETTING_NAMES = {
  * it). A capture that makes no shoe again (insole-attention.js noShoeReason: a photo reconstruction marked as a
  * sole scan, or a forefoot rolled onto one edge, whether its shoe or its insole was refused for it, or made before
  * that; or Make shoe refused the scan for another reason, "unfit") has no button, and the line beside it says why
- * and how to scan again ("unfit": the refusal's own words). Otherwise "Make it again" once a
- * shoe was made, else "Make shoe".
+ * and how to scan again. Where the shoe on the page is Make shoe's own refusal for the scan ("rolled" or "unfit"),
+ * the page's stop box above shows its saved words in full (every reason found, and how to scan again), so the line
+ * beside the button only points there: once, and never only the roll when more was found. Otherwise "Make it
+ * again" once a shoe was made, else "Make shoe".
  */
 export function makeButton(clog, capture = {}) {
   const why = noShoeReason({ ...capture, clog });
-  // "unfit" (an end missing, torn, not one foot): the refusal's own words say what was found and how to scan again
-  if (why) return { shown: false, label: "Make shoe", why: why === "unfit" ? sentence(clog.error) : NO_SHOE[why] };
+  if (why && clog?.error && clog.refused === why && SAID_ABOVE.includes(why)) return { shown: false, label: "Make shoe", why: SEE_ABOVE };
+  if (why) return { shown: false, label: "Make shoe", why: NO_SHOE[why] };
   return { shown: true, label: clog && !clog.error ? "Make it again" : "Make shoe", why: "" };
 }
+
+// the shoe's own refusals for the scan whose saved words the page shows above (clog-page.js resultHtml)
+const SAID_ABOVE = ["rolled", "unfit"];
+export const SEE_ABOVE = "No shoe is made from this scan: see above.";
 
 const NO_SHOE = {
   standing: "No shoe is made from this capture: its 3D model is a photo reconstruction, never checked for a forefoot "
