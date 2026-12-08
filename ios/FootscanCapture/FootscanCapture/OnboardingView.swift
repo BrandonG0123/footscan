@@ -17,8 +17,9 @@ struct OnboardingView: View {
     @State private var acks = Set<Int>()
     @State private var camera = AVCaptureDevice.authorizationStatus(for: .video)
     @State private var showStudio = false
-    /// The full break-in under the break-in point: closed until opened (the point says it all in short).
-    @State private var breakInOpen = false
+    /// The full break-in under the break-in point: open from the start, so nobody ticks and agrees without the
+    /// day-by-day schedule, the skin check and the stop rule in front of them; it can be closed.
+    @State private var breakInOpen = true
 
     // docs/SAFETY.md, in the words the studio and the website use (web/index.html's ticks, web/assets/break-in.js).
     static let acknowledgments: [(String, String)] = [
@@ -27,9 +28,9 @@ struct OnboardingView: View {
         ("Before sport, a clinician signs it off.", "A foot doctor (podiatrist), sports doctor, physical therapist or certified athletic trainer checks it and signs its summary sheet. No signed sheet, no sport. The wrong shape under a foot can hurt knees, hips or back."),
         // requirement 2, short but whole: the schedule's outline, walking only, the skin check of both feet, every
         // sign of the stop rule, and no wearing it again until it has been looked at. It says all of that on its own,
-        // so the day-by-day schedule and what the skin check looks for (BreakInDetails) open under it on a tap,
-        // rather than standing between it and the last point. Each screen shows its own pointer to them (here the
-        // disclosure under it, in Settings a row that opens them), so the point itself names none.
+        // and the day-by-day schedule and what the skin check looks for (BreakInDetails) stand open under it, in a
+        // disclosure that can be closed to reach the last point sooner. Each screen shows its own pointer to them
+        // (here the disclosure under it, in Settings a row that opens them), so the point itself names none.
         ("I'll wear it a little at a time.", "1 hour on day one, building up over two weeks to all day, walking only. I check the skin of both feet after every wear. I stop at once for any new pain, numbness, tingling or burning, a red mark, blister or other skin finding still there the next day, or an old pain getting worse, and I don't wear it again until it has been looked at."),
         ("Scans I send are kept.", "Scans stay on this phone until I send them; the studio keeps the ones I send, so an insole can be made."),
     ]
@@ -150,8 +151,8 @@ struct OnboardingView: View {
                 .animation(.spring(duration: 0.3, bounce: 0.5), value: acks)
                 .sensoryFeedback(.impact(weight: .light), trigger: acks.contains(i))
                 .accessibilityAddTraits(acks.contains(i) ? [.isSelected] : [])
-                // the days, the skin check and the stop rule in full, a tap away under the point that says them in
-                // short; closed, the fourth point is right below
+                // the days, the skin check and the stop rule in full, open under the point that says them in short;
+                // closed, the fourth point is right below
                 if i == Self.breakInIndex {
                     DisclosureGroup(isExpanded: $breakInOpen) {
                         BreakInDetails().padding(.top, 8)
