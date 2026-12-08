@@ -2317,7 +2317,8 @@ def _made_from_a_rolled_forefoot(ins: dict) -> bool:
     """Was this insole made from a sole scan whose forefoot was rolled onto one edge, before Make insole refused one
     (foot_prep.rolled_forefoot_refusal)? Its saved warnings say so: the preparation's plausibility check warned
     about the roll in these words from 28 Oct 2026, before any insole that is current for the preparation now
-    (foot_prep.prep_version, 25 Nov) was made. Its fill under the raised side of the ball is a wedge: posting."""
+    (foot_prep.prep_version for the scan's kind) was made. Its fill under the raised side of the ball is a wedge:
+    posting."""
     return any(str(w).startswith("THE FOREFOOT WAS ROLLED ONTO ONE EDGE") for w in ins.get("warnings") or [])
 
 
