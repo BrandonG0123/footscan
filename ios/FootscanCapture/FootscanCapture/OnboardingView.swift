@@ -129,7 +129,12 @@ struct OnboardingView: View {
                     VStack(alignment: .leading, spacing: 12) {
                         ackButton(i, ack, inCard: false)
                         DisclosureGroup(isExpanded: $breakInOpen) {
-                            BreakInDetails().padding(.top, 8)
+                            BreakInDetails()
+                                // cut to its card's rounded shape (CardModifier's), here only: opened in the
+                                // disclosure, its shadow was cut off square at the disclosure's edges and showed as a
+                                // faint square-cornered background behind the rounded corners
+                                .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                                .padding(.top, 8)
                         } label: {
                             Text(Self.breakInLabel(open: breakInOpen))
                                 .font(.subheadline.weight(.semibold))
