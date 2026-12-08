@@ -184,7 +184,8 @@ def test_a_refusal_without_steps_of_its_own_keeps_its_own_words():
 @pytest.mark.parametrize("kind", ["sole_up", "sole_hanging"])
 def test_the_preparation_version_is_one_not_used_before(kind):
     """Earlier preparations stamped these; reusing one would make what they made look current. (The 29 Oct
-    string was kept through fc4982c's change to steep toes, so it names two different preparations.)"""
+    string was kept through fc4982c's change to steep toes, and the 25 Nov one through 5 Dec's choice of the piece
+    that looks like this foot on a scan with more than one, so each names two different preparations.)"""
     used = {"2026-10-29: toes laid flat", "2026-10-29: toes as scanned",
             "2026-10-30: toes laid flat", "2026-10-30: toes as scanned",
             "2026-10-30: toes laid flat, steep ones judged", "2026-10-30: toes laid flat, steep ones judged; one leg read alone",
@@ -193,7 +194,12 @@ def test_the_preparation_version_is_one_not_used_before(kind):
             "2026-11-01: toes as scanned", "2026-11-01: toes as scanned; one leg read alone",
             "2026-10-30: toes laid flat at up to three joints",
             "2026-10-30: toes laid flat at up to three joints; one leg read alone",
-            "2026-10-30: toes as scanned; one leg read alone"}
+            "2026-10-30: toes as scanned; one leg read alone",
+            # 25 Nov 2026, kept through 5 Dec's choice of the piece that looks like this foot (PR #71)
+            "2026-11-25: rested where the sole stands, toes laid flat at up to three joints",
+            "2026-11-25: rested where the sole stands, toes laid flat at up to three joints; one leg read alone",
+            "2026-11-25: rested where the sole stands, toes as scanned",
+            "2026-11-25: rested where the sole stands, toes as scanned; one leg read alone"}
     assert foot_prep.prep_version(kind) not in used
     assert foot_prep.prep_version("sole_up") != foot_prep.prep_version("sole_hanging")
 

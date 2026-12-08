@@ -531,7 +531,12 @@ Those lengths predate laying hung-up toes flat (29 Oct): 89df's toe tip was
 before are measured again before a length comparison, and a sole scan's
 insole made before then shows as out of date until it's made again
 (`foot_prep.prep_version(kind)`, one per scan kind: changed again on 30 Oct
-for both sole kinds, and legs-flat scans also for how one leg is read).
+for both sole kinds, and legs-flat scans also for how one leg is read; on
+25 Nov for resting where the sole stands; and on 8 Dec 2026 for both sole
+kinds, because a scan with more than one large piece (both feet, say) now
+keeps the piece that looks like the chosen foot rather than the biggest, so
+an insole or printed shoe made before from a two-foot scan whose other foot
+was the bigger piece shows as out of date and has to be made again).
 Saved measures are also taken again when the measuring itself changes
 (`completeness.MEASURES_VERSION`, saved with the preparation's as
 `measured_as`; changed on 6 Dec 2026 for the toe-tips reading and the
