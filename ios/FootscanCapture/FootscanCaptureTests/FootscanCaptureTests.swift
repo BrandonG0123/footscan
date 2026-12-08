@@ -4,6 +4,7 @@
 import AVFoundation
 import CoreImage
 import Foundation
+import Network
 import RealityKit
 import SwiftUI
 import Testing
@@ -471,6 +472,26 @@ struct NetworkChanges {
         home.gateways = ["192.168.11.1:0"]
         #expect(NetworkWatch.worthTrying(from: cafe, to: home))
         #expect(!NetworkWatch.worthTrying(from: home, to: home))
+    }
+
+    @Test func mobileDataComingAndGoingWhileOnWiFiIsNotAChange() {
+        // a path on Wi-Fi lists mobile data among its available interfaces whenever it is there; it isn't used
+        let withMobile: [(name: String, index: Int, type: NWInterface.InterfaceType)] =
+            [(name: "en0", index: 12, type: .wifi), (name: "pdp_ip0", index: 3, type: .cellular)]
+        let onWiFi: (NWInterface.InterfaceType) -> Bool = { $0 == .wifi }
+        let used = Sig.interfacesInUse(withMobile, uses: onWiFi)
+        #expect(used == ["en0#12"])
+        #expect(Sig.interfacesInUse([withMobile[0]], uses: onWiFi) == used)
+        var before = wifi, after = wifi
+        before.interfaces = used
+        after.interfaces = Sig.interfacesInUse([withMobile[0]], uses: onWiFi)  // mobile data gone
+        #expect(!NetworkWatch.worthTrying(from: before, to: after))
+        // another Wi-Fi interface, or a VPN (Tailscale) coming up, still is a change
+        let vpn: [(name: String, index: Int, type: NWInterface.InterfaceType)] =
+            [(name: "utun4", index: 20, type: .other), (name: "en0", index: 12, type: .wifi)]
+        let viaVPN = Sig.interfacesInUse(vpn, uses: { $0 == .other || $0 == .wifi })
+        #expect(viaVPN == ["utun4#20", "en0#12"])
+        #expect(Sig.interfacesInUse([(name: "en1", index: 14, type: .wifi)], uses: onWiFi) != used)
     }
 
     @Test func losingTheNetworkTheFirstReadingAndNoChangeAreNot() {

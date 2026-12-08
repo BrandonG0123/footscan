@@ -5,8 +5,8 @@
 // a studio was connected, or "send automatically" was switched on. Walking in the door and joining the home
 // Wi-Fi, or switching Tailscale on (it shows up as a new network path), is when it can go: this watches for
 // that. It only reads whether the phone has a network, which kinds (Wi-Fi, mobile, VPN), and which interfaces
-// and routers (gateway addresses) the path goes through, so moving from one Wi-Fi to another counts as a change
-// too; nothing is sent or kept.
+// (of the kinds in use) and routers (gateway addresses) the path goes through, so moving from one Wi-Fi to another
+// counts as a change too, and mobile data coming and going under Wi-Fi doesn't; nothing is sent or kept.
 import Foundation
 import Network
 
@@ -33,6 +33,8 @@ final class NetworkWatch {
         var other: Bool  // VPNs such as Tailscale show up as "other"
         /// Which interfaces ("en0", "utun4") and routers the path uses: walking from the café's Wi-Fi onto the home
         /// Wi-Fi keeps every kind above the same (Wi-Fi, before and after), but the router it goes through changes.
+        /// Only the interfaces in use (interfacesInUse): mobile data coming and going while the phone is on Wi-Fi
+        /// is not a change in how the studio would be reached.
         var interfaces: [String]
         var gateways: [String]
 
@@ -46,8 +48,19 @@ final class NetworkWatch {
             self.init(satisfied: path.status == .satisfied, wifi: path.usesInterfaceType(.wifi),
                       cellular: path.usesInterfaceType(.cellular), wired: path.usesInterfaceType(.wiredEthernet),
                       other: path.usesInterfaceType(.other),
-                      interfaces: path.availableInterfaces.map { "\($0.name)#\($0.index)" },
+                      interfaces: Signature.interfacesInUse(
+                        path.availableInterfaces.map { (name: $0.name, index: $0.index, type: $0.type) },
+                        uses: { path.usesInterfaceType($0) }),
                       gateways: path.gateways.map { "\($0)" }.sorted())
+        }
+
+        /// The interfaces of a kind the path uses, as "name#index", in the path's order. A path lists every usable
+        /// interface (availableInterfaces), mobile data included while the phone is on Wi-Fi; only those of a kind
+        /// it goes through count, so the phone's mobile data appearing or going on Wi-Fi changes nothing, while a
+        /// different Wi-Fi interface, or a VPN's coming up, still does.
+        static func interfacesInUse(_ available: [(name: String, index: Int, type: NWInterface.InterfaceType)],
+                                    uses: (NWInterface.InterfaceType) -> Bool) -> [String] {
+            available.filter { uses($0.type) }.map { "\($0.name)#\($0.index)" }
         }
     }
 
