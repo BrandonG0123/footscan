@@ -289,10 +289,15 @@ private struct StudioWebView: UIViewRepresentable {
             await Self.tell(webView, message)
         }
 
+        /// The controller to show a dialog from, or nil when none can show one now: the top one still opening or
+        /// closing (another dialog going away), or off screen. UIKit drops a dialog presented from one of those
+        /// without a word, and the page (or the navigation) waiting on its answer would wait for good; with nil the
+        /// question gets its safe answer at once instead (keep the photos; OK).
         private static func top(from view: UIView) -> UIViewController? {
             var vc = view.window?.rootViewController
             while let next = vc?.presentedViewController { vc = next }
-            return vc
+            guard let top = vc, !top.isBeingDismissed, !top.isBeingPresented, top.viewIfLoaded?.window != nil else { return nil }
+            return top
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {

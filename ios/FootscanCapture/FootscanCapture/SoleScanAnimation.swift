@@ -153,6 +153,9 @@ final class SoleScanScene: NSObject, SCNSceneRendererDelegate {
     // MARK: driving it
 
     nonisolated func renderer(_ renderer: SCNSceneRenderer, updateAtTime time: TimeInterval) {
+        // Reduce Motion: the still moment set when the view was made stays (the view isn't playing then anyway;
+        // this keeps a stray frame from moving it on)
+        guard !still else { return }
         apply(t: clock.t(at: Date()))
     }
 

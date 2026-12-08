@@ -54,7 +54,12 @@ Task {
                 fflush(stdout)
             case .requestError(_, let error):
                 failure = error.localizedDescription
-            case .processingComplete, .processingCancelled:
+            case .processingCancelled:
+                // stopped before the model was finished: not a model to report as built
+                failure = failure ?? "the session was cancelled before the model was finished"
+                done.signal()
+                return
+            case .processingComplete:
                 done.signal()
                 return
             default:
@@ -70,8 +75,12 @@ done.wait()
 print("")
 if let failure { fail("reconstruction failed: \(failure)") }
 
+// a session can end "complete" without having written the file (a request it dropped): check it is there and holds
+// something before calling it built
+guard FileManager.default.fileExists(atPath: out.path) else { fail("reconstruction ended but wrote no model at \(out.path)") }
 let obj = out.deletingPathExtension().appendingPathExtension("obj")
 let asset = MDLAsset(url: out)
+guard asset.count > 0 else { fail("reconstruction wrote \(out.path), but it has nothing in it") }
 do {
     try? FileManager.default.removeItem(at: obj)
     try asset.export(to: obj)

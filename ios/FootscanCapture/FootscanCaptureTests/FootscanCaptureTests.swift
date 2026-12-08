@@ -73,6 +73,17 @@ struct ConnectCodes {
         }
     }
 
+    @Test func anIPv4AddressWithALeadingZeroIsNotOwnNetwork() {
+        // some address readers take a leading zero as octal: 010.0.0.1 is 8.0.0.1, 0100.0100.1.1 is 64.64.1.1 (public)
+        for odd in ["https://010.0.0.1", "https://0100.0100.1.1:8766", "https://192.168.001.5", "https://00.0.0.0"] {
+            #expect(!StudioStore.isOwnNetwork(URL(string: odd)!), "\(odd)")
+        }
+        #expect(StudioStore.isOwnNetwork(URL(string: "https://10.0.0.1")!))
+        #expect(StudioStore.isOwnNetwork(URL(string: "https://100.100.1.1")!))
+        #expect(StudioStore.parse("footscan-capture://connect?url=https://010.0.0.1:8765&key=k&fp=\(String(repeating: "a", count: 64))",
+                                  allowPublic: false) == nil)
+    }
+
     @Test(arguments: [
         "footscan-capture://connect?url=http://192.168.1.20:8765&key=k",          // not https: never send the key in the clear
         "footscan-capture://connect?url=https://192.168.1.20:8765",               // no key
@@ -146,6 +157,38 @@ struct StudioKeyStorage {
         // nothing left to delete still counts as gone, so a second Disconnect doesn't report a failure
         #expect(StudioStore.deleteKey() && StudioStore.clear())
     }
+
+    @MainActor @Test func everyDisconnectIsCountedSoAConnectStillCheckingDropsItsAnswer() {
+        // connect() and check() note the count when they start and drop the studio's answer if it changed: a
+        // studio disconnected from while its code was being checked isn't connected again a moment later
+        let savedLink = UserDefaults.standard.data(forKey: StudioStore.linkKey), savedKey = StudioStore.readKey()
+        defer {
+            UserDefaults.standard.set(savedLink, forKey: StudioStore.linkKey)
+            if let savedKey { StudioStore.writeKey(savedKey) } else { StudioStore.deleteKey() }
+        }
+        StudioStore.save(StudioLink(url: URL(string: "https://192.168.1.20:8765")!, fingerprint: String(repeating: "a", count: 64)),
+                         key: "k")
+        let studio = StudioConnection()
+        #expect(studio.link != nil && studio.disconnects == 0)
+        studio.disconnect()
+        #expect(studio.link == nil && studio.disconnects == 1)
+        studio.disconnect() // nothing connected: still counted
+        #expect(studio.disconnects == 2)
+    }
+
+    // here, with the other test that makes a StudioConnection (its init tidies the saved studio), so the two
+    // don't run at once
+    @MainActor @Test func aLinkOpenedWithNothingConnectedAsksInsteadOfConnecting() async {
+        // a link opened by mistake, or sent by someone else, mustn't pair the phone with a studio by itself:
+        // once paired, waiting scans would go there without anyone saying yes
+        let studio = StudioConnection()
+        studio.link = nil // nothing connected, whatever this simulator has saved (and nothing saved is changed)
+        let code = "footscan-capture://connect?url=https://192.168.1.99:8766&key=k&fp=\(String(repeating: "b", count: 64))"
+        await studio.open(code)
+        #expect(studio.currentSwitch()?.address == "192.168.1.99 (home Wi-Fi)")
+        #expect(studio.currentSwitch()?.code == code)
+        #expect(studio.link == nil && studio.connections == 0)
+    }
 }
 
 // MARK: - a studio with more than one address (home Wi-Fi and Tailscale)
@@ -192,6 +235,8 @@ struct StudioAddresses {
         ("mac.local", .homeNetwork), ("100.101.102.103", .tailscale), ("100.64.0.1", .tailscale),
         ("tank.example.ts.net", .tailscale), ("100.128.0.1", .other), ("172.32.0.1", .other),
         ("footscan.example.dev", .other), ("999.1.1.1", .other),
+        // a leading zero can be read as octal (010 is 8, 0100 is 64): not taken as a home or Tailscale address
+        ("010.0.0.1", .other), ("0100.0100.1.1", .other), ("192.168.01.5", .other),
     ])
     func addressesAreToldApart(_ host: String, _ kind: StudioAddressKind) {
         #expect(StudioAddressKind(host: host) == kind)
@@ -418,6 +463,16 @@ struct NetworkChanges {
         #expect(NetworkWatch.worthTrying(from: none, to: cellular))
     }
 
+    @Test func movingFromOneWiFiToAnotherIsWorthATry() {
+        // Wi-Fi before and after: only the router the path goes through tells the café's from the home one
+        let cafe = Sig(satisfied: true, wifi: true, cellular: false, wired: false, other: false,
+                       interfaces: ["en0#12"], gateways: ["10.0.0.1:0"])
+        var home = cafe
+        home.gateways = ["192.168.11.1:0"]
+        #expect(NetworkWatch.worthTrying(from: cafe, to: home))
+        #expect(!NetworkWatch.worthTrying(from: home, to: home))
+    }
+
     @Test func losingTheNetworkTheFirstReadingAndNoChangeAreNot() {
         #expect(!NetworkWatch.worthTrying(from: wifi, to: none))
         #expect(!NetworkWatch.worthTrying(from: nil, to: wifi))  // just launched: nothing changed yet
@@ -615,6 +670,20 @@ struct ScanList {
 
         let order = ScanStore.all(in: root).map(\.folder.lastPathComponent)
         #expect(order == ["other-b", "calibration-object-c", "right-foot-a"])
+    }
+
+    @Test func twoScansOfTheSameKindInTheSameSecondGetTheirOwnFolders() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let second = Date(timeIntervalSince1970: 1_800_000_000)
+        let first = try ScanStore.create(.leftSole, in: root, at: second)
+        let again = try ScanStore.create(.leftSole, in: root, at: second)
+        let third = try ScanStore.create(.leftSole, name: "Sam", in: root, at: second)
+        #expect(first.folder != again.folder && again.folder != third.folder)
+        #expect(again.folder.lastPathComponent == first.folder.lastPathComponent + "-2")
+        #expect(third.folder.lastPathComponent == first.folder.lastPathComponent + "-3")
+        #expect(ScanStore.all(in: root).count == 3)
+        #expect(first.record?.name == nil && third.record?.name == "Sam")
     }
 
     @Test func aRecordSurvivesSavingAndReading() throws {
@@ -1217,6 +1286,21 @@ struct Ring {
 
 // MARK: - the scale reading
 
+// MARK: - the safety points
+
+@Suite("The safety points the person ticks")
+struct SafetyAcknowledgments {
+    @Test func theBreakInPointSaysToCheckTheSkinAndStopForPainNumbnessOrTingling() throws {
+        // docs/SAFETY.md requirement 2: a skin check after every wear session; stop for new pain, numbness, tingling
+        let breakIn = try #require(OnboardingView.acknowledgments.first(where: { $0.0.contains("a little at a time") }))
+        #expect(breakIn.1.contains("One hour on day one"))
+        #expect(breakIn.1.contains("check my skin after each wear"))
+        #expect(breakIn.1.contains("new pain"))
+        #expect(breakIn.1.contains("numbness"))
+        #expect(breakIn.1.contains("tingling"))
+    }
+}
+
 @Suite("Scale reading in kg or lb")
 struct ScaleReadingTests {
     @Test func poundsAreSentAsKilograms() {
@@ -1260,6 +1344,18 @@ struct ScaleReadingTests {
         // sending a reopened scan again sends the same number, not one rounded on the way into the box
         #expect(ScaleReading.kilograms(ScaleReading.text(kilograms: 68.25, unit: .kg), unit: .kg) == 68.25)
         #expect(ScaleReading.kilograms(ScaleReading.text(kilograms: kg, unit: .lb), unit: .lb) == kg)
+    }
+
+    @Test func everyPoundReadingToATenthShowsBackAsTypedAndSendsTheSameKilograms() {
+        // saved to 0.01 kg, 140 lb (63.50 kg) used to come back as 139.99 lb
+        #expect(ScaleReading.text(kilograms: ScaleReading.kilograms("140", unit: .lb)!, unit: .lb) == "140")
+        for tenths in 10...8800 { // 1 lb to 880 lb in 0.1 lb steps
+            let typed = tenths % 10 == 0 ? "\(tenths / 10)" : "\(tenths / 10).\(tenths % 10)"
+            let kg = ScaleReading.kilograms(typed, unit: .lb)!
+            let shown = ScaleReading.text(kilograms: kg, unit: .lb)
+            #expect(shown == typed)
+            #expect(ScaleReading.kilograms(shown, unit: .lb) == kg)
+        }
     }
 
     @Test func theLineUnderTheBoxShowsWhatIsSent() {
@@ -1331,9 +1427,9 @@ struct DeleteAllWarning {
     }
 }
 
-// MARK: - a link to another studio
+// MARK: - a connect link from outside the app
 
-@Suite("A link to a different studio asks first")
+@Suite("A connect link asks first")
 struct OtherStudioLinks {
     let pinA = String(repeating: "a", count: 64)
     let pinB = String(repeating: "b", count: 64)
@@ -1358,14 +1454,16 @@ struct OtherStudioLinks {
         #expect(!home.isSameStudio(as: link("https://192.168.1.20:8766", fp: pinA))) // one pinned, one not: ask
     }
 
-    @Test func onlyACodeForAnotherStudioIsAskedAbout() {
+    @Test func everyStudioCodeIsAskedAboutExceptTheConnectedStudioAgain() {
         let code = { (address: String, pin: String) in "footscan-capture://connect?url=\(address)&key=k&fp=\(pin)" }
         let home = link("https://192.168.1.20:8766", fp: pinA)
         let other = code("https://192.168.1.99:8766", pinB)
-        #expect(StudioConnection.otherStudio(in: other, connected: nil) == nil)                   // nothing connected yet
-        #expect(StudioConnection.otherStudio(in: code("https://192.168.1.20:8766", pinA), connected: home) == nil) // same one
-        #expect(StudioConnection.otherStudio(in: "not a code", connected: home) == nil)            // connect() says why
-        #expect(StudioConnection.otherStudio(in: other, connected: home) == "192.168.1.99 (home Wi-Fi)")
+        // nothing connected yet: still asked, since once connected waiting scans go there by themselves
+        #expect(StudioConnection.studioToAskAbout(in: other, connected: nil) == "192.168.1.99 (home Wi-Fi)")
+        #expect(StudioConnection.studioToAskAbout(in: code("https://192.168.1.20:8766", pinA), connected: home) == nil) // same one
+        #expect(StudioConnection.studioToAskAbout(in: "not a code", connected: home) == nil)          // connect() says why
+        #expect(StudioConnection.studioToAskAbout(in: "not a code", connected: nil) == nil)
+        #expect(StudioConnection.studioToAskAbout(in: other, connected: home) == "192.168.1.99 (home Wi-Fi)")
     }
 
     @Test func aQuestionLeftUnseenForMinutesIsDropped() {

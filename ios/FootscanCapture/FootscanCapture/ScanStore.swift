@@ -356,15 +356,31 @@ enum ScanStore {
 
     /// A new, empty scan folder for this subject.
     /// `name`: the name to start it with (a scan again of a named scan carries its name).
-    static func create(_ subject: Subject, name: String? = nil) throws -> Scan {
-        let stamp = ISO8601DateFormatter.string(from: Date(), timeZone: .current,
+    /// The folder is named after the subject and the second it was made; a second scan of the same kind in the same
+    /// second (a capture cancelled at once and started again) gets "-2", "-3" after it rather than the first one's
+    /// folder, photos and record. `folder` and `date`: for tests.
+    static func create(_ subject: Subject, name: String? = nil, in folder: URL = root, at date: Date = Date()) throws -> Scan {
+        let stamp = ISO8601DateFormatter.string(from: date, timeZone: .current,
                                                 formatOptions: [.withFullDate, .withTime, .withColonSeparatorInTime])
             .replacingOccurrences(of: ":", with: "")
-        let scan = Scan(folder: root.appending(path: "\(subject.rawValue)-\(stamp)", directoryHint: .isDirectory))
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        var made: Scan?
+        for n in 1...100 {
+            let dir = folder.appending(path: "\(subject.rawValue)-\(stamp)" + (n == 1 ? "" : "-\(n)"), directoryHint: .isDirectory)
+            do {
+                // without intermediates, so a folder that's already there is an error, not quietly shared
+                try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
+            } catch where FileManager.default.fileExists(atPath: dir.path()) {
+                continue
+            }
+            made = Scan(folder: dir)
+            break
+        }
+        guard let scan = made else { throw CocoaError(.fileWriteFileExists) }
         for dir in [scan.images, scan.checkpoint] {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         }
-        var record = ScanRecord(subject: subject, created: Date(), device: deviceModel(),
+        var record = ScanRecord(subject: subject, created: date, device: deviceModel(),
                                 systemVersion: UIDevice.current.systemVersion,
                                 appVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?")
         record.name = name

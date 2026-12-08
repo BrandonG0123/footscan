@@ -21,7 +21,8 @@ struct OnboardingView: View {
     static let acknowledgments: [(String, String)] = [
         ("This is not a medical device.", "It's homemade. A doctor didn't prescribe it, and it doesn't treat any illness or injury."),
         ("Before sport, a clinician checks it.", "A foot doctor (podiatrist), physical therapist, sports doctor or athletic trainer looks at it first. The wrong shape under a foot can hurt knees, hips or back."),
-        ("I'll wear it a little at a time.", "One hour on day one, a bit more each day for two weeks. If anything starts to hurt, I stop."),
+        // docs/SAFETY.md requirement 2: the schedule, the skin check after every wear, and the stop rule's signs.
+        ("I'll wear it a little at a time.", "One hour on day one, a bit more each day for two weeks. I check my skin after each wear, and I stop wearing it for any new pain, numbness or tingling."),
         ("Scans I send are kept.", "Scans stay on this phone until I send them; the studio keeps the ones I send, so an insole can be made."),
     ]
 

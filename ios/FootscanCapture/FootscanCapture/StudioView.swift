@@ -12,6 +12,9 @@ final class StudioConnection {
     /// Goes up by one on every successful connect, including reconnecting to
     /// the same studio, so waiting scans can be sent then.
     private(set) var connections = 0
+    /// Goes up by one on every Disconnect. A connect or a test still waiting on the studio when it happened drops
+    /// its answer, so a studio the person disconnected from isn't connected again (with its key saved) a moment later.
+    private(set) var disconnects = 0
 
     init() {
         StudioStore.removeLeftoverKey() // a key an earlier install left behind (docs/PRIVACY.md)
@@ -47,13 +50,16 @@ final class StudioConnection {
             return false
         }
         status = "Checking \(parsed.link.addresses.map(StudioLink.host(of:)).joined(separator: " and "))…"
+        let started = disconnects
         let reached: StudioClient
         do {
             reached = try await StudioClient(link: parsed.link, key: parsed.key).reach()
         } catch {
-            status = error.localizedDescription
+            if disconnects == started { status = error.localizedDescription }
             return false
         }
+        // disconnected while the studio was being checked: that was the last word, and "Disconnected" stays on screen
+        guard disconnects == started else { return false }
         guard StudioStore.save(reached.link, key: parsed.key) else {
             status = "The studio answered, but this phone couldn't keep its key (the iPhone's Keychain refused it). Try again; if it keeps happening, restart the phone."
             return false
@@ -65,11 +71,12 @@ final class StudioConnection {
         return true
     }
 
-    /// A connect code that came from outside the app (a link, or the iPhone's own Camera app) for a different
-    /// studio from the connected one, waiting for a yes on the studio screen. The studio's own Scan the code and
-    /// screenshot paths don't ask: the person chose to connect there.
     nonisolated static let busyConnecting = "Still checking the last code. Once it has finished, use the new one again."
 
+    /// A connect code that came from outside the app (a link, or the iPhone's own Camera app), waiting for a yes on
+    /// the studio screen: to connect at all when no studio is connected, or to put this studio in place of the
+    /// connected one. The studio's own Scan the code and screenshot paths don't ask: the person chose to connect
+    /// there.
     var pendingSwitch: (code: String, address: String, at: Date)?
     /// A connect is under way (checking the studio answers): another waits until it's done.
     private(set) var connecting = false
@@ -88,10 +95,12 @@ final class StudioConnection {
         return age >= 0 && age < switchQuestionLasts
     }
 
-    /// A code from outside the app: connected straight away, unless it would put a different studio in place of
-    /// the connected one, which is asked first (scans waiting to go would go to the new studio by themselves).
+    /// A code from outside the app: asked about first, whether or not a studio is connected. Once connected, scans
+    /// waiting to go are sent by themselves, so a link opened by mistake (or sent by someone else) mustn't pair
+    /// the phone with a studio nobody said yes to. Only the connected studio again (a new key, say) connects
+    /// without asking; a code that isn't a studio code goes to connect(), which says why.
     func open(_ code: String) async {
-        if let address = Self.otherStudio(in: code, connected: link) {
+        if let address = Self.studioToAskAbout(in: code, connected: link) {
             pendingSwitch = (code, address, .now)
             status = nil
             return
@@ -99,7 +108,7 @@ final class StudioConnection {
         _ = await connect(code)
     }
 
-    /// Yes to the pending switch: connect to the studio the link named.
+    /// Yes to the pending question: connect to the studio the link named.
     func confirmSwitch() async {
         guard let pending = currentSwitch() else { pendingSwitch = nil; return }
         guard !connecting else { status = Self.busyConnecting; return } // the question stays, to answer once it's done
@@ -107,11 +116,12 @@ final class StudioConnection {
         _ = await connect(pending.code)
     }
 
-    /// The address of the studio `code` names, when it's a different studio from `connected`; nil when nothing
-    /// is connected, when it's the same studio again (a new key, say), or when it isn't a studio code at all
-    /// (connect() then says why).
-    nonisolated static func otherStudio(in code: String, connected: StudioLink?) -> String? {
-        guard let connected, let parsed = StudioStore.parse(code), !connected.isSameStudio(as: parsed.link) else { return nil }
+    /// The address of the studio `code` names, to ask about before connecting: when nothing is connected, and
+    /// when it's a different studio from `connected`. nil when it's the connected studio again (a new key, say),
+    /// or when it isn't a studio code at all (connect() then says why).
+    nonisolated static func studioToAskAbout(in code: String, connected: StudioLink?) -> String? {
+        guard let parsed = StudioStore.parse(code) else { return nil }
+        if let connected, connected.isSameStudio(as: parsed.link) { return nil }
         return describe(parsed.link.url)
     }
 
@@ -119,13 +129,15 @@ final class StudioConnection {
     func check() async {
         guard let client else { return }
         status = "Checking…"
+        let started = disconnects
         do {
             let reached = try await client.reach()
+            guard disconnects == started else { return } // disconnected meanwhile: nothing to say about that studio
             remember(reached.link)
             status = "The studio is answering at \(Self.describe(reached.link.url))."
             connections += 1 // back in touch: let waiting scans go
         } catch {
-            status = error.localizedDescription
+            if disconnects == started { status = error.localizedDescription }
         }
     }
 
@@ -152,6 +164,7 @@ final class StudioConnection {
     }
 
     func disconnect() {
+        disconnects += 1 // first: even if the key can't be removed, a connect under way mustn't save another studio
         guard StudioStore.clear() else {
             status = "Couldn't remove the studio's key from this phone. Try Disconnect again."
             return
@@ -188,7 +201,7 @@ struct StudioView: View {
                         Text("Scans go straight from this phone to the Footscan studio on your computer: over your Wi-Fi at home, or over Tailscale from anywhere if the studio has it.")
                             .foregroundStyle(Color.fsMuted)
                     }
-                    if let pending = studio.currentSwitch() { switchQuestion(pending.address) }
+                    if let pending = studio.currentSwitch() { switchQuestion(pending.address, replacing: studio.link != nil) }
                     if let link = studio.link { connected(link) } else { howTo }
                     // At the accessibility text sizes the buttons pinned to the bottom took half the screen, leaving
                     // the steps to scroll in the top half: there they come after the steps instead.
@@ -241,7 +254,12 @@ struct StudioView: View {
             }
         }
         .tint(.fsBrand)
-        .sensoryFeedback(.success, trigger: studio.link)
+        // a tap you can feel on connecting to a studio: not on Disconnect, nor when only the address it answered
+        // at changed (Test the connection)
+        .sensoryFeedback(.success, trigger: studio.link) { old, new in
+            guard let new else { return false }
+            return old.map { !$0.isSameStudio(as: new) } ?? true
+        }
     }
 
     /// Connect with the code: the camera, or a screenshot of it.
@@ -304,18 +322,25 @@ struct StudioView: View {
         }
     }
 
-    /// A link named a different studio from the connected one: connect to it, or keep this one.
-    private func switchQuestion(_ address: String) -> some View {
+    /// A link named a studio: connect to it, or not. `replacing`: a different studio is connected now, and this one
+    /// would take its place. Decided when shown, so after a Disconnect the question reads as connecting afresh.
+    private func switchQuestion(_ address: String, replacing: Bool) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Label("Connect to a different studio?", systemImage: "arrow.left.arrow.right").font(.headline)
-            Text("The code you opened is for the studio at \(address). Scans waiting to be sent would go there instead. "
-                 + "Only connect if it's your own studio.")
-                .font(.subheadline).foregroundStyle(Color.fsMuted)
+            if replacing {
+                Label("Connect to a different studio?", systemImage: "arrow.left.arrow.right").font(.headline)
+                Text("The code you opened is for the studio at \(address). Scans waiting to be sent would go there instead. "
+                     + "Only connect if it's your own studio.")
+                    .font(.subheadline).foregroundStyle(Color.fsMuted)
+            } else {
+                Label("Connect to the studio at \(address)?", systemImage: "link").font(.headline)
+                Text("Scans you send will go there. Only connect if it's your own studio.")
+                    .font(.subheadline).foregroundStyle(Color.fsMuted)
+            }
             HStack {
                 Button("Connect to \(address)") { Task { await studio.confirmSwitch() } }
                     .buttonStyle(PrimaryButtonStyle())
                     .disabled(studio.connecting)
-                Button("Keep this one") { studio.pendingSwitch = nil }
+                Button(replacing ? "Keep this one" : "Don't connect") { studio.pendingSwitch = nil }
                     .buttonStyle(SecondaryButtonStyle())
             }
         }
@@ -340,6 +365,7 @@ struct StudioView: View {
                 Button("Test the connection") { Task { await studio.check() } }
                 Spacer()
                 Button("Disconnect", role: .destructive) { confirmDisconnect = true }
+                    .disabled(connecting || studio.connecting) // one at a time: once the code being checked has its answer
             }
             .font(.subheadline.weight(.semibold))
         }

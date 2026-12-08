@@ -4,8 +4,9 @@
 // computer asleep) waits on the phone. Until now it went again only when the app came back to the front,
 // a studio was connected, or "send automatically" was switched on. Walking in the door and joining the home
 // Wi-Fi, or switching Tailscale on (it shows up as a new network path), is when it can go: this watches for
-// that. It only reads whether the phone has a network and which kinds (Wi-Fi, mobile, VPN); nothing is sent
-// or kept.
+// that. It only reads whether the phone has a network, which kinds (Wi-Fi, mobile, VPN), and which interfaces
+// and routers (gateway addresses) the path goes through, so moving from one Wi-Fi to another counts as a change
+// too; nothing is sent or kept.
 import Foundation
 import Network
 
@@ -30,15 +31,23 @@ final class NetworkWatch {
         var cellular: Bool
         var wired: Bool
         var other: Bool  // VPNs such as Tailscale show up as "other"
+        /// Which interfaces ("en0", "utun4") and routers the path uses: walking from the café's Wi-Fi onto the home
+        /// Wi-Fi keeps every kind above the same (Wi-Fi, before and after), but the router it goes through changes.
+        var interfaces: [String]
+        var gateways: [String]
 
-        init(satisfied: Bool, wifi: Bool, cellular: Bool, wired: Bool, other: Bool) {
+        init(satisfied: Bool, wifi: Bool, cellular: Bool, wired: Bool, other: Bool,
+             interfaces: [String] = [], gateways: [String] = []) {
             self.satisfied = satisfied; self.wifi = wifi; self.cellular = cellular; self.wired = wired; self.other = other
+            self.interfaces = interfaces; self.gateways = gateways
         }
 
         init(_ path: NWPath) {
             self.init(satisfied: path.status == .satisfied, wifi: path.usesInterfaceType(.wifi),
                       cellular: path.usesInterfaceType(.cellular), wired: path.usesInterfaceType(.wiredEthernet),
-                      other: path.usesInterfaceType(.other))
+                      other: path.usesInterfaceType(.other),
+                      interfaces: path.availableInterfaces.map { "\($0.name)#\($0.index)" },
+                      gateways: path.gateways.map { "\($0)" }.sorted())
         }
     }
 
