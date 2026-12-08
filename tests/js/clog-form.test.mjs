@@ -326,6 +326,17 @@ test("Make shoe refused for an end missing, a tear or more than one foot shows n
   assert.deepEqual(makeButton(dropped), { shown: true, label: "Make shoe", why: "" });
 });
 
+test("a shoe refused \"unfit\" with no saved words still says why beside the hidden Make button, never \"undefined\"", () => {
+  for (const error of ["", null, undefined]) {
+    const b = makeButton({ refused: "unfit", error });
+    assert.equal(b.shown, false);
+    // no stop box to point to (its words are empty), so the line says it in its own words
+    assert.equal(typeof b.why, "string");
+    assert.ok(!b.why.includes("undefined") && b.why !== "No shoe is made from this scan: see below.", String(b.why));
+    assert.match(b.why, /^No shoe is made from this capture: Make shoe refused its sole scan .*Scan this foot again\.$/);
+  }
+});
+
 test("a shoe refused for a rolled forefoot and something else says every reason once, never only the roll", () => {
   const both = { error: "no shoe is made from this sole scan: … THE TOES ARE MISSING: … THE FOREFOOT WAS ROLLED ONTO ONE EDGE: … "
     + "Scan again with the ball of the foot level …", refused: "rolled", prep: "p" };

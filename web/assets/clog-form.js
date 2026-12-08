@@ -23,7 +23,7 @@ export const SETTING_NAMES = {
 export function makeButton(clog, capture = {}) {
   const why = noShoeReason({ ...capture, clog });
   if (why && clog?.error && clog.refused === why && SAID_BELOW.includes(why)) return { shown: false, label: "Make shoe", why: SEE_BELOW };
-  if (why) return { shown: false, label: "Make shoe", why: NO_SHOE[why] };
+  if (why) return { shown: false, label: "Make shoe", why: NO_SHOE[why] ?? NO_SHOE.unfit };
   return { shown: true, label: clog && !clog.error ? "Make it again" : "Make shoe", why: "" };
 }
 
@@ -38,6 +38,9 @@ const NO_SHOE = {
     + "with the iPhone app.",
   rolled: "No shoe is made from this capture: its sole scan's forefoot was rolled onto one edge, so the shoe's "
     + "footbed would put a wedge under the raised side. Scan this foot again with the ball of the foot level.",
+  // a refusal "unfit" whose saved words are missing (an empty error): there is no stop box to point to, so say it here
+  unfit: "No shoe is made from this capture: Make shoe refused its sole scan (an end missing, torn, or more than one "
+    + "foot), and made again it is refused again. Scan this foot again.",
 };
 
 const NUMBERS = ["sole_mm", "sock_mm", "length_mm", "width_mm"];

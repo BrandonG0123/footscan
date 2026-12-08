@@ -89,6 +89,25 @@ test("a refusal prepared another way since, whose shoe is refused for a rolled f
   assert.equal(scanAgainInsoleText({ ...since, insole: {} }), "");
 });
 
+test("an insole record with an error key, even an empty one, counts as tried with no insole made, as the server counts it", () => {
+  for (const error of ["", null]) {
+    // no insole made, and Make shoe refused the scan for a rolled forefoot: a scan to take again (server.scan_again)
+    const c = { capture_id: "e", insole: { error }, clog: { error: "…", refused: "rolled" } };
+    assert.ok(scanAgainFirst(c) && needsAttention(c), String(error));
+    // on its own, a failed attempt (the Status page's insoles_failed counts "error" in the record too)
+    const alone = { capture_id: "f", insole: { error } };
+    assert.ok(needsAttention(alone));
+    assert.deepEqual(attentionSummary([alone]).failed.map((x) => x.capture_id), ["f"]);
+  }
+  // an insole made (no error key) is neither
+  assert.ok(!scanAgainFirst({ capture_id: "m", insole: {}, clog: { error: "…", refused: "rolled" } }));
+  assert.ok(!needsAttention({ capture_id: "m", insole: {} }));
+  // the server asks the same: the key, not its value
+  const server = readFileSync(new URL("../../src/footscan/server.py", import.meta.url), "utf8");
+  assert.match(server, /no_insole = ins is None or "error" in ins/);
+  assert.match(server, /tried = \[c for c in captures if "error" in \(c\.get\("insole"\) or \{\}\)\]/);
+});
+
 test("an insole whose top is from before the designed footbed is counted under its own reason", () => {
   assert.ok(STALE_SHORT.surface);
   assert.equal(attentionSummary([stale("s", "surface")]).lines[0], `1 out of date, to make again: ${STALE_SHORT.surface} (1).`);

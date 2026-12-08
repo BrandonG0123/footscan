@@ -22,8 +22,11 @@ export const STALE_SHORT = {
 const standing = (c) => (Boolean(c.insole?.stale) && c.insole.stale_reason === "standing") || c.insole?.refused === "standing";
 export const needsRescan = (c) => (Boolean(c.insole?.stale) && c.insole.stale_reason === "rolled")
   || c.insole?.refused === "rolled" || standing(c);
+// the insole's last attempt has an error: its record has the key, whatever it holds (an empty one too), as
+// server.scan_again and the Status page's counts ask it ("error" in the record)
+const hasError = (r) => r != null && typeof r === "object" && "error" in r;
 // no insole was made from this capture (none tried yet, or the last attempt has an error)
-const noInsole = (c) => !c.insole || Boolean(c.insole.error);
+const noInsole = (c) => !c.insole || hasError(c.insole);
 // A capture to scan again: one notion for the card (its Scan again badge, no Make insole), the summary, Show only
 // these and the Status page's counts (server.scan_again, the same rule). Its insole says so (needsRescan); or it is a
 // photo reconstruction marked as a sole scan whose insole doesn't say so yet (server.listed_capture's
@@ -32,9 +35,9 @@ const noInsole = (c) => !c.insole || Boolean(c.insole.error);
 // insole would refuse it by the same rule (completeness.ball_roll_mm). Counted to scan again, never as failed.
 export const scanAgainFirst = (c) => needsRescan(c) || Boolean(c.standing_rescan)
   || (noInsole(c) && ["rolled", "standing"].includes(c.clog?.refused));
-export const needsAttention = (c) => Boolean(c.insole?.stale || c.insole?.error) || scanAgainFirst(c);
+export const needsAttention = (c) => Boolean(c.insole?.stale) || hasError(c.insole) || scanAgainFirst(c);
 export const remakeable = (c) => Boolean(c.insole?.stale) && !scanAgainFirst(c);
-const failed = (c) => Boolean(c.insole?.error) && !c.insole.stale && !scanAgainFirst(c);
+const failed = (c) => hasError(c.insole) && !c.insole.stale && !scanAgainFirst(c);
 // to scan again as a photo reconstruction marked as a sole scan, in those words (else for a rolled forefoot)
 const photoRescan = (c) => standing(c) || Boolean(c.standing_rescan) || c.clog?.refused === "standing";
 // Why no printed shoe is offered from this capture (no Make printed shoe, no open or Make it again link, no Make
@@ -71,7 +74,7 @@ export function refusedShoeHtml(c) {
 // sole scan), and Make insole refuses it by the same rule, so the card offers no Make insole and this line says to
 // scan again instead. The shoe's own refusal, below on the card (refusedShoeHtml), says what was found. "" otherwise.
 export function scanAgainInsoleText(c) {
-  if (!c.insole?.error || !c.insole.stale || !scanAgainFirst(c)) return "";
+  if (!hasError(c.insole) || !c.insole.stale || !scanAgainFirst(c)) return "";
   return c.clog?.refused === "standing"
     ? `No insole from this capture: ${STALE_SHORT.standing}, so Make insole refuses it (Make shoe refused it for that). `
       + "Scan this foot again standing on the mat, or as a sole scan with the iPhone app; the old scan stays in the library."
