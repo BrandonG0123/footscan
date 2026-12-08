@@ -245,7 +245,11 @@ the simulator (see *Tests*).
   kg / lb switch (it starts from the phone's region). Pounds are turned into
   kilograms before anything is sent (to 0.01 kg), and the box shows the kg
   figure the studio will get. A reopened scan shows a pounds reading to 0.1 lb,
-  so a reading typed to 0.1 lb comes back as typed.
+  so a reading typed to 0.1 lb comes back as typed. Sending a reopened scan
+  again without touching the box sends the saved kilograms themselves, not the
+  shown figure read back (a reading saved as 68.25 kg shows as 150.5 lb, which
+  would be 68.27 kg); an edited reading, or a switched unit, sends what the box
+  now says.
 - **Delete all.** Settings' *Delete all scans* says how many scans haven't
   been sent to the studio, and so will be gone for good.
 - **A connect link always asks.** A `footscan-capture://` link (from the

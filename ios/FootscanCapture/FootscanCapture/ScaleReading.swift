@@ -40,13 +40,22 @@ enum ScaleReading {
         return kg > 0 && kg < studioLimitKg ? kg : nil
     }
 
-    /// A saved reading shown back in `unit` without trailing zeros ("68.25", "150"), so that sending it again sends
-    /// the same number rather than one rounded on the way back into the box. Kilograms to 0.01, as saved. Pounds to
-    /// 0.1: the saved kilograms are rounded to 0.01 kg, up to 0.011 lb away from what was typed, so 140 lb (63.50 kg)
-    /// came back as 139.99 lb at 0.01. To 0.1 every reading typed to 0.1 lb (as bathroom scales show it) comes
-    /// back exactly as typed, and sends the same kilograms again.
+    /// A saved reading shown back in `unit` without trailing zeros ("68.25", "150"). Kilograms to 0.01, as saved.
+    /// Pounds to 0.1: the saved kilograms are rounded to 0.01 kg, up to 0.011 lb away from what was typed, so
+    /// 140 lb (63.50 kg) came back as 139.99 lb at 0.01. To 0.1 every reading typed to 0.1 lb (as bathroom scales
+    /// show it) comes back exactly as typed. A reading saved in kg and shown in lb can still be rounded on the way
+    /// into the box (68.25 kg shows as 150.5 lb, which is 68.27 kg), so what a resend sends is `toSend`, not this
+    /// text read back.
     static func text(kilograms kg: Double, unit: ScaleUnit) -> String {
         plain(unit.fromKilograms(kg), places: unit == .kg ? 2 : 1)
+    }
+
+    /// The load to send from the box: the saved kilograms it was filled from, as long as the box still shows
+    /// exactly what `text` gave for them in the unit now set, so sending a reopened scan again sends the same load;
+    /// otherwise (the reading was edited, or the unit switched) the reading as typed, in the unit set.
+    static func toSend(_ typed: String, unit: ScaleUnit, filledFrom saved: Double?) -> Double? {
+        if let saved, saved > 0, saved < studioLimitKg, typed == text(kilograms: saved, unit: unit) { return saved }
+        return kilograms(typed, unit: unit)
     }
 
     /// What the reading comes to in kilograms, shown under the box, so the number the studio will get is on

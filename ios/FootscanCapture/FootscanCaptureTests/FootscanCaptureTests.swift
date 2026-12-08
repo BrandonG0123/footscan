@@ -1389,6 +1389,23 @@ struct ScaleReadingTests {
         #expect(ScaleReading.kilograms(ScaleReading.text(kilograms: kg, unit: .lb), unit: .lb) == kg)
     }
 
+    @Test func aKilogramReadingReopenedInPoundsAndSentAgainUneditedSendsTheSavedKilograms() {
+        // 68.25 kg shows as 150.5 lb, which read back is 68.27 kg: the resend must send 68.25
+        let shown = ScaleReading.text(kilograms: 68.25, unit: .lb)
+        #expect(shown == "150.5")
+        #expect(ScaleReading.kilograms(shown, unit: .lb) == 68.27)
+        #expect(ScaleReading.toSend(shown, unit: .lb, filledFrom: 68.25) == 68.25)
+        #expect(ScaleReading.toSend("68.25", unit: .kg, filledFrom: 68.25) == 68.25)
+    }
+
+    @Test func anEditedReadingOrASwitchedUnitSendsWhatTheBoxNowSays() {
+        #expect(ScaleReading.toSend("151", unit: .lb, filledFrom: 68.25) == ScaleReading.kilograms("151", unit: .lb))
+        // the box kept "150.5" and the switch went to kg: that's now 150.5 kg, as the line under the box shows
+        #expect(ScaleReading.toSend("150.5", unit: .kg, filledFrom: 68.25) == 150.5)
+        #expect(ScaleReading.toSend("", unit: .lb, filledFrom: 68.25) == nil)
+        #expect(ScaleReading.toSend("150", unit: .lb, filledFrom: nil) == 68.04)
+    }
+
     @Test func everyPoundReadingToATenthShowsBackAsTypedAndSendsTheSameKilograms() {
         // saved to 0.01 kg, 140 lb (63.50 kg) used to come back as 139.99 lb
         #expect(ScaleReading.text(kilograms: ScaleReading.kilograms("140", unit: .lb)!, unit: .lb) == "140")

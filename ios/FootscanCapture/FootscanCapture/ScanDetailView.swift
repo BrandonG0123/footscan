@@ -13,6 +13,8 @@ struct ScanDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var loadText = ""
+    /// The saved reading the box was filled from when the scan was opened: sent as it is unless the box is edited.
+    @State private var loadFilledFrom: Double?
     @State private var showStudio = false
     @State private var confirmDelete = false
     /// The scan started building or sending while Delete was being confirmed: it wasn't deleted, and the page stays.
@@ -87,7 +89,9 @@ struct ScanDetailView: View {
         } message: {
             Text(ScanLibrary.deleteRefusedMessage)
         }
-        .onAppear { if let l = rec?.loadKg { loadText = ScaleReading.text(kilograms: l, unit: settings.scaleUnit) } }
+        .onAppear {
+            if let l = rec?.loadKg { loadText = ScaleReading.text(kilograms: l, unit: settings.scaleUnit); loadFilledFrom = l }
+        }
         // a scan built before the phone checked models (or by an older check) is checked when it's opened
         .task { await library.check(scan) }
     }
@@ -303,7 +307,7 @@ struct ScanDetailView: View {
         }
     }
 
-    private var parsedLoad: Double? { ScaleReading.kilograms(loadText, unit: settings.scaleUnit) }
+    private var parsedLoad: Double? { ScaleReading.toSend(loadText, unit: settings.scaleUnit, filledFrom: loadFilledFrom) }
 
     /// The bathroom-scale reading for a seated foot scan, in kg or lb (what the scale shows), with what the studio
     /// will get in kg under it.
