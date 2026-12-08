@@ -257,7 +257,9 @@ the simulator (see *Tests*).
   once connected, waiting scans go there by themselves: with no studio
   connected, *Connect to the studio at (its address)? Scans you send will go
   there.*; with another studio connected, *Connect to a different studio?*
-  (waiting scans would go there instead). So a link opened by mistake, or sent
+  (waiting scans would go there instead); its buttons are *Connect* and
+  *Don't connect* (*Keep this one* with another studio connected), the
+  address said only above them. So a link opened by mistake, or sent
   by someone else, never pairs the phone without a yes. Only the connected
   studio's own code again (a new key, say) connects without asking, and a code
   that isn't a studio's says why. A question left unanswered for 5 minutes

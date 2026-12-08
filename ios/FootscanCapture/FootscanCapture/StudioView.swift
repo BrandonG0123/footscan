@@ -337,7 +337,9 @@ struct StudioView: View {
                     .font(.subheadline).foregroundStyle(Color.fsMuted)
             }
             HStack {
-                Button("Connect to \(address)") { Task { await studio.confirmSwitch() } }
+                // just "Connect": the address is in the heading or the line under it, and with it the button
+                // wrapped to three lines beside its neighbour (a Wi-Fi name after the address)
+                Button("Connect") { Task { await studio.confirmSwitch() } }
                     .buttonStyle(PrimaryButtonStyle())
                     .disabled(studio.connecting)
                 Button(replacing ? "Keep this one" : "Don't connect") { studio.pendingSwitch = nil }
