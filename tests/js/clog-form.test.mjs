@@ -295,8 +295,8 @@ test("Make shoe pressed again on a capture that makes no shoe still shows no Mak
   assert.match(makeButton(refusedStanding).why, /photo reconstruction/);
   const refusedRolled = { error: "no shoe is made from this sole scan: …", refused: "rolled", prep: 3 };
   assert.equal(makeButton(refusedRolled).shown, false);
-  // its refusal is in the page's stop box above, in full: the line beside the hidden button points there
-  assert.equal(makeButton(refusedRolled).why, "No shoe is made from this scan: see above.");
+  // its refusal is in the page's stop box below the button, in full: the line beside the hidden button points there
+  assert.equal(makeButton(refusedRolled).why, "No shoe is made from this scan: see below.");
   // no shoe yet: the capture says so (a photo reconstruction marked as a sole scan, or its insole refused)
   assert.equal(makeButton(null, { sole_scan_read_as_standing: true }).shown, false);
   assert.equal(makeButton(null, { insole: { error: "…", refused: "standing" } }).shown, false);
@@ -316,8 +316,8 @@ test("Make shoe refused for an end missing, a tear or more than one foot shows n
     refused: "unfit", source: "mesh.ply:1:1", prep: "p" };
   const b = makeButton(unfit);
   assert.equal(b.shown, false);
-  // the refusal is said once, in the page's stop box above; the line beside the hidden button points there
-  assert.equal(b.why, "No shoe is made from this scan: see above.");
+  // the refusal is said once, in the page's stop box below; the line beside the hidden button points there
+  assert.equal(b.why, "No shoe is made from this scan: see below.");
   // pressed again from a page opened for it: the shoe on the page is the refused one, whatever the capture
   assert.equal(makeButton(unfit, { sole_scan_read_as_standing: false, insole: {} }).shown, false);
   // listed once the model or preparation changed (the refusal dropped): a plain failed attempt, Make shoe again
@@ -331,13 +331,17 @@ test("a shoe refused for a rolled forefoot and something else says every reason 
     + "Scan again with the ball of the foot level …", refused: "rolled", prep: "p" };
   const b = makeButton(both, { sole_scan_read_as_standing: false });
   assert.equal(b.shown, false);
-  // not the fixed rolled-forefoot line, which leaves the missing toes out: a pointer to the saved refusal above
+  // not the fixed rolled-forefoot line, which leaves the missing toes out: a pointer to the saved refusal below
   assert.ok(!b.why.includes("rolled onto one edge"), b.why);
-  assert.equal(b.why, "No shoe is made from this scan: see above.");
-  // the page's stop box above is that saved refusal, whole, and the only place it is said
+  assert.equal(b.why, "No shoe is made from this scan: see below.");
+  // the page's stop box is that saved refusal, whole, and the only place it is said
   const page = readFileSync(new URL("../../web/assets/clog-page.js", import.meta.url), "utf8");
   const result = page.slice(page.indexOf("function resultHtml("), page.indexOf("if (r.stale) {", page.indexOf("function resultHtml(")));
   assert.match(result, /if \(r\.error\) return `<div class="callout stop"><p>\$\{esc\(r\.error\)\}<\/p><\/div>`;/);
+  // and it is below the line that points to it: the page lays out #make and #making, then #result
+  const form = page.slice(page.indexOf('id="make"'));
+  assert.ok(form.indexOf('id="making"') < form.indexOf('<div id="result"'), "the stop box comes after the Make button's line");
+  assert.ok(page.indexOf('id="make"') < page.indexOf('<div id="result"'));
   // a capture whose insole says to scan again, with a plain failed shoe on the page: that error says nothing about
   // the roll, so the line beside the button does
   const failed = makeButton({ error: "couldn't read the model" }, { insole: { error: "…", refused: "rolled", rescan: {} } });

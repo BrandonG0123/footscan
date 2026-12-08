@@ -15,20 +15,22 @@ export const SETTING_NAMES = {
  * sole scan, or a forefoot rolled onto one edge, whether its shoe or its insole was refused for it, or made before
  * that; or Make shoe refused the scan for another reason, "unfit") has no button, and the line beside it says why
  * and how to scan again. Where the shoe on the page is Make shoe's own refusal for the scan ("rolled" or "unfit"),
- * the page's stop box above shows its saved words in full (every reason found, and how to scan again), so the line
- * beside the button only points there: once, and never only the roll when more was found. Otherwise "Make it
+ * the page's stop box below the form (clog-page.js: #result follows the Make button) shows its saved words in full
+ * (every reason found, and how to scan again), so the line beside the button only points there: once, and never only
+ * the roll when more was found. Otherwise "Make it
  * again" once a shoe was made, else "Make shoe".
  */
 export function makeButton(clog, capture = {}) {
   const why = noShoeReason({ ...capture, clog });
-  if (why && clog?.error && clog.refused === why && SAID_ABOVE.includes(why)) return { shown: false, label: "Make shoe", why: SEE_ABOVE };
+  if (why && clog?.error && clog.refused === why && SAID_BELOW.includes(why)) return { shown: false, label: "Make shoe", why: SEE_BELOW };
   if (why) return { shown: false, label: "Make shoe", why: NO_SHOE[why] };
   return { shown: true, label: clog && !clog.error ? "Make it again" : "Make shoe", why: "" };
 }
 
-// the shoe's own refusals for the scan whose saved words the page shows above (clog-page.js resultHtml)
-const SAID_ABOVE = ["rolled", "unfit"];
-export const SEE_ABOVE = "No shoe is made from this scan: see above.";
+// the shoe's own refusals for the scan whose saved words the page shows below the button (clog-page.js resultHtml,
+// in #result after #make and #making)
+const SAID_BELOW = ["rolled", "unfit"];
+export const SEE_BELOW = "No shoe is made from this scan: see below.";
 
 const NO_SHOE = {
   standing: "No shoe is made from this capture: its 3D model is a photo reconstruction, never checked for a forefoot "
