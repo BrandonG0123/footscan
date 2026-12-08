@@ -151,7 +151,9 @@ answers only on the studio's own computer or with the studio key.
   are refused until it is made again; a new import removes it. A shoe made
   from a capture marked as a sole scan whose model is a photo
   reconstruction (`server.sole_scan_read_as_standing`) is refused the same
-  way, and made again it makes no shoe: that foot is scanned again. A
+  way, and made again it makes no shoe: that foot is scanned again, so
+  neither its page nor the library offers to make it again (its page shows
+  no Make button, only why). A
   build that fails leaves nothing to download.
 - Above the files, in a warning box, the page says in bold that the shoe is
   never for sport, even with a signed summary sheet, then gives the break-in

@@ -1,6 +1,6 @@
 // Studio: the capture library (captures.html): each capture's card, Make insole, saved shoes, comparisons.
 import { safetyNote } from "/assets/break-in.js";
-import { attentionSummary, earlierClogHtml, needsAttention, needsRescan, remakeable, rescanHtml } from "/assets/insole-attention.js";
+import { attentionSummary, earlierClogHtml, makesNoShoe, needsAttention, needsRescan, remakeable, rescanHtml } from "/assets/insole-attention.js";
 import { ask, esc, personOf } from "/assets/studio.js";
 const $ = (id) => document.getElementById(id);
 const KIND_BADGE = { sole_up: `<span class="badge">sole up</span>`, sole_hanging: `<span class="badge">legs flat</span>`,
@@ -127,7 +127,7 @@ function render() {
                value="${c.insole && !c.insole.error ? (c.insole.shoe_length_mm ?? "") : outlineChoice(c) === "generic" ? lastShoeLength() : ""}" style="width:9.5em" ${takesLength(outlineChoice(c)) ? "" : "disabled"}></span>
              <button class="btn secondary" type="button" data-insole="${esc(c.capture_id)}" ${building.has(c.capture_id) ? "disabled" : ""}>${
                building.has(c.capture_id) ? "Making the insole…" : c.insole && !c.insole.error ? "Remake insole" : "Make insole"}</button>`}
-             ${needsRescan(c) ? "" /* nor a shoe: its footbed would be the same wedge (the card says so) */
+             ${makesNoShoe(c) ? "" /* nor a shoe: its footbed would be the same wedge (the card says so) */
                : `<a class="btn secondary" href="/studio/clog.html?capture=${encodeURIComponent(c.capture_id)}">${c.clog && !c.clog.error ? "Printed shoe" : "Make printed shoe"}</a>`}` : ""}</p>
       ${c.condition === "shoe_insole" && c.mesh ? saveShoeForm(c) : ""}
       <div class="insole-out" id="insole-${esc(c.capture_id)}">${c.insole ? insoleHtml(c.capture_id, c.insole) : ""}</div>
@@ -384,7 +384,7 @@ document.addEventListener("click", async (e) => {
 function clogHtml(c) {
   const r = c.clog;
   if (!r || r.error) return "";
-  if (needsRescan(c)) return earlierClogHtml(r);  // no shoe from this scan: never an open or Make it again link
+  if (makesNoShoe(c)) return earlierClogHtml(r);  // no shoe from this scan: never an open or Make it again link
   const page = `/studio/clog.html?capture=${encodeURIComponent(c.capture_id)}`;
   if (r.stale) return `<p class="hint" style="color:var(--warn);margin:8px 0 0">${r.stale_message
     ? esc(r.stale_message) : "The 3D model has changed since this capture's printed shoe was made, so it no longer matches."}

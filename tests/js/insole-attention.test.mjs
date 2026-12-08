@@ -4,7 +4,7 @@ import { test } from "node:test";
 
 import { readFileSync } from "node:fs";
 
-import { attentionSummary, earlierClogHtml, needsAttention, needsRescan, remakeable, rescanHtml, STALE_SHORT } from "../../web/assets/insole-attention.js";
+import { attentionSummary, earlierClogHtml, makesNoShoe, needsAttention, needsRescan, remakeable, rescanHtml, STALE_SHORT } from "../../web/assets/insole-attention.js";
 
 const stale = (id, reason) => ({ capture_id: id, insole: { stale: true, stale_reason: reason } });
 const page = readFileSync(new URL("../../web/assets/captures-page.js", import.meta.url), "utf8");
@@ -86,7 +86,7 @@ test("Make the out-of-date ones again makes only the ones it counts, and a rolle
 
 test("a rolled forefoot's card offers no printed shoe either, and shows its headline, why and the retake steps", () => {
   const shoe = page.slice(page.indexOf('"Make insole"}</button>'), page.indexOf('"Make printed shoe"}</a>') + 30);
-  assert.match(shoe, /needsRescan\(c\) \? ""/);
+  assert.match(shoe, /makesNoShoe\(c\) \? ""/);
   const card = page.slice(page.indexOf("function insoleHtml("), page.indexOf("function insoleHtml(") + 300);
   assert.match(card, /if \(r\.rescan\) return rescanHtml\(r\.rescan\);/);
   const html = rescanHtml({ headline: "No insole from this scan: … Scan this foot again.", detail: "One side <is> 9 mm higher.",
@@ -100,7 +100,7 @@ test("a rolled forefoot's card offers no printed shoe either, and shows its head
 
 test("a card that says to scan again shows a printed shoe made before without a link to open or make it again", () => {
   const clog = page.slice(page.indexOf("function clogHtml("), page.indexOf("function clogHtml(") + 200);
-  assert.match(clog, /if \(needsRescan\(c\)\) return earlierClogHtml\(r\);/);
+  assert.match(clog, /if \(makesNoShoe\(c\)\) return earlierClogHtml\(r\);/);
   const made = earlierClogHtml({ style: "classic", length_mm: 270, width_mm: 100 });
   assert.match(made, /made from this scan before such a scan was refused: .*so don't print it\./);
   const older = earlierClogHtml({ style: "classic", stale: true });
@@ -154,4 +154,21 @@ test("a capture Make insole refused as a photo reconstruction marked as a sole s
   // in the photo reconstruction's words, not the rolled forefoot's
   assert.match(sum.lines[0], new RegExp(`^1 to scan again: ${STALE_SHORT.standing}, so it makes no insole`));
   assert.equal(sum.lines[1], "1 failed the last time; the card says why.");
+});
+
+test("a printed shoe from a photo reconstruction marked as a sole scan is offered no remake whatever the insole is", () => {
+  const shoe = { style: "classic", stale: true, stale_reason: "standing", stale_message: "This shoe can't be downloaded: …" };
+  // no insole made yet, or a failed attempt: the insole alone doesn't say to scan again, the shoe does
+  for (const insole of [undefined, { error: "couldn't read the model" }]) {
+    const c = { capture_id: "p", foot: "right", insole, clog: shoe };
+    assert.ok(!needsRescan(c) && makesNoShoe(c));
+  }
+  // a shoe out of date for another reason is made again as usual; one that says to scan again offers none either
+  assert.ok(!makesNoShoe({ capture_id: "m", insole: {}, clog: { stale: true, stale_reason: "model" } }));
+  assert.ok(makesNoShoe(stale("b", "rolled")));
+  // the card's Make printed shoe button and its shoe line both ask makesNoShoe, not the insole alone
+  const row = page.slice(page.indexOf('"Make insole"}</button>'), page.indexOf('"Make printed shoe"}</a>') + 30);
+  assert.match(row, /\$\{makesNoShoe\(c\) \? ""/);
+  const clog = page.slice(page.indexOf("function clogHtml("), page.indexOf("function insoleHtml("));
+  assert.ok(clog.indexOf("makesNoShoe(c)") < clog.indexOf("Make it again") && !/needsRescan/.test(clog));
 });

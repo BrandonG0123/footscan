@@ -9,7 +9,7 @@ import { safetyNote } from "./break-in.js";
 import { MeshViewer } from "./mesh-viewer.js";
 import { parseViewerBin } from "./viewer-math.js";
 import {
-  SETTING_NAMES, changeLine, choicesFrom, findingsFrom, letOutText, otherShoe, pairDifferences, pairText, shoeAbove,
+  SETTING_NAMES, changeLine, choicesFrom, findingsFrom, letOutText, makeButton, otherShoe, pairDifferences, pairText, shoeAbove,
   shoeToRecord, understoodLine, valuesFrom, withoutSwitchedOff, withPairChoices, withReading, withSuggestion,
 } from "./clog-form.js";
 
@@ -306,7 +306,10 @@ async function showResult() {
   state.open = false;
   viewer = null;
   $("result").innerHTML = resultHtml();
-  $("make").textContent = clog && !clog.error ? "Make it again" : "Make shoe";
+  const button = makeButton(clog);  // none for a capture that makes no shoe again, with why beside it
+  $("make").textContent = button.label;
+  $("make").hidden = !button.shown;
+  if (!button.shown) $("making").textContent = button.why;
   if (!clog || clog.error || clog.stale) return;
   try {
     viewer = new MeshViewer($("canvas"));

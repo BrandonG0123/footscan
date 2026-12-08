@@ -385,7 +385,11 @@ Two more, for the sole scans:
   printed shoe made from such a capture before that refusal can't be
   downloaded either (409): the library lists it to scan again, not to make
   again ("standing", `server.STANDING_RESCAN`), and the shoe's page says the
-  same (`server.CLOG_STALE_MESSAGES`). The other arrival
+  same (`server.CLOG_STALE_MESSAGES`). Such a shoe is never offered to open
+  or make again, whatever the capture's insole is (none yet, or a failed
+  attempt): the library's card shows the shoe's reason with no link and no
+  Make printed shoe button (`makesNoShoe` in `web/assets/insole-attention.js`),
+  and the shoe's page has no Make button, only why. The other arrival
   refusals (an end missing, torn) are still warnings here.
 - A legs-flat scan with **both feet** in it keeps only the chosen foot: the
   two are cut apart down the gap between the shins, and the result says so.

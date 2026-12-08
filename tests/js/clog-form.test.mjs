@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { readFileSync } from "node:fs";
 
 import {
-  SETTING_NAMES, changeLine, choicesFrom, findingsFrom, letOutText, otherShoe, pairDifferences, pairText, personOf, shoeAbove,
+  SETTING_NAMES, changeLine, choicesFrom, findingsFrom, letOutText, makeButton, otherShoe, pairDifferences, pairText, personOf, shoeAbove,
   shoeToRecord, understoodLine, valueText, valuesFrom, withoutSwitchedOff, withPairChoices, withReading, withSuggestion,
 } from "../../web/assets/clog-form.js";
 
@@ -267,4 +268,22 @@ test("a pair is compared by the feet the two shoes were made for, in the reports
   right.made_for = { foot_length_mm: 246.4, foot_width_mm: 96, length_from: "ruler" };
   assert.ok(pairText(right, left).endsWith(": the same length. One length is a ruler's and the other a scan's, and the two don't "
     + "always agree: measure both feet by ruler before printing a pair."));
+});
+
+test("a shoe from a photo reconstruction marked as a sole scan gets no Make button, and the page says why", () => {
+  const standing = { style: "stone", stale: true, stale_reason: "standing", stale_message: "This shoe can't be downloaded: …" };
+  const b = makeButton(standing);
+  assert.equal(b.shown, false);
+  assert.match(b.why, /^No shoe is made from this capture: .*photo reconstruction.*scan this foot again\.$/);
+  // any other shoe keeps its button: made again after a new model, or for the first time
+  assert.deepEqual(makeButton({ style: "stone", stale: true, stale_reason: "model" }), { shown: true, label: "Make it again", why: "" });
+  assert.deepEqual(makeButton({ style: "stone" }), { shown: true, label: "Make it again", why: "" });
+  assert.deepEqual(makeButton(null), { shown: true, label: "Make shoe", why: "" });
+  assert.deepEqual(makeButton({ error: "no shoe is made from this model: …" }), { shown: true, label: "Make shoe", why: "" });
+  // and the page uses it: the button hidden, the reason in the line beside it
+  const page = readFileSync(new URL("../../web/assets/clog-page.js", import.meta.url), "utf8");
+  const shown = page.slice(page.indexOf("async function showResult("), page.indexOf("if (!clog || clog.error || clog.stale) return;"));
+  assert.match(shown, /const button = makeButton\(clog\);/);
+  assert.match(shown, /\$\("make"\)\.hidden = !button\.shown;/);
+  assert.match(shown, /if \(!button\.shown\) \$\("making"\)\.textContent = button\.why;/);
 });

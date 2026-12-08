@@ -25,6 +25,10 @@ export const needsRescan = (c) => (Boolean(c.insole?.stale) && c.insole.stale_re
   || c.insole?.refused === "rolled" || standing(c);
 export const remakeable = (c) => Boolean(c.insole?.stale) && !needsRescan(c);
 const failed = (c) => Boolean(c.insole?.error) && !c.insole.stale && !needsRescan(c);
+// No printed shoe is offered from this capture (no Make printed shoe, no open or Make it again link): its card says
+// to scan again, or its shoe was made from a photo reconstruction marked as a sole scan ("standing",
+// server.CLOG_STALE_MESSAGES), which makes no shoe again whatever its insole is (none yet, or a failed attempt)
+export const makesNoShoe = (c) => needsRescan(c) || (Boolean(c.clog?.stale) && c.clog.stale_reason === "standing");
 // a scan Make insole refused (it has an error, so no insole was made from it), not an insole made before the refusal
 const refusedScan = (c) => needsRescan(c) && Boolean(c.insole?.error);
 

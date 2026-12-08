@@ -8,6 +8,20 @@ export const SETTING_NAMES = {
   openness: "How open the pattern is", sock_mm: "Room for a thicker sock",
 };
 
+/**
+ * The Make button under the form, for the shoe on the page (null: none yet). A shoe from a photo reconstruction
+ * marked as a sole scan ("standing", server.CLOG_STALE_MESSAGES) makes no shoe again, so there is no button, and
+ * the line beside it says why (the result below says how to scan again). Otherwise "Make it again" once a shoe
+ * was made, else "Make shoe".
+ */
+export function makeButton(clog) {
+  if (clog?.stale && clog.stale_reason === "standing") {
+    return { shown: false, label: "Make shoe", why: "No shoe is made from this capture: its 3D model is a photo "
+      + "reconstruction, never checked for a forefoot rolled onto one edge. Below says how to scan this foot again." };
+  }
+  return { shown: true, label: clog && !clog.error ? "Make it again" : "Make shoe", why: "" };
+}
+
 const NUMBERS = ["sole_mm", "sock_mm", "length_mm", "width_mm"];
 const NAMES = ["style", "fit", "toe", "cushion"];
 
