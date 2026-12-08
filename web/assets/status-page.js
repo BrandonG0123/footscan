@@ -15,8 +15,11 @@ export function duration(s) {
   return d ? `${d} d ${h} h` : h ? `${h} h ${m} min` : `${m} min`;
 }
 
-// the other reason a sole scan is scanned again (server.STANDING_RESCAN, STANDING_REFUSED): the counts take both
-const ROLL_UNCHECKED = " (or its 3D model is a photo reconstruction, which can't be checked for that)";
+// Why a sole scan is scanned again: the counts take both reasons (a rolled forefoot, server.rolled_rescan, or a
+// photo reconstruction marked as a sole scan, server.STANDING_RESCAN and STANDING_REFUSED) without saying which,
+// so neither is said as found: the library's card says which for each
+const RESCAN_WHY = "either the sole scan's forefoot was rolled onto one edge, or its 3D model is a photo "
+  + "reconstruction, which is never checked for a rolled forefoot";
 
 // What on this page needs the owner's attention, in plain words (each from the status the studio gave)
 export function notes(st) {
@@ -26,10 +29,10 @@ export function notes(st) {
   else if (disk.low) out.push(`The disk is nearly full (${size(disk.free_bytes)} free). The studio refuses photos once under 5 GB would be left.`);
   if (st.data.insoles_out_of_date) out.push(`${st.data.insoles_out_of_date} insole${st.data.insoles_out_of_date === 1 ? "" : "s"} can't be downloaded until made again: the library lists them, with a button to make them all again.`);
   const rescan = st.data.insoles_to_scan_again;
-  if (rescan) out.push(`${rescan} insole${rescan === 1 ? "" : "s"} can't be downloaded: the sole scan's forefoot was rolled onto one edge${ROLL_UNCHECKED}, so scan that foot again (the old scan stays in the library). The library says how.`);
+  if (rescan) out.push(`${rescan} insole${rescan === 1 ? "" : "s"} can't be downloaded: ${RESCAN_WHY}, so scan that foot again (the old scan stays in the library). The library says how.`);
   // sole scans Make insole refused: no insole was made from them, so they aren't counted as insoles
   const retake = st.data.scans_to_take_again;
-  if (retake) out.push(`${retake} sole scan${retake === 1 ? "" : "s"} made no insole: the forefoot was rolled onto one edge${ROLL_UNCHECKED}, so scan that foot again (the old scan stays in the library). The library says how.`);
+  if (retake) out.push(`${retake} sole scan${retake === 1 ? "" : "s"} made no insole: ${RESCAN_WHY}, so scan that foot again (the old scan stays in the library). The library says how.`);
   const retry = st.data.scans_to_make_again;
   if (retry) out.push(`${retry} sole scan${retry === 1 ? "" : "s"} Make insole refused ${retry === 1 ? "is" : "are"} prepared another way since: make the insole again to see whether the forefoot still reads as rolled. The library lists ${retry === 1 ? "it" : "them"} with the out-of-date insoles.`);
   if (st.claude.check_scans && !st.claude.api_key_set) out.push("Claude's look at sole scans is on, but no ANTHROPIC_API_KEY is set for the studio, so unless another sign-in is found every scan is kept without a look.");
