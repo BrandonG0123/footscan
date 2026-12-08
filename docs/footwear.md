@@ -153,7 +153,20 @@ answers only on the studio's own computer or with the studio key.
   reconstruction (`server.sole_scan_read_as_standing`) is refused the same
   way, and made again it makes no shoe: that foot is scanned again, so
   neither its page nor the library offers to make it again (its page shows
-  no Make button, only why). A
+  no Make button, only why). Make shoe pressed on such a capture keeps why
+  with the refusal (refused "standing", `server.make_clog`), and so does
+  one refused for a forefoot rolled onto one edge (refused "rolled",
+  `footwear.UnfitScan.rolled`), so pressing it once more doesn't bring the
+  button back. The library lists for every capture whether it is such a
+  photo reconstruction, so one with nothing made yet gets no Make printed
+  shoe either, nor does one whose insole Make insole refused for either
+  reason; the shoe's page opened for any of them shows only why
+  (`noShoeReason` in `web/assets/insole-attention.js`). A kept "standing"
+  goes only once the capture is known to be something else (no longer
+  marked as a sole scan, or an imported model), not while its
+  reconstruction is missing; a kept "rolled" goes once sole scans are
+  prepared another way. The other arrival refusals (an end missing, torn)
+  make no shoe either but are kept as a plain error. A
   build that fails leaves nothing to download.
 - Above the files, in a warning box, the page says in bold that the shoe is
   never for sport, even with a signed summary sheet, then gives the break-in

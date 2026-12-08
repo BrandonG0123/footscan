@@ -1215,6 +1215,7 @@ def test_a_sole_scan_with_a_rolled_forefoot_makes_no_shoe():
     said = str(refused.value)
     assert said.startswith("no shoe is made from this sole scan: its footbed is built into the shoe")
     assert "THE FOREFOOT WAS ROLLED ONTO ONE EDGE" in said and "a wedge" in said and "Scan again" in said
+    assert refused.value.rolled  # the studio keeps it so (server.make_clog: refused "rolled"), to scan again
     shoe = fw.from_scan(_rolled_forefoot_scan(5.0), "right", fw.ShoeParams(style="stone"), kind="sole_up")
     assert shoe.mesh.is_watertight and not any("ROLLED" in w for w in shoe.report["footbed"]["insole_warnings"])
 

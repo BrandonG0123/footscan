@@ -1339,7 +1339,8 @@ def make_handler(web_dir: Path = WEB_DIR, data_dir: Path = DATA_DIR, local_check
                     if meta.get("foot") not in FEET:
                         raise BadRequest("a shoe needs a foot capture (left or right)")
                     result = make_clog(d, meta, choices, trials=trials)
-                    if result.pop("refused", False) and clog_downloadable(d, meta):
+                    # refused True: these choices, not the scan (refused "standing" or "rolled", the scan's, is kept)
+                    if result.get("refused") is True and result.pop("refused") and clog_downloadable(d, meta):
                         # The generator won't make a shoe to these choices (a ruler length too far from the
                         # scan's, a pattern that left the upper in pieces). Nothing was written and the model
                         # hasn't changed, so the shoe already made from it still stands, with its own choices.
@@ -2666,8 +2667,11 @@ def make_clog(folder: Path, meta: dict, choices: dict | None = None, trials: boo
     opens as it was left. ``trials``: also cut the print-trial pieces from this shoe.
     Files go to <capture>/clog/. Returns a short report, or {"error": ...}; with "refused": True where the
     generator (or the scan's preparation) said no to these choices in its own words before anything was written.
-    A sole scan that can't be a footbed at all (footwear.unfit_for_a_footbed) is an error without "refused":
-    an earlier shoe from the same model is no better, and isn't kept.
+    A sole scan that can't be a footbed at all (footwear.unfit_for_a_footbed) is an error whose earlier shoe from
+    the same model is no better, and isn't kept. Two of those keep why, as make_insole's do, so the studio offers
+    no Make shoe for the scan again (made again, it is refused again): refused "standing" (a photo
+    reconstruction marked as a sole scan, sole_scan_read_as_standing) and refused "rolled" (its forefoot rolled
+    onto one edge, with ``prep``: a new preparation may read the ball level, and listed_capture then drops it).
     """
     import shutil
 
@@ -2681,7 +2685,8 @@ def make_clog(folder: Path, meta: dict, choices: dict | None = None, trials: boo
     choices = dict(choices or {})
     unread = sole_scan_read_as_standing(folder, meta)
     if unread:  # the scan, not the choices: as footwear.unfit_for_a_footbed, no earlier shoe from it is kept
-        return dict(error=f"no shoe is made from this model: its footbed is the first-fit insole's, and {unread}.")
+        return dict(error=f"no shoe is made from this model: its footbed is the first-fit insole's, and {unread}.",
+                    refused="standing")
     stamp = source_stamp(insole_source(folder, meta))
     try:
         params = footwear_choices.params_from(choices)
@@ -2699,7 +2704,10 @@ def make_clog(folder: Path, meta: dict, choices: dict | None = None, trials: boo
         else:
             return dict(error="this capture has no 3D model yet: build it (3D model) or import one first")
     except fw.UnfitScan as e:
-        # the scan, not the choices: a shoe made from this same model before stands no better, so nothing is kept
+        # the scan, not the choices: a shoe made from this same model before stands no better, so nothing is kept.
+        # A rolled forefoot is kept as a reason the studio reads: made again, this scan makes no shoe
+        if e.rolled:
+            return dict(error=str(e), refused="rolled", prep=foot_prep.prep_version(meta.get("scan_kind")))
         return dict(error=str(e))
     except (ValueError, insole_mod.InsoleError) as e:  # (a FootwearError or a FootPrepError is a ValueError)
         return dict(error=str(e), refused=True)
@@ -2947,14 +2955,35 @@ def list_submissions(submissions_dir: Path) -> list[dict]:
     return sorted(out, key=lambda m: m.get("created", ""), reverse=True)
 
 
+def _no_longer_a_photo_sole_scan(folder: Path, meta: dict) -> bool:
+    """Has this capture stopped being a photo reconstruction marked as a sole scan (sole_scan_read_as_standing)?
+    Only when that is known: it is no longer marked as a checked kind of sole scan, or it has an imported model
+    now. A missing reconstruction (removed, or mid-rebuild) says nothing either way, so a refusal stands."""
+    from .recon import completeness
+
+    return ((meta.get("scan_kind") or "foot") not in completeness.CHECKED_KINDS
+            or (meta.get("method") == "imported_mesh" and (folder / "mesh.ply").is_file()))
+
+
+def _without_refusal(made: dict) -> dict:
+    return {k: v for k, v in made.items() if k != "refused"}
+
+
 def listed_capture(folder: Path, meta: dict) -> dict:
     """A capture as the library shows it: without its per-frame data, its insole and shoe marked stale (and why)
-    when they no longer match what they were made from."""
+    when they no longer match what they were made from, and ``sole_scan_read_as_standing`` (true for a photo
+    reconstruction marked as a sole scan, which makes no insole or shoe: the library offers no Make printed shoe for
+    it, even before anything was made)."""
     meta = dict(meta)
     meta.pop("frames", None)
-    if (meta.get("insole") or {}).get("refused") == "standing" and not sole_scan_read_as_standing(folder, meta):
-        # refused as a photo reconstruction marked as a sole scan, and it is no longer one: a plain failed attempt
-        meta["insole"] = {k: v for k, v in meta["insole"].items() if k != "refused"}
+    meta["sole_scan_read_as_standing"] = bool(sole_scan_read_as_standing(folder, meta))
+    for made in ("insole", "clog"):
+        if (meta.get(made) or {}).get("refused") == "standing" and _no_longer_a_photo_sole_scan(folder, meta):
+            # refused as a photo reconstruction marked as a sole scan, and it is no longer one: a plain failed attempt
+            meta[made] = _without_refusal(meta[made])
+    if (meta.get("clog") or {}).get("refused") == "rolled" and _prepared_another_way(meta, meta["clog"]):
+        # a new preparation may read the ball of the foot level: a plain failed attempt, Make shoe offered again
+        meta["clog"] = _without_refusal(meta["clog"])
     why = insole_stale_reason(folder, meta) if meta.get("insole") else None
     rescan = rolled_rescan(meta, why) if meta.get("insole") else None
     if why:

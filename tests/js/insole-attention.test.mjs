@@ -4,7 +4,7 @@ import { test } from "node:test";
 
 import { readFileSync } from "node:fs";
 
-import { attentionSummary, earlierClogHtml, makesNoShoe, needsAttention, needsRescan, remakeable, rescanHtml, STALE_SHORT } from "../../web/assets/insole-attention.js";
+import { attentionSummary, earlierClogHtml, makesNoShoe, needsAttention, needsRescan, noShoeReason, remakeable, rescanHtml, STALE_SHORT } from "../../web/assets/insole-attention.js";
 
 const stale = (id, reason) => ({ capture_id: id, insole: { stale: true, stale_reason: reason } });
 const page = readFileSync(new URL("../../web/assets/captures-page.js", import.meta.url), "utf8");
@@ -171,4 +171,21 @@ test("a printed shoe from a photo reconstruction marked as a sole scan is offere
   assert.match(row, /\$\{makesNoShoe\(c\) \? ""/);
   const clog = page.slice(page.indexOf("function clogHtml("), page.indexOf("function insoleHtml("));
   assert.ok(clog.indexOf("makesNoShoe(c)") < clog.indexOf("Make it again") && !/needsRescan/.test(clog));
+});
+
+test("a capture whose shoe Make shoe refused for the scan, or a photo reconstruction marked as a sole scan, offers no printed shoe", () => {
+  // pressed Make shoe once more on such a capture: the shoe's record keeps why (server.make_clog), not a plain error
+  for (const refused of ["standing", "rolled"]) {
+    const c = { capture_id: "r", foot: "right", clog: { error: "no shoe is made from …", refused } };
+    assert.ok(!needsRescan(c) && makesNoShoe(c), refused);
+    assert.equal(noShoeReason(c), refused);
+  }
+  // nothing made yet, a photo reconstruction marked as a sole scan (the library says so of every capture)
+  assert.equal(noShoeReason({ capture_id: "p", foot: "left", sole_scan_read_as_standing: true }), "standing");
+  // its insole refused for it, no shoe yet
+  assert.equal(noShoeReason({ capture_id: "q", insole: { error: "…", refused: "standing" } }), "standing");
+  assert.equal(noShoeReason({ capture_id: "q", insole: { error: "…", refused: "rolled" } }), "rolled");
+  // a plain failed shoe, or a capture that is no such scan, is offered a shoe as usual
+  assert.ok(!makesNoShoe({ capture_id: "f", sole_scan_read_as_standing: false, clog: { error: "couldn't read the model" } }));
+  assert.ok(!makesNoShoe({ capture_id: "n", sole_scan_read_as_standing: false }));
 });

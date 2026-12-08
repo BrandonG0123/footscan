@@ -389,7 +389,15 @@ Two more, for the sole scans:
   or make again, whatever the capture's insole is (none yet, or a failed
   attempt): the library's card shows the shoe's reason with no link and no
   Make printed shoe button (`makesNoShoe` in `web/assets/insole-attention.js`),
-  and the shoe's page has no Make button, only why. The other arrival
+  and the shoe's page has no Make button, only why. Make shoe refusing such
+  a capture keeps why too (the shoe's refused "standing"; refused "rolled"
+  for a rolled forefoot), and the library lists for every capture whether
+  it is such a photo reconstruction (`sole_scan_read_as_standing`), so
+  neither pressing Make shoe again, nothing made yet, nor opening the
+  shoe's page directly brings a Make button back. A kept "standing" is
+  dropped only once the capture is known to have changed (no longer marked
+  as a sole scan, or an imported model now), never just because its
+  reconstruction is missing. The other arrival
   refusals (an end missing, torn) are still warnings here.
 - A legs-flat scan with **both feet** in it keeps only the chosen foot: the
   two are cut apart down the gap between the shins, and the result says so.

@@ -262,7 +262,13 @@ class FootwearError(ValueError):
 
 class UnfitScan(FootwearError):
     """The sole scan itself can't be a shoe's footbed (``unfit_for_a_footbed``), whatever the choices: nothing made
-    from that scan stands, where a refused choice leaves an earlier shoe as it was."""
+    from that scan stands, where a refused choice leaves an earlier shoe as it was. ``rolled``: one of the reasons
+    is the forefoot rolled onto one edge (completeness.rolled_forefoot), so that foot is scanned again: the studio
+    keeps that with the refusal (server.make_clog) and offers no Make shoe for the scan again."""
+
+    def __init__(self, message: str, rolled: bool = False):
+        super().__init__(message)
+        self.rolled = rolled
 
 
 @dataclass
@@ -1382,10 +1388,14 @@ def from_scan(mesh, foot: str, params: ShoeParams | None = None, kind: str = "ma
         # in the shoe's words
         ins, _ = foot_prep.insole_from_object_capture(mesh, foot, up=up, params=insole_params, kind=kind,
                                                       refuse_rolled=False)
-        unfit = unfit_for_a_footbed(ins.report.get("prep") or {}, kind)
+        prep = ins.report.get("prep") or {}
+        unfit = unfit_for_a_footbed(prep, kind)
         if unfit:
+            from .recon import completeness
+
             raise UnfitScan("no shoe is made from this sole scan: its footbed is built into the shoe and can't be "
-                            "taken out, and it would be shaped to this. " + " ".join(unfit))
+                            "taken out, and it would be shaped to this. " + " ".join(unfit),
+                            rolled=completeness.rolled_forefoot(prep) is not None)
     return build(foot, params, footbed=ins)
 
 

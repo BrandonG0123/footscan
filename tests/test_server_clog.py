@@ -465,9 +465,11 @@ def test_a_sole_scan_the_studio_would_refuse_today_makes_no_shoe_and_keeps_none(
 
     st, raw, _ = call(f"{op}/api/captures/{cid}/clog", "POST", {"style": "stone"})
     r = json.loads(raw)
-    assert st == 200 and set(r) == {"error"}, raw
+    assert st == 200 and set(r) == {"error", "refused", "prep"}, raw
     assert r["error"].startswith("no shoe is made from this sole scan") and "THE FOREFOOT WAS ROLLED" in r["error"]
     assert "Scan again" in r["error"]
+    # kept as why, so the studio offers no Make shoe for this scan again (made again, it is refused again)
+    assert r["refused"] == "rolled"
     assert not (data / "captures" / cid / "clog").exists()
     assert call(f"{op}/api/captures/{cid}/clog/clog.3mf")[0] == 409
     assert _listed(op, cid)["clog"] == r
@@ -561,5 +563,61 @@ def test_a_photo_reconstruction_marked_as_a_sole_scan_makes_no_shoe(tmp_path):
     synth.block_foot(0.0).export(folder / "recon" / "mesh.ply")
     meta = dict(capture_id="c1", foot="right", condition="nwb_relaxed", method="bare_skin", scan_kind="sole_up")
     r = server.make_clog(folder, meta)
-    assert "rolled onto one edge" in r.get("error", "") and not r.get("refused"), r
+    # refused "standing": the scan's, kept so the studio offers no Make shoe again (not True: a choice refused)
+    assert "rolled onto one edge" in r.get("error", "") and r.get("refused") == "standing", r
     assert not (folder / "clog").exists()
+
+
+def test_make_shoe_refusing_a_photo_reconstruction_marked_as_a_sole_scan_keeps_why_and_lists_it(servers):
+    """Make shoe pressed on a photo reconstruction marked as a sole scan: the refusal is kept with refused
+    "standing" (pressed again, the library and the shoe's page still offer no Make shoe), and every listed capture
+    says whether it is such a scan, so the library offers no Make printed shoe before anything is made. SYNTHETIC
+    sole-up scan, imported, then the capture turned into a photo reconstruction of the same model."""
+    import shutil
+
+    op, _, data = servers
+    cid = _new_sole_capture(op, "right")
+    assert call(f"{op}/api/captures/{cid}/mesh?ext=obj&up=y", "PUT", _sole_up_obj("right"), OBJ)[0] == 200
+    assert _listed(op, cid)["sole_scan_read_as_standing"] is False
+    folder = data / "captures" / cid
+    (folder / "recon").mkdir()
+    shutil.copy2(folder / "mesh.ply", folder / "recon" / "mesh.ply")
+    meta = json.loads((folder / "capture.json").read_text())
+    meta["method"] = "bare_skin"
+    (folder / "capture.json").write_text(json.dumps(meta))
+    assert _listed(op, cid)["sole_scan_read_as_standing"] is True
+
+    for _ in range(2):  # and pressed once more: still why, never a plain failed attempt
+        st, raw, _ = call(f"{op}/api/captures/{cid}/clog", "POST", {"style": "stone"})
+        made = json.loads(raw)
+        assert st == 200 and made["refused"] == "standing" and "rolled onto one edge" in made["error"], raw
+        assert _listed(op, cid)["clog"]["refused"] == "standing"
+    assert not (folder / "clog").exists()
+
+
+def test_a_kept_refusal_is_dropped_only_once_the_capture_is_known_to_have_changed(tmp_path):
+    """listed_capture keeps refused "standing" (insole and shoe) while the photo reconstruction is missing (removed,
+    or mid-rebuild: nothing is known), and drops it once the capture is no longer marked as a sole scan, or has an
+    imported model. A shoe refused "rolled" is offered again once sole scans are prepared another way."""
+    import synth
+    from footscan.recon import foot_prep
+
+    folder = tmp_path / "c1"
+    folder.mkdir()
+    refused = dict(error="no … is made from this model: …", refused="standing")
+    meta = dict(capture_id="c1", foot="right", method="bare_skin", scan_kind="sole_up", insole=refused, clog=refused)
+    listed = server.listed_capture(folder, meta)   # no recon/mesh.ply at all
+    assert listed["insole"]["refused"] == listed["clog"]["refused"] == "standing"
+    assert listed["insole"]["rescan"] == server.STANDING_REFUSED
+    listed = server.listed_capture(folder, dict(meta, scan_kind="foot"))   # no longer marked as a sole scan
+    assert "refused" not in listed["insole"] and "refused" not in listed["clog"]
+    synth.block_foot(0.0).export(folder / "mesh.ply")
+    listed = server.listed_capture(folder, dict(meta, method="imported_mesh"))   # imported since
+    assert "refused" not in listed["insole"] and "refused" not in listed["clog"]
+
+    rolled = dict(error="no shoe is made from this sole scan: …", refused="rolled",
+                  prep=foot_prep.prep_version("sole_up"))
+    meta = dict(capture_id="c1", foot="right", method="imported_mesh", scan_kind="sole_up", clog=rolled)
+    assert server.listed_capture(folder, meta)["clog"]["refused"] == "rolled"
+    older = dict(rolled, prep="an earlier preparation")
+    assert "refused" not in server.listed_capture(folder, dict(meta, clog=older))["clog"]

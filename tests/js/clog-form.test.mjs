@@ -274,16 +274,37 @@ test("a shoe from a photo reconstruction marked as a sole scan gets no Make butt
   const standing = { style: "stone", stale: true, stale_reason: "standing", stale_message: "This shoe can't be downloaded: …" };
   const b = makeButton(standing);
   assert.equal(b.shown, false);
-  assert.match(b.why, /^No shoe is made from this capture: .*photo reconstruction.*scan this foot again\.$/);
+  assert.match(b.why, /^No shoe is made from this capture: .*photo reconstruction.*Scan this foot again, standing on the mat .*iPhone app\.$/);
   // any other shoe keeps its button: made again after a new model, or for the first time
   assert.deepEqual(makeButton({ style: "stone", stale: true, stale_reason: "model" }), { shown: true, label: "Make it again", why: "" });
   assert.deepEqual(makeButton({ style: "stone" }), { shown: true, label: "Make it again", why: "" });
   assert.deepEqual(makeButton(null), { shown: true, label: "Make shoe", why: "" });
   assert.deepEqual(makeButton({ error: "no shoe is made from this model: …" }), { shown: true, label: "Make shoe", why: "" });
-  // and the page uses it: the button hidden, the reason in the line beside it
+  // and the page uses it, with the capture: the button hidden, the reason in the line beside it
   const page = readFileSync(new URL("../../web/assets/clog-page.js", import.meta.url), "utf8");
   const shown = page.slice(page.indexOf("async function showResult("), page.indexOf("if (!clog || clog.error || clog.stale) return;"));
-  assert.match(shown, /const button = makeButton\(clog\);/);
+  assert.match(shown, /const button = makeButton\(clog, capture\);/);
   assert.match(shown, /\$\("make"\)\.hidden = !button\.shown;/);
   assert.match(shown, /if \(!button\.shown\) \$\("making"\)\.textContent = button\.why;/);
+});
+
+test("Make shoe pressed again on a capture that makes no shoe still shows no Make button, nor does the page opened for one", () => {
+  // Make shoe refused it (the shoe's record keeps why, server.make_clog): made again it is refused again
+  const refusedStanding = { error: "no shoe is made from this model: …", refused: "standing" };
+  assert.equal(makeButton(refusedStanding).shown, false);
+  assert.match(makeButton(refusedStanding).why, /photo reconstruction/);
+  const refusedRolled = { error: "no shoe is made from this sole scan: …", refused: "rolled", prep: 3 };
+  assert.equal(makeButton(refusedRolled).shown, false);
+  assert.match(makeButton(refusedRolled).why, /^No shoe is made from this capture: its sole scan's forefoot was rolled onto one edge.*ball of the foot level\.$/);
+  // no shoe yet: the capture says so (a photo reconstruction marked as a sole scan, or its insole refused)
+  assert.equal(makeButton(null, { sole_scan_read_as_standing: true }).shown, false);
+  assert.equal(makeButton(null, { insole: { error: "…", refused: "standing" } }).shown, false);
+  const rolledInsole = { insole: { error: "…", refused: "rolled", rescan: {} } };
+  assert.equal(makeButton(null, rolledInsole).shown, false);
+  assert.match(makeButton(null, rolledInsole).why, /rolled onto one edge/);
+  // the shoe on the page is the one asked about, not the capture's older record
+  assert.equal(makeButton(refusedRolled, { clog: { style: "stone" } }).shown, false);
+  // a capture that makes shoes: a refusal of the choices (refused true, never kept) or a plain failure keeps the button
+  assert.deepEqual(makeButton({ error: "couldn't read the model" }, { sole_scan_read_as_standing: false, insole: {} }),
+    { shown: true, label: "Make shoe", why: "" });
 });

@@ -306,7 +306,7 @@ async function showResult() {
   state.open = false;
   viewer = null;
   $("result").innerHTML = resultHtml();
-  const button = makeButton(clog);  // none for a capture that makes no shoe again, with why beside it
+  const button = makeButton(clog, capture);  // none for a capture that makes no shoe again, with why beside it
   $("make").textContent = button.label;
   $("make").hidden = !button.shown;
   if (!button.shown) $("making").textContent = button.why;
