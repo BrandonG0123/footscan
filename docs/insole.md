@@ -16,8 +16,8 @@ reconstructions are; mm, cm or m are detected. It writes:
 |---|---|
 | `right-insole.3mf` | Open in Bambu Studio (or Orca, Prusa). Millimetres, one closed solid, already flat on the bed and centred; turned to the diagonal if it's too long to lie straight. Geometry only: you choose printer and filament settings. |
 | `right-insole.stl` | The same shape, for other tools. |
-| `right-insole-summary.html` | The clinician summary sheet (SAFETY.md requirement 1): device parameters (posting 0°), scan measurements, warnings, sign-off block, break-in and stop rule. Print it. |
-| `print-notes.txt` | Starting points for TPU. Untested on this design (that's Phase 5). |
+| `right-insole-summary.html` | The clinician summary sheet (SAFETY.md requirement 1): device parameters (posting 0°), scan measurements, warnings, sign-off block, and SAFETY.md requirement 2 in full: the break-in schedule (walking only to day 14; sport only from day 15 after the clinician has signed, starting with a short, low-intensity session), the skin check's signs and the stop rule. Print it. |
+| `print-notes.txt` | Starting points for TPU. Untested on this design (that's Phase 5). Starts "SYNTHETIC TEST GEOMETRY" when made from synthetic geometry. |
 | `right-insole-template.pdf` | The insole at full size on paper (US Letter, or `--paper a4`): check the outline in the shoe before a long print. See *The paper template* below. |
 | `right-insole-arch-trial.3mf` | Only with `--trial`: the insole's midfoot on its own, to print first. See *The arch trial* below. |
 | `right-insole.json` | Everything above as data. |
@@ -104,6 +104,17 @@ name that tells them apart. The same shoe saved again, written a little
 differently, still replaces it.
 
 No saved shoe exists yet: the stock ASICS insole hasn't been scanned.
+
+**Which length (decided 6 Dec 2026).** Insoles for the owner's shoe are made
+at **275 mm**, the length `review-spec.json` checks them against. It comes
+from the ASICS size chart (US men's 9.5 = 27.5 cm), not from a ruler on the
+stock insole. The pairs printed from 18 Nov to 4 Dec were made at 280 mm, a
+working length nothing recorded a source for, and the review flagged their
+length every time. 275 has a source; it leaves 15 mm past the owner's right
+foot (260 mm standing, by ruler, 5 Nov); and an insole a little short still
+drops into the shoe, where one a little long rides up at the toe. The stock
+ASICS insole measured with a ruler (or scanned as a saved shoe) is what would
+confirm it; if it reads otherwise, that number replaces 275 in the spec.
 
 ## Without a saved shoe: the generic insole outline
 
@@ -237,7 +248,8 @@ project, from the same `.json`.
 
 The project's notes always carry the not-a-medical-device line (no posting;
 walking-only break-in; no sport until a clinician has signed the summary
-sheet), from an STL too, which has no notes of its own. The no-print area
+sheet; check both feet after every wear and stop on any new pain, numbness or
+tingling), from an STL too, which has no notes of its own. The no-print area
 comes from the printer profile as Bambu draws it (its own shape, not a box
 round it). The plain 3MF from `footscan insole` is placed by the same search,
 with the X1/P1's corner, so opened as it is on one of those printers it also
@@ -286,14 +298,34 @@ generic one) can't be downloaded; its card says why. The top of the library
 counts them, with **Make the out-of-date ones again**: each is made again, one
 at a time, with the outline and length it was made with. One cut to a shoe
 that is no longer saved is left alone for you to choose an outline, never cut
-to another shoe instead. **Show only these** hides the rest.
+to another shoe instead. A sole scan with a rolled forefoot, whether Make
+insole refused it or an insole was made from it before that refusal, is
+counted apart, first, as one to scan again, and never made again from there:
+made again, that scan makes no insole. Its card has a **Scan again** badge,
+offers no Make insole, Remake or printed shoe, and says what to do (scan that
+foot again), what was found and why, and the retake steps. A printed shoe
+made from that capture before is not offered to open or make again there: the
+card says it was made before such a scan was refused and not to print it (or,
+from an earlier model, that it no longer matches). A new scan is a new
+capture; the old one stays in the library (there is no way to remove it from
+the studio yet). The status page counts these apart too, and a scan Make
+insole refused apart from the insoles (no insole was made from it): "1 scan to
+take again". A refused scan whose kind of scan is prepared another way since
+is counted to make again, and **Make the out-of-date ones again** makes it.
+**Show only these** hides the rest.
 
 **3D preview** (the card's *3D preview* button, `studio/insole.html`): the
 insole coloured by how much it fills under the foot (light where flat, deep
 teal at the 20 mm cap), with the scanned sole it was made from, which can be
 lifted off to compare the two shapes. The summary sheet says how the foot
 was captured (scan kind, load on the foot, scan noise, how the floor was
-set) and, for a foam print, the scanned depth with a box for the calipers.
+set) and, for a foam print, the scanned depth with a box for the calipers. Above
+the files, in a warning box (and the same on the library's insole card), the
+page says in bold that there is no sport until a clinician has signed the
+summary sheet, then gives the break-in in short, one line each
+(`web/assets/break-in.js`: 1 hour on day one building up over two weeks, a
+skin check after every wear, the stop rule, not wearing it again until it has
+been looked at, a link to the break-in tracker at `/care.html`).
 
 Behind the button (`src/footscan/recon/foot_prep.py`):
 
@@ -323,7 +355,31 @@ Two more, for the sole scans:
   wedge. The first real left sole-up scan had 8.6 mm (its right pair 1.2 mm)
   until 25 Nov; that came from where the floor was put, not from the foot
   (below: rested where the sole stands, it reads 1.0 mm, and 2349 0.0 mm).
-  A sole scan this rolled is also refused when it arrives (see below).
+  A sole scan this rolled is refused when it arrives (see below), and Make
+  insole (and `footscan repeat`) makes no insole from one kept before that
+  check: no files, and the error leads with what to do ("No insole from this
+  scan: the forefoot was rolled onto one edge. Scan this foot again."), then
+  how much higher one side of the ball was and why that stops it (a wedge
+  under the raised side is posting, and a first fit never adds posting or
+  correction), then the arrival check's retake steps
+  (`foot_prep.rolled_forefoot_refusal`, by `completeness.ball_roll_mm`, the
+  one rule both use). The studio keeps that refusal as a reason (`refused:
+  "rolled"`, with the roll and the preparation that read it), so the card
+  says to scan again instead of offering Make insole, and the 3D preview
+  gives the same words; if the way sole scans are prepared changes, Make
+  insole is offered again (the new preparation may read the ball level), and
+  the library counts it with the insoles to make again. An
+  insole made from such a scan before Make insole refused one (its saved
+  warnings include this one) can't be downloaded either, and its card reads
+  the same: scan that foot again, with the same retake steps
+  (`server.insole_stale_reason`, "rolled"; `server.rolled_rescan`). If its
+  model was replaced or the preparation has changed since, it says that
+  instead (made again, the new reading may find the ball level), and still
+  can't be downloaded. A capture marked as a sole scan whose model is a
+  photo reconstruction (only the API makes one) makes no insole or shoe at
+  all: a reconstruction is read as a foot standing on the mat, never prepared
+  as a sole scan, so the roll can't be checked (`server.sole_scan_read_as_standing`). The other arrival
+  refusals (an end missing, torn) are still warnings here.
 - A legs-flat scan with **both feet** in it keeps only the chosen foot: the
   two are cut apart down the gap between the shins, and the result says so.
   Where the feet touched, the inner side is missing, which the torn-scan
@@ -419,7 +475,8 @@ the retake and Import 3D lists under the error. What refuses a scan:
   near the floor), which only warned before.
 - **The forefoot was rolled onto one edge** (more than 5 mm between the two
   sides of the ball once the floor is set): the insole would put a wedge
-  under the raised side, and a first fit has no posting.
+  under the raised side, and a first fit has no posting. The only one of
+  these that Make insole refuses too, for a scan kept before the check.
 - **Much shorter than another scan**: more than 12 mm shorter than the
   newest kept sole scan of the other foot, or of the same foot. Object
   Capture closes a gap it never saw with a guessed surface, and an end that
@@ -429,7 +486,28 @@ the retake and Import 3D lists under the error. What refuses a scan:
   outline against 246.4 x 102.3 mm for the right foot's scan that afternoon,
   and passed every check before this one.
 - **Not one whole foot**: the outline's length or width/length is outside an
-  adult foot's (180-330 mm, 0.28-0.50), e.g. both feet caught together.
+  adult foot's (180-330 mm, 0.28-0.50), e.g. both feet caught together. Also
+  a sole scan in more than one large piece (the second at least a fifth of
+  the biggest's area): each is prepared and the one whose arch is on this
+  foot's inner side is kept, as with two foam prints. Until 5 Dec 2026 the
+  biggest was always kept with a warning and never refused. Now, when no
+  single piece looks like this foot, the scan is refused if the biggest could
+  be the wrong foot: two pieces both look like this foot, the biggest looks
+  like the other foot, or two or more pieces are the size of a foot (those
+  same limits). A very flat foot's arch reads level, so with both flat feet
+  in view neither says which foot it is: refused, unless the biggest reads
+  level and every other piece reads as the other foot (then the biggest is
+  this foot, kept with a warning). A piece whose outline can't be measured
+  (almost nothing of it near the floor) isn't counted as foot-sized. With only one foot-sized
+  piece (a flat foot beside part of the bed) the biggest is kept with a
+  warning to check it is this foot, not refused. Make insole doesn't refuse:
+  it keeps the biggest and warns, and says not to print it where the arrival
+  check would refuse. SYNTHETIC (tests/test_completeness.py): a right and a
+  4% bigger left `shaped_foot` side by side, asked for the right, used to
+  keep the left; now the right. Two flat slab feet side by side (one
+  mirrored, 4% bigger): refused; a flat foot beside a 200 x 150 mm slab:
+  kept with a warning; a flat foot made 4% bigger beside a left
+  `shaped_foot`, asked for the right: the flat foot kept with a warning.
 - **The studio couldn't prepare it at all** (no foot found on the floor).
 
 The end-shape thresholds were set on SYNTHETIC scans (tests/synth.py's
@@ -454,6 +532,11 @@ before are measured again before a length comparison, and a sole scan's
 insole made before then shows as out of date until it's made again
 (`foot_prep.prep_version(kind)`, one per scan kind: changed again on 30 Oct
 for both sole kinds, and legs-flat scans also for how one leg is read).
+Saved measures are also taken again when the measuring itself changes
+(`completeness.MEASURES_VERSION`, saved with the preparation's as
+`measured_as`; changed on 6 Dec 2026 for the toe-tips reading and the
+two-foot-sized-pieces refusal); that doesn't make an insole out of date,
+which goes by the preparation alone.
 
 **Noted, not refused: the tips of the toes weren't scanned** (30 Nov 2026).
 Looking down at a sole that faces the ceiling, the phone sees the underside of
@@ -466,7 +549,13 @@ whole SYNTHETIC toes 1.0 (0.92 and 0.68 raised 20 and 35 degrees and laid
 flat); the real sole-up scans 2349 0.25 and 89df 0.30. The legs-flat 2190
 (refused anyway: both feet in it) reads 0.56, not caught though its toe tops
 look guessed too. The thickness is read from a cut through the mesh, so long
-guessed triangles count where they are. Below 0.5 Make
+guessed triangles count where they are. Since 5 Dec 2026 each cut reads only
+its connected piece in line with the toe that reaches furthest (a closed loop,
+or, where the scan is open there, the open runs across that toe's span: its
+sole and a guessed top apart from it; 30 mm back, its span 5 mm back, as the
+sole there can be one open run under every toe), not separate toes or the
+other foot beside it; the real-scan figures above were read across the whole cut
+before that and haven't been read again. Below 0.5 Make
 insole says the scan reads short and to check its length with a ruler, and the
 arrival check keeps the line under `completeness.notes` with the scan (it isn't
 sent back to the phone, nor shown to Claude's look on arrival). It refuses
@@ -534,8 +623,9 @@ person's, the phone's, or the model file.
 
 **Not tried on a real scan yet (2026-11-19).** No API key has been used with
 it: the tests use a stand-in for Claude. Before trusting a refusal, run
-`scripts/second_look_eval.py` on a real sole scan (it cuts known damage into
-it), and send scans known good and bad through a studio with the flag on.
+`scripts/second_look_eval.py --foot left|right` on a real sole scan (it cuts
+known damage into it, and asks Claude only about cases the arrival check
+lets through, as the studio does), and send scans known good and bad through a studio with the flag on.
 
 Before either is rested, scan noise is measured and, if there is any, blurred
 out (over about 4 mm), and on a noisy scan the floor is set from smooth fits
@@ -581,8 +671,9 @@ poses, and the same repeat-scan measure foot-scanner makers publish
 `footscan compare` asks whether two *scans* agree; `footscan repeat`
 (`src/footscan/insole_repeat.py`) asks the same of the *insoles* made from them,
 made as the studio makes them (its top and build), at one length for both
-(`--length`, default 280 mm, so the outline is the same shape; `--from-foot`
-sizes each from its own foot instead).
+(`--length`, default 275 mm, the review spec's shoe, so the outline is the
+same shape and passes its own length check; `--from-foot` sizes each from its
+own foot instead).
 
 - **One scan**: the insole is made three times, each in a fresh Python
   process with a different hash seed, and every file it writes (3MF, STL,
@@ -921,7 +1012,12 @@ the outer side followed it now measures the outer edge from where the heel
 cup's outer side ends (24%), says where each side was measured from, and
 reads 13.2 mm on the outer side 58 mm from the back of the heel (cloud, 4
 Dec 2026). That is the edge a shoe's side meets, and where to look for
-pressure marks.
+pressure marks. That 13.2 mm edge was square: the edge's rounding and bevel
+started only at 30% of the length (the heel zone's end), so from 24% to
+30% the outer edge stood as tall as the followed top beside it, while the
+sheet said the edge was rounded (code review, 5 Dec 2026). On the designed
+top they now start on the outer side where its heel cup ends (24%; see
+the rounding below).
 
 The rest of this section describes the scan top and what all three share
 (caps, outline, heel cup wall, base, edges).
@@ -960,6 +1056,27 @@ peak is near that edge). On the right-foot sole-up scan
 closer than the relief to the sole; the heel zone keeps its cup wall as
 it was (the rounding fades in with the heel's weight). The sheet's *Edge*
 line gives the tallest edge forward of the heel and on which side.
+
+On the designed top the heel cup's outer side is gone by 24% of the
+length (`DESIGN_CUP_TO`), sooner than the heel zone's 30%, so on the outer
+half the rounding and the bevel start there instead: the same fade over
+15% of the length, from 24% (whole by 39%, where it was 45%). Nothing
+behind 24% changes (the heel cup and its rim), nor does the inner half,
+whose cup reaches on to 34%, nor anything forward of 45%; between 30% and
+45% the outer edge is lowered a little more than before, since the fade
+is further along there. It only ever lowers the top. The sheet's *Edge*
+line says where the rounding and bevel start on each side (the bevel's
+start alone when the edge isn't rounded, `edge_roll_mm` 0; no bevel when
+the base, tapering toward the toes, is already no thicker than `edge_mm`
+by 24%). SYNTHETIC
+(curved_foot, right, outer border curled 6 mm, designed, generic outline
+at 275 mm; foot 250 mm long, 6 Dec 2026), the outer edge's top just
+inside the outline: at 24-27% of the length at most 5.99 mm off the table
+before (as tall as with a square, unbevelled edge) and 5.38 mm after; at
+27-30%, 6.60 and 5.01 mm; at 30-36%, 6.59 and 4.64 mm. The sheet's
+tallest edge went from 6.7 mm at 74 mm from the heel to 5.3 mm at 62 mm,
+on the outer side; the heel cup rim (11.6 inner, 12.0 back, 11.9 outer)
+and the inner edge are unchanged. Not yet run on a real scan.
 
 Under the ball of the foot, no lip. An unloaded foot (sole up, legs
 flat) is scanned with the ball's edges rounding up off the floor, and where
@@ -1052,7 +1169,10 @@ below so the outline meets, and tape.
 The PDF is written by footscan itself (no plotting library), next to every
 insole the generator writes, from the command line (`--paper letter|a4`) or
 the studio. The studio puts it in the insole's folder but doesn't link it on
-its page yet; the header names the page the 50 mm square is on.
+its page yet; the header names the page the 50 mm square is on. When it
+can't be drawn, the insole's other files are still written, `<name>.json`
+says why under `template`, and a template an earlier run left under the same
+name is removed first, so an old size is never printed for the new insole.
 Checked on SYNTHETIC insoles (`tests/test_template.py`): the outline's width
 on the page is the insole's to 0.2 mm, the square and the scale are 50 and
 100 mm, and a left insole's arch lands on the page's right.

@@ -22,6 +22,19 @@ def surface_points(mesh, per_mm2: float = 16.0, least: int = 50_000, most: int =
     return pts - mesh.bounds.mean(0), mesh.face_normals[face]
 
 
+def nearest_per_pixel(pixel: np.ndarray, depth: np.ndarray, size: int) -> np.ndarray:
+    """For each of ``size`` pixels, which point lands there nearest the camera (the largest ``depth``; of points
+    equally near, the later one), or -1 where none does. Each pixel is written once: numpy doesn't say which of
+    several writes to the same place in one assignment is kept, so the points are sorted by pixel, then depth,
+    and only the last of each pixel's run is written."""
+    out = np.full(size, -1)
+    order = np.lexsort((np.arange(len(pixel)), depth, pixel))   # by pixel, then depth, then position: stable
+    at = pixel[order]
+    last = np.r_[at[1:] != at[:-1], True] if len(at) else np.zeros(0, bool)
+    out[at[last]] = order[last]
+    return out
+
+
 def shaded_view(P: np.ndarray, N: np.ndarray, toward: np.ndarray, right: np.ndarray, mm_per_px: float,
                 colour=(0.80, 0.84, 0.86), pad: int = 24) -> np.ndarray:
     """One shaded picture (RGB) of surface points ``P`` with outward directions ``N``, seen from far off along
@@ -43,10 +56,7 @@ def shaded_view(P: np.ndarray, N: np.ndarray, toward: np.ndarray, right: np.ndar
     h = int(np.ceil(((P @ upward).max() - lo_v) / mm_per_px)) + 2 * pad
     col = np.clip(((u - lo_u) / mm_per_px).astype(int) + pad, 0, w - 1)
     row = np.clip(h - 1 - (((v - lo_v) / mm_per_px).astype(int) + pad), 0, h - 1)
-    order = np.argsort(depth)                      # nearest last, so it is the one a pixel ends up with
-    nearest = np.full(h * w, -1)
-    nearest[(row * w + col)[order]] = order
-    nearest = nearest.reshape(h, w)
+    nearest = nearest_per_pixel(row * w + col, depth, h * w).reshape(h, w)
     lamp = -0.45 * right + 0.55 * upward + 0.70 * toward
     lamp /= np.linalg.norm(lamp)
     lit = np.clip(Nk @ lamp, 0.0, 1.0)

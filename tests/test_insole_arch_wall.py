@@ -462,7 +462,7 @@ def test_the_sheet_says_the_outer_side_is_followed_and_how_high_it_stands(curled
     assert o is not None and o["off_table_mm"] > follows.params.base_mm
     x0, x1 = follows.report["base_taper_x_mm"]
     L = x1 - x0
-    assert insole.DESIGN_CUP_TO[1] * L <= o["at_mm"] - x0 <= follows.params.forefoot_full_at * L   # past the cup, by the ball
+    assert insole.DESIGN_CUP_TO[1] * L <= o["at_mm"] <= follows.params.forefoot_full_at * L   # past the cup, by the ball
     S = follows.surface
     mid = np.median(S["ys"][np.any(S["under_foot"], axis=1)])
     assert o["y_mm"] < mid - 10.0                    # on the outer side (-y for a right foot), not by the middle
@@ -482,21 +482,97 @@ def test_the_edge_row_measures_the_outer_side_from_where_the_heel_cup_ends(curle
     x0, x1 = follows.report["base_taper_x_mm"]
     L = x1 - x0
     e = follows.report["edge_beyond_heel"]
-    assert e["from_mm"]["outer"] == pytest.approx(x0 + insole.DESIGN_CUP_TO[1] * L, abs=0.1)
-    assert e["from_mm"]["inner"] == pytest.approx(x0 + (follows.params.heel_zone + 0.15) * L, abs=0.1)
+    # from the back of the heel, as the sheet's other rows (the arch wall's, the firm zone's), not the bed's x
+    assert e["from_mm"]["outer"] == pytest.approx(insole.DESIGN_CUP_TO[1] * L, abs=0.1)
+    assert e["from_mm"]["inner"] == pytest.approx((follows.params.heel_zone + 0.15) * L, abs=0.1)
+    assert e["at_mm"] == pytest.approx(e["x"] - x0, abs=0.1)
     # the outer edge's tallest point between the two starts, read off the solid itself
     S = follows.surface
     V = np.asarray(follows.mesh.vertices)
     on = shapely.distance(S["outline"].exterior, shapely.points(V[:, :2])) < 0.05
     outer = V[:, 1] < np.median(S["ys"][np.any(S["under_foot"], axis=1)])   # -y: the outer side of a right foot
-    between = V[on & outer & (V[:, 0] >= e["from_mm"]["outer"]) & (V[:, 0] < e["from_mm"]["inner"])]
+    between = V[on & outer & (V[:, 0] >= x0 + e["from_mm"]["outer"]) & (V[:, 0] < x0 + e["from_mm"]["inner"])]
     assert len(between) and e["max_mm"] >= round(float(between[:, 2].max()), 1)
-    assert e["side"] == "outer" and e["x"] < e["from_mm"]["inner"]
+    assert e["side"] == "outer" and e["at_mm"] < e["from_mm"]["inner"]
     row = insole.edge_row(follows.report, follows.params)
     assert "on the outer side, where the heel cup ends sooner" in row
+    assert f"{e['at_mm']:.0f} mm from the back of the heel" in row
     c = cut.report["edge_beyond_heel"]
     assert c["from_mm"]["outer"] == c["from_mm"]["inner"]
     assert "on the outer side, where" not in insole.edge_row(cut.report, cut.params)
+
+
+def test_the_outer_edge_is_rounded_and_bevelled_from_where_the_heel_cup_ends_and_the_inner_edge_is_as_before(curled):
+    """The designed heel cup's outer side is gone by DESIGN_CUP_TO (24% of the length), and the outer edge's rounding
+    and bevel start there: between 24% and the heel zone's end (30%) the outer edge stood square and full-based, as
+    tall as the followed top beside it. Against the same insole with a square, unbevelled edge it now stands lower
+    there; the inner edge (its cup reaches on to DESIGN_CUP_TO_INNER) and the heel behind 24% are unchanged."""
+    follows, _ = curled
+    square = insole.from_scan(synth.curved_foot("right", leg=False, outer_curl=6.0), "right",
+                              insole.InsoleParams(surface="designed", target_length_mm=275.0, edge_roll_mm=0.0,
+                                                  edge_mm=3.0))   # edge_mm = base_mm: no bevel
+    x0, x1 = follows.report["base_taper_x_mm"]
+    L = x1 - x0
+    S = follows.surface
+    V = np.asarray(follows.mesh.vertices)
+    E = V[shapely.distance(S["outline"].exterior, shapely.points(V[:, :2])) < 0.05]
+    mid = np.median(S["ys"][np.any(S["under_foot"], axis=1)])
+    E = E[E[:, 2] > 0.5]                      # the edge's top, not its bottom on the bed
+    P = E[:, :2] + np.c_[np.zeros(len(E)), np.sign(mid - E[:, 1]) * 0.3]   # just inside the edge
+
+    def tops(ins, P):
+        hit, idx, _ = ins.mesh.ray.intersects_location(np.c_[P, np.full(len(P), 100.0)],
+                                                       np.tile([0, 0, -1.0], (len(P), 1)), multiple_hits=False)
+        z = np.full(len(P), np.nan)
+        z[idx] = hit[:, 2]
+        return z
+
+    lower = tops(square, P) - tops(follows, P)   # how much the rounding and bevel took off, at the edge
+    s = (E[:, 0] - x0) / L
+    outer = E[:, 1] < mid
+    between = (s > insole.DESIGN_CUP_TO[1] + 0.02) & (s < follows.params.heel_zone)
+    assert (outer & between).sum() >= 5 and (~outer & between).sum() >= 5
+    # SYNTHETIC curved foot, outer border curled 6 mm, 275 mm: square and unbevelled there before
+    assert np.nanmin(lower[outer & between]) > 0.3 and np.nanmax(lower[outer & between]) > 1.0
+    assert np.nanmax(np.abs(lower[~outer & between])) < 0.05             # the inner edge is as before
+    behind = s < insole.DESIGN_CUP_TO[1] - 0.01
+    assert behind.sum() > 10 and np.nanmax(np.abs(lower[behind])) < 0.05  # and the heel cup's rim
+    assert follows.report["heel_cup_rim_mm"] == square.report["heel_cup_rim_mm"]
+    # the sheet says where the rounding starts on each side, rather than "rounded beyond the heel" alone
+    row = insole.edge_row(follows.report, follows.params)
+    assert (f"fade in over {0.15 * L:.0f} mm, starting {insole.DESIGN_CUP_TO[1] * L:.0f} mm from the back of the heel "
+            f"on the outer side, just past the heel cup's outer side, and {follows.params.heel_zone * L:.0f} mm on the "
+            "inner side"
+            in row)
+
+
+def test_the_edge_row_says_where_the_bevel_starts_on_a_designed_top_with_a_square_edge():
+    """build() moves the outer bevel's start to where the heel cup ends whenever the top is designed, rounded or not:
+    with no rounding (edge_roll_mm 0) the sheet still says where the bevel starts on each side. An edge that is
+    neither rounded nor thinned (edge_mm = base_mm) has nothing starting there, and the sheet says nothing of it."""
+    L = 250.0
+    r = dict(base_taper_x_mm=[10.0, 10.0 + L])
+    row = insole.edge_row(r, insole.InsoleParams(surface="designed", edge_roll_mm=0.0))
+    assert row.startswith("square (not rounded); the edge's bevel fades in over")
+    assert (f"over {0.15 * L:.0f} mm, starting {insole.DESIGN_CUP_TO[1] * L:.0f} mm from the back of the heel on the "
+            f"outer side" in row and f"and {0.30 * L:.0f} mm on the inner side" in row)
+    rounded = insole.edge_row(r, insole.InsoleParams(surface="designed"))
+    assert "(the rounding and the edge's bevel fade in over" in rounded
+    plain = insole.edge_row(r, insole.InsoleParams(surface="designed", edge_roll_mm=0.0, edge_mm=3.0))
+    assert plain == "square (not rounded)"
+
+
+def test_the_edge_row_says_nothing_of_a_bevel_when_the_base_has_tapered_to_the_edge_by_where_the_fade_starts():
+    """build() bevels the edge down from the base as it tapers toward the toes (base_full), not from base_mm: a base
+    that has already thinned to edge_mm by where the fade starts (24% on the outer side) has no bevel past the heel,
+    and the sheet says nothing of one. Still thicker than the edge there, it is bevelled, and the sheet says so."""
+    L = 250.0
+    r = dict(base_taper_x_mm=[10.0, 10.0 + L])
+    tapered = dict(surface="designed", edge_roll_mm=0.0, base_mm=3.0, toe_base_mm=2.0, edge_mm=2.8)
+    # tapering from the heel: 2.76 mm at 24%, below the 2.8 mm edge
+    assert insole.edge_row(r, insole.InsoleParams(**tapered, taper_from=0.0)) == "square (not rounded)"
+    # tapering from 20%: 2.95 mm at 24%, so the edge thins a little past there
+    assert "; the edge's bevel fades in over" in insole.edge_row(r, insole.InsoleParams(**tapered, taper_from=0.2))
 
 
 def test_a_mirrored_insole_puts_its_raised_outer_side_on_its_own_outer_side(curled):

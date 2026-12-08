@@ -140,7 +140,8 @@ $("form").addEventListener("submit", async (e) => {
         condition: cond, foot: NOT_A_FOOT.has(cond) ? null : $("foot").value, session: $("session").value.trim(),
         // whose foot (blank: yours): a scan is only compared with the same person's (people.py)
         ...(NOT_A_FOOT.has(cond) ? {} : { person: $("person").value.trim() }),
-        load_kg: kind === "impression" ? null : $("load").value || null, method: "imported_mesh", notes: $("notes").value,
+        // only when the field is shown (a loaded foot scan): a reading typed for an earlier choice stays hidden in it
+        load_kg: $("load-field").hidden ? null : $("load").value || null, method: "imported_mesh", notes: $("notes").value,
         ...(NOT_A_FOOT.has(cond) ? {} : { scan_kind: kind }),
       }),
     });

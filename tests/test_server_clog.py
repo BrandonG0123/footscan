@@ -469,6 +469,21 @@ def test_a_sole_scan_the_studio_would_refuse_today_makes_no_shoe_and_keeps_none(
     assert not (data / "captures" / cid / "clog").exists()
     assert call(f"{op}/api/captures/{cid}/clog/clog.3mf")[0] == 409
     assert _listed(op, cid)["clog"] == r
-    # and it can still make an insole, with the warning the insole generator has always given
+    # nor an insole: it would carry the same wedge (test_server's test of Make insole on such a scan)
     st, raw, _ = call(f"{op}/api/captures/{cid}/insole", "POST", {})
-    assert st == 200 and any(w.startswith("THE FOREFOOT WAS ROLLED") for w in json.loads(raw)["warnings"]), raw
+    assert st == 200 and json.loads(raw)["error"].startswith("No insole from this scan: the forefoot was rolled"), raw
+
+
+def test_a_photo_reconstruction_marked_as_a_sole_scan_makes_no_shoe(tmp_path):
+    """The clog's footbed is the first-fit insole's: a photo reconstruction marked sole-up (only the API makes one)
+    is never checked for a forefoot rolled onto one edge, so it makes no shoe either (server.sole_scan_read_as_standing).
+    SYNTHETIC block foot as the reconstruction."""
+    import synth
+
+    folder = tmp_path / "captures" / "c1"
+    (folder / "recon").mkdir(parents=True)
+    synth.block_foot(0.0).export(folder / "recon" / "mesh.ply")
+    meta = dict(capture_id="c1", foot="right", condition="nwb_relaxed", method="bare_skin", scan_kind="sole_up")
+    r = server.make_clog(folder, meta)
+    assert "rolled onto one edge" in r.get("error", "") and not r.get("refused"), r
+    assert not (folder / "clog").exists()

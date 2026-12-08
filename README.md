@@ -8,8 +8,8 @@
 > on a bad device compounds it fast.
 >
 > - **A clinician reviews anything worn for sport.** The pipeline produces a
->   summary sheet for a podiatrist, sports-medicine doctor or athletic trainer
->   to sign off. No sign-off, no sport.
+>   summary sheet for a podiatrist, sports-medicine physician, physical
+>   therapist or certified athletic trainer to sign off. No sign-off, no sport.
 > - **Break-in protocol:** 1 hour on day one, ramping over two weeks, skin check
 >   after every session, and **stop immediately on any new pain**.
 > - **No equivalence claims.** This device is never compared to, or described
@@ -80,8 +80,9 @@ unmeasurable so it never enters foot measurement data.
 
 **Rescans.** In the studio, open a submission and use *Ask for new photos*: pick
 the scans to redo and it makes a link. The person's link skips the questions,
-asks for the mat check again, and goes straight to those scans. Old photos are
-kept in `_previous/`.
+asks for the mat check again, and goes straight to those scans; the link can't
+redo any other scan. Old photos are kept in `_previous/` (they don't count
+towards the submission's 1 GB of photos).
 
 **3D model import.** *Import 3D* in the studio takes OBJ, PLY, STL, GLB or OFF
 files from scanning apps (e.g. LiDAR scans from Polycam or Scaniverse), detects
@@ -121,7 +122,8 @@ To try the studio on test data without touching your library:
 behind a tunnel, and read the checklist first. For the real setup (tank,
 Windows 11, `footscan.brandongreene.dev` on the existing Cloudflare Tunnel),
 follow [docs/DEPLOY-TANK.md](docs/DEPLOY-TANK.md). With `--public` the app is
-hidden from search engines unless started with `--allow-indexing`.
+always hidden from search engines (noindex): `--public --allow-indexing` is
+refused and the studio doesn't start.
 
 **First-fit insole (Phase 4, part 1):** *Make insole* in the studio turns a
 foot scan into a 3MF for the slicer plus a clinician summary sheet (see

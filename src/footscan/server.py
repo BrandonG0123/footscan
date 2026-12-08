@@ -23,9 +23,11 @@ POST /api/survey/evaluate                               {feet, survey} -> {block
 POST /api/submissions                                   {name, feet, acknowledgments, survey}
                                                         -> {id, upload_token, plan, flags}; 422 if screened out
 POST /api/submissions/<id>/scans/<key>/start            clear a scan before (re)scanning; key e.g. right-swb
-PUT  /api/submissions/<id>/scans/<key>/frames/<n>       one JPEG, header X-Upload-Token
+PUT  /api/submissions/<id>/scans/<key>/frames/<n>       one JPEG (n 1-200), header X-Upload-Token; only while the
+                                                        scan is started and not complete
 POST /api/submissions/<id>/scans/<key>/complete         per-frame quality data
 POST /api/submissions/<id>/submit                       closes uploads
+(While a rescan link is open, start/frames/complete take only the scans it asked for again.)
 
 Operator API (this machine, or a browser holding the studio key)
 --------------------------------
@@ -71,6 +73,7 @@ import hmac
 import http.cookies
 import ipaddress
 import json
+import math
 import mimetypes
 import ntpath
 import os
@@ -329,9 +332,15 @@ def validate_mat_check(body: dict) -> dict:
     try:
         value = float(body.get("mat_check_value"))
     except (TypeError, ValueError):
-        raise BadRequest(f"mat_check_value: measure the {bar['label']} bar on the printed scan mat") from None
+        value = math.nan
+    # "NaN" and "Infinity" parse as floats but are no reading, and NaN would pass the size check below (every
+    # comparison with it is false) and then be stored, making submission.json invalid JSON.
+    if not math.isfinite(value):
+        raise BadRequest(f"mat_check_value: measure the {bar['label']} bar on the printed scan mat")
     measured_mm = value * (bar["length_mm"] / bar["value"])
-    # Fit-to-page scaling is out by 3-6 %; a ruler reads to about half a millimetre.
+    # "Fit to page" shrinks the page to the printer's paper: a Letter page on A4 by 2.7 % (215.9 -> 210 mm
+    # wide), an A4 page on Letter by 5.9 % (297 -> 279.4 mm tall), more with the printer's margins. That is
+    # 2.7-5.9 mm on the 100 mm bar, where a ruler reads to about half a millimetre.
     if abs(measured_mm - bar["length_mm"]) > mat_mod.CHECK_TOLERANCE_MM:
         raise BadRequest("mat_check_value: the scan mat was printed at the wrong size; print at 100% / actual size")
     return dict(value=value, unit=unit, mm=round(measured_mm, 2), expected_mm=bar["length_mm"])
@@ -346,6 +355,15 @@ def new_id(prefix: str, data_dir: Path) -> str:
 
 
 # ---- handler ---------------------------------------------------------------
+
+def same_secret(given: str, expected: str) -> bool:
+    """Compare a key or token someone sent with ours in constant time.
+
+    Compared as UTF-8 bytes: hmac.compare_digest refuses two str values unless both are plain ASCII, and a
+    header, cookie or ?key= can carry any character, so a stray accented letter would raise instead of being a
+    wrong key (a JSON error where the locked page should be)."""
+    return hmac.compare_digest(given.encode("utf-8", "surrogateescape"), expected.encode("utf-8", "surrogateescape"))
+
 
 def is_loopback(handler) -> bool:
     """True only for a request made directly on this computer.
@@ -466,6 +484,32 @@ def folder_bytes(folder: Path) -> int:
     return sum(f.stat().st_size for f in Path(folder).rglob("*") if f.is_file())
 
 
+def submission_bytes(folder: Path, replacing: Path | None = None) -> int:
+    """What counts towards a submission's quota: its files, leaving out _previous/ (the photos a rescan set
+    aside, which the person didn't choose to send again) and ``replacing``, the photo about to be replaced by
+    the one arriving (it is gone once the new one is in, so counting both would refuse a resend near the
+    limit)."""
+    folder = Path(folder)
+    total = 0
+    for f in folder.rglob("*"):
+        if not f.is_file() or f == replacing:
+            continue
+        if f.relative_to(folder).parts[0] == "_previous":
+            continue
+        total += f.stat().st_size
+    return total
+
+
+def set_aside_name(folder: Path, name: str) -> Path:
+    """A name in ``folder`` that isn't taken yet: ``name``, else ``name-2``, ``name-3``... (two rescans asked for
+    in the same second would otherwise both pick one name, and the second rename fail)."""
+    candidate, i = folder / name, 1
+    while candidate.exists():
+        i += 1
+        candidate = folder / f"{name}-{i}"
+    return candidate
+
+
 def changes_submission(method: str, rest: list[str]) -> bool:
     """Does this request to one submission rewrite its submission.json (so it takes that submission's lock)?"""
     if method == "DELETE":
@@ -580,11 +624,22 @@ def own_network(host: str) -> bool:
 
 def make_handler(web_dir: Path = WEB_DIR, data_dir: Path = DATA_DIR, local_check=is_loopback,
                  studio_key: str | None = None, secure_cookie: bool = False,
-                 submissions_per_hour: int = SUBMISSIONS_PER_HOUR, allow_indexing: bool = True,
+                 submissions_per_hour: int = SUBMISSIONS_PER_HOUR, allow_indexing: bool | None = None,
                  public: bool = False, cert_fingerprint: str | None = None, describe_with_claude: bool = False,
-                 second_look=None):
+                 second_look=None, tls: bool | None = None):
     """``second_look``: None, or what looks at each sole scan that passes the studio's own checks
-    (second_look.look where the studio was started with --check-scans-with-claude): see check_completeness."""
+    (second_look.look where the studio was started with --check-scans-with-claude): see check_completeness.
+    ``tls``: this server itself speaks HTTPS (default: as ``secure_cookie``). They differ under --public without
+    --https: the tunnel's public address is HTTPS, so cookies are Secure, but this computer's own port is plain
+    HTTP, and an address on the Wi-Fi must say so.
+    ``allow_indexing``: default, search engines are kept out of a ``public`` site and let into any other; True with
+    ``public`` is refused (ValueError, as serve refuses it): the public site always stays noindex."""
+    if public and allow_indexing:
+        raise ValueError(PUBLIC_INDEXING_REFUSED)
+    if allow_indexing is None:
+        allow_indexing = not public
+    if tls is None:
+        tls = secure_cookie
     runner = recon_jobs.ReconRunner()
     # This computer's Tailscale address, asked of the tailscale command at most once a minute: a stuck
     # tailscaled costs 3 s a try (on Windows up to 5 s more reading Tailscale's adapter), and each "Show the
@@ -806,7 +861,7 @@ def make_handler(web_dir: Path = WEB_DIR, data_dir: Path = DATA_DIR, local_check
                 return False
             jar = http.cookies.SimpleCookie(self.headers.get("Cookie", ""))
             got = jar.get("footscan_studio")
-            return bool(got) and hmac.compare_digest(got.value, studio_key)
+            return bool(got) and same_secret(got.value, studio_key)
 
         def has_studio_key(self) -> bool:
             """Key in a header or in ?key=. Cookies can be blocked or cleared
@@ -815,10 +870,10 @@ def make_handler(web_dir: Path = WEB_DIR, data_dir: Path = DATA_DIR, local_check
             if not studio_key:
                 return False
             header = self.headers.get("X-Studio-Key", "")
-            if header and hmac.compare_digest(header, studio_key):
+            if header and same_secret(header, studio_key):
                 return True
             given = query_param(self.path, "key")
-            return bool(given) and hmac.compare_digest(given, studio_key)
+            return bool(given) and same_secret(given, studio_key)
 
         def host_is_loopback_name(self) -> bool:
             """The address the browser typed is this computer's own name.
@@ -843,7 +898,7 @@ def make_handler(web_dir: Path = WEB_DIR, data_dir: Path = DATA_DIR, local_check
             agent = self.headers.get("User-Agent", "")
             if not sent or not studio_key or "CFNetwork" not in agent or "Mozilla" in agent:
                 return
-            ok = hmac.compare_digest(sent.encode("utf-8", "surrogateescape"), studio_key.encode("utf-8"))
+            ok = same_secret(sent, studio_key)
             app_seen.note(ok, self.client_id(), method, path)
 
         def is_operator(self) -> bool:
@@ -892,13 +947,18 @@ def make_handler(web_dir: Path = WEB_DIR, data_dir: Path = DATA_DIR, local_check
             self.end_headers()
             self.wfile.write(body)
 
-        def save_jpeg(self, path: Path, n: int, quota: Path | None = None):
+        def save_jpeg(self, path: Path, n: int, quota: Path | None = None, recheck=None):
             """One photo; False when refused for the disk (answered here). ``quota``: a customer's submission folder, which may hold at most MAX_SUBMISSION_BYTES.
-            Every photo needs MIN_FREE_BYTES left on the disk after it, so uploads can't fill it."""
+            Every photo needs MIN_FREE_BYTES left on the disk after it, so uploads can't fill it.
+
+            The photo is read first (a slow upload holds no one up), then checked and written under the
+            submission's lock: two photos arriving at once can't both fit in the room left for one, and
+            ``recheck`` (is the upload still open?) is asked again once the photo is in, so a photo that was
+            still arriving when the scan was sent or the link closed isn't kept."""
             if not 1 <= n <= MAX_FRAMES:
                 raise BadRequest("frame number out of range")
             coming = int(self.headers.get("Content-Length") or 0)
-            if quota is not None and folder_bytes(quota) + coming > MAX_SUBMISSION_BYTES:
+            if quota is not None and submission_bytes(quota, replacing=path) + coming > MAX_SUBMISSION_BYTES:
                 raise BadRequest("this submission already holds as many photos as it may")
             if shutil.disk_usage(path.parent).free - coming < MIN_FREE_BYTES:
                 self.send_json({"error": "the studio's disk is nearly full; try again later"},
@@ -907,12 +967,22 @@ def make_handler(web_dir: Path = WEB_DIR, data_dir: Path = DATA_DIR, local_check
             body = self.read_body(MAX_FRAME_BYTES)
             if body[:3] != b"\xff\xd8\xff":
                 raise BadRequest("frame must be a JPEG")
-            tmp = path.with_name(f".{path.name}.part-{secrets.token_hex(4)}")  # not frame_*.jpg until whole
-            try:
-                tmp.write_bytes(body)
-                atomic.replace(tmp, path)  # a photo sent again replaces the old one only once it's all here
-            finally:
-                tmp.unlink(missing_ok=True)
+            lock = capture_lock(f"submission:{quota.name}") if quota is not None else threading.Lock()
+            with lock:
+                if recheck is not None:
+                    recheck()
+                if quota is not None and submission_bytes(quota, replacing=path) + len(body) > MAX_SUBMISSION_BYTES:
+                    raise BadRequest("this submission already holds as many photos as it may")
+                if shutil.disk_usage(path.parent).free - len(body) < MIN_FREE_BYTES:
+                    self.send_json({"error": "the studio's disk is nearly full; try again later"},
+                                   HTTPStatus.INSUFFICIENT_STORAGE)
+                    return False
+                tmp = path.with_name(f".{path.name}.part-{secrets.token_hex(4)}")  # not frame_*.jpg until whole
+                try:
+                    tmp.write_bytes(body)
+                    atomic.replace(tmp, path)  # a photo sent again replaces the old one only once it's all here
+                finally:
+                    tmp.unlink(missing_ok=True)
             return True
 
         def route(self, method: str):
@@ -1153,8 +1223,12 @@ def make_handler(web_dir: Path = WEB_DIR, data_dir: Path = DATA_DIR, local_check
                     raise FileNotFoundError
                 dmeta = read_json(d / "capture.json")
                 if not insole_downloadable(d, dmeta):
-                    why = STALE_MESSAGES.get(insole_stale_reason(d, dmeta), STALE_MESSAGES[None])
-                    return self.send_json({"error": f"{why} Make the insole again."}, HTTPStatus.CONFLICT)
+                    if not dmeta.get("insole"):
+                        raise FileNotFoundError  # none made yet
+                    # a rolled forefoot's words in their parts too, so the 3-D page shows them as the card does
+                    rescan = listed_capture(d, dmeta)["insole"].get("rescan")
+                    return self.send_json({"error": insole_unavailable(d, dmeta), **({"rescan": rescan} if rescan else {})},
+                                          HTTPStatus.CONFLICT)
                 f = out / name
                 if not f.is_file():
                     raise FileNotFoundError
@@ -1214,7 +1288,8 @@ def make_handler(web_dir: Path = WEB_DIR, data_dir: Path = DATA_DIR, local_check
                     meta = read_json(d / "capture.json")  # re-read: don't undo other changes made meanwhile
                     meta["insole"] = result
                     write_json(d / "capture.json", meta)
-                return self.send_json(result)
+                # as the library lists it: a refused rolled forefoot's says to scan again (rolled_rescan)
+                return self.send_json(listed_capture(d, meta)["insole"])
             raise FileNotFoundError
 
         def clog_api(self, method: str, d: Path, rest: list[str]):
@@ -1360,7 +1435,7 @@ def make_handler(web_dir: Path = WEB_DIR, data_dir: Path = DATA_DIR, local_check
                 checkout=checkout_version(ROOT), python=sys.version.split()[0],
                 system=f"{platform.system()} {platform.release()}".strip(),
                 started=started_at, up_s=round(time.monotonic() - started_clock),
-                address=dict(host=host, port=port, https=secure_cookie, public=public,
+                address=dict(host=host, port=port, https=tls, public=public,
                              phones_can_connect=self.studio_info()["phones_can_connect"],
                              tailscale=self.other_addresses(None) if host in ("0.0.0.0", "::") else []),
                 data=dict(folder=str(data_dir), disk=disk,
@@ -1368,8 +1443,17 @@ def make_handler(web_dir: Path = WEB_DIR, data_dir: Path = DATA_DIR, local_check
                           # the latest to arrive (the list is newest first): did the scan just sent land?
                           newest_capture=dict(id=captures[0].get("capture_id"), created=captures[0].get("created"))
                           if captures else None,
-                          insoles=len(insoles), insoles_out_of_date=sum(1 for i in insoles if i.get("stale")),
-                          insoles_failed=sum(1 for i in made if "error" in i),
+                          # a rolled forefoot's (rolled_rescan) is neither: made again, its scan makes no insole
+                          insoles=len(insoles),
+                          insoles_out_of_date=sum(1 for i in insoles if i.get("stale") and not i.get("rescan")),
+                          insoles_failed=sum(1 for i in made if "error" in i and not i.get("rescan")
+                                             and not i.get("stale")),
+                          insoles_to_scan_again=sum(1 for i in insoles if i.get("rescan")),
+                          # sole scans Make insole refused (rolled): no insole was made from them, so they are
+                          # counted apart from the insoles. To take again; or, prepared another way since, to
+                          # make the insole again (REFUSED_PREPARED_SINCE)
+                          scans_to_take_again=sum(1 for i in made if "error" in i and i.get("rescan")),
+                          scans_to_make_again=sum(1 for i in made if "error" in i and i.get("stale")),
                           shoes_saved=len(shoes_mod.listed(shoes_dir)),
                           submissions=len(list_submissions(submissions_dir))),
                 claude=dict(check_scans=second_look is not None, describe_shoes=describe_with_claude,
@@ -1384,13 +1468,13 @@ def make_handler(web_dir: Path = WEB_DIR, data_dir: Path = DATA_DIR, local_check
 
         def studio_info(self) -> dict:
             host, port = self.server.server_address[:2]
-            scheme = "https" if secure_cookie else "http"
+            scheme = "https" if tls else "http"
             reachable = host not in ("127.0.0.1", "localhost", "::1")
             ip = lan_ip() if host in ("0.0.0.0", "::") else host
             return dict(
                 scan_url=f"{scheme}://{ip}:{port}/" if reachable and ip else None,
-                https=secure_cookie,
-                phones_can_connect=reachable and secure_cookie,
+                https=tls,
+                phones_can_connect=reachable and tls,
             )
 
         # -- customer submissions ------------------------------------------
@@ -1405,8 +1489,15 @@ def make_handler(web_dir: Path = WEB_DIR, data_dir: Path = DATA_DIR, local_check
         def require_token(self, meta: dict):
             token = self.headers.get("X-Upload-Token", "")
             expected = meta.get("upload_token")
-            if not expected or not hmac.compare_digest(token, expected):
+            if not expected or not same_secret(token, expected):
                 raise Forbidden("upload closed or invalid upload token")
+
+        def require_rescan_scan(self, meta: dict, key: str):
+            """While a rescan is open its link may only redo the scans asked for again: the others were checked
+            and are kept as they are."""
+            rescan = meta.get("rescan")
+            if rescan and key not in rescan.get("scans", []):
+                raise Forbidden("this link is for the scans asked for again only")
 
         def api_submissions(self, method: str, p: list[str]):
             if not p:
@@ -1474,7 +1565,7 @@ def make_handler(web_dir: Path = WEB_DIR, data_dir: Path = DATA_DIR, local_check
                     # Keep the old photos for comparison rather than deleting them.
                     if (d / key).exists():
                         (d / "_previous").mkdir(exist_ok=True)
-                        (d / key).rename(d / "_previous" / f"{key}-{stamp}")
+                        (d / key).rename(set_aside_name(d / "_previous", f"{key}-{stamp}"))
                     ident = {k: meta["scans"][key][k] for k in ("foot", "condition", "label")}
                     meta["scans"][key] = dict(**ident, status="pending", rescan_requested=now_iso())
                 note = str(body.get("note", "")).strip()[:500]
@@ -1530,6 +1621,7 @@ def make_handler(web_dir: Path = WEB_DIR, data_dir: Path = DATA_DIR, local_check
                 ident = {k: meta["scans"][key][k] for k in ("foot", "condition", "label")}
                 if rest[2] == "start" and len(rest) == 3 and method == "POST":
                     self.require_token(meta)
+                    self.require_rescan_scan(meta, key)
                     shutil.rmtree(scan_dir, ignore_errors=True)
                     scan_dir.mkdir()
                     meta["scans"][key] = dict(**ident, status="scanning", started=now_iso())
@@ -1537,11 +1629,22 @@ def make_handler(web_dir: Path = WEB_DIR, data_dir: Path = DATA_DIR, local_check
                     return self.send_json({"ok": True})
                 if rest[2] == "frames" and len(rest) == 4:
                     if method == "PUT":
-                        self.require_token(meta)
+                        def still_open(meta=meta):
+                            self.require_token(meta)
+                            self.require_rescan_scan(meta, key)
+                            if meta["scans"][key].get("status") != "scanning":
+                                raise BadRequest("this scan is finished: start it again to send new photos")
+
+                        def still_open_now():
+                            # read again: the scan may have been finished or sent, or the link closed, while
+                            # this photo was arriving
+                            still_open(self.submission(d.name)[1])
+
+                        still_open()
                         if not scan_dir.is_dir():
                             raise BadRequest("call start before uploading frames")
                         n = int(rest[3])
-                        if self.save_jpeg(scan_dir / f"frame_{n:04d}.jpg", n, quota=d):
+                        if self.save_jpeg(scan_dir / f"frame_{n:04d}.jpg", n, quota=d, recheck=still_open_now):
                             self.send_json({"ok": True})
                         return None
                     if method == "GET" and rest[3].endswith(".jpg"):
@@ -1570,6 +1673,7 @@ def make_handler(web_dir: Path = WEB_DIR, data_dir: Path = DATA_DIR, local_check
                     return self.recon_api(method, scan_dir, rest[3:], calibration_object=False)
                 if rest[2] == "complete" and len(rest) == 3 and method == "POST":
                     self.require_token(meta)
+                    self.require_rescan_scan(meta, key)
                     body = self.json_body()
                     frames = body.get("frames", [])
                     if not isinstance(frames, list) or len(frames) > MAX_FRAMES:
@@ -2137,21 +2241,72 @@ STALE_MESSAGES = {
                "default; made again, it gets the generic insole outline (or choose the foot's own).",
     "surface": "This insole's top follows the scan's every bump, from before insoles had a smooth designed footbed "
                "(its arch measured from the scan); made again, it gets the designed top.",
+    # the headline: rolled_rescan adds what was found and the retake steps, as Make insole's refusal has them
+    "rolled": "This insole can't be downloaded: the forefoot was rolled onto one edge in the scan it was made from. "
+              "Scan this foot again.",
     None: "This insole can't be downloaded: the last attempt failed, or it no longer matches.",
 }
+# after a rolled-forefoot insole's "what was found": it was made before Make insole refused such a scan
+ROLLED_MADE_BEFORE = "It was made before Make insole refused such a scan; made again, this scan makes no insole."
+# a refused scan (rolled) whose kind of scan is prepared another way now: the new preparation may read it level
+REFUSED_PREPARED_SINCE = ("Make insole refused this scan: its forefoot read as rolled onto one edge. The way this kind "
+                          "of scan is prepared has changed since, so make the insole again to see whether it still is.")
+
+
+def _roll_in_warning(ins: dict) -> float | None:
+    """How much higher one side of the ball sat, from an insole's saved rolled-forefoot warning ("... is 9 mm
+    higher ..."), or None."""
+    for w in ins.get("warnings") or []:
+        m = re.search(r"is (\d+(?:\.\d+)?) mm higher", str(w))
+        if str(w).startswith("THE FOREFOOT WAS ROLLED ONTO ONE EDGE") and m:
+            return float(m.group(1))
+    return None
+
+
+def rolled_rescan(meta: dict, why: str | None) -> dict | None:
+    """What a capture's card says when its sole scan's forefoot was rolled onto one edge, so no insole comes from
+    it and that foot is scanned again: {"headline", "detail", "steps"}, or None. Two ways there: Make insole
+    refused the scan (its saved record has refused "rolled", make_insole), or an insole was made from it before
+    that refusal (``why`` "rolled", insole_stale_reason). Both lead with scanning again and give the same retake
+    steps (foot_prep.rolled_forefoot_words). A refusal whose kind of scan is prepared another way since is not
+    one: the new preparation may read the ball level (listed_capture offers Make insole again)."""
+    from .recon import foot_prep
+
+    ins = meta.get("insole") or {}
+    if ins.get("refused") == "rolled" and not _prepared_another_way(meta, ins):
+        return foot_prep.rolled_forefoot_words(ins.get("roll_mm"))
+    if why == "rolled":
+        words = foot_prep.rolled_forefoot_words(_roll_in_warning(ins))
+        return dict(words, headline=STALE_MESSAGES["rolled"], detail=f"{words['detail']} {ROLLED_MADE_BEFORE}")
+    return None
+
+
+def _made_from_a_rolled_forefoot(ins: dict) -> bool:
+    """Was this insole made from a sole scan whose forefoot was rolled onto one edge, before Make insole refused one
+    (foot_prep.rolled_forefoot_refusal)? Its saved warnings say so: the preparation's plausibility check warned
+    about the roll in these words from 28 Oct 2026, before any insole that is current for the preparation now
+    (foot_prep.prep_version, 25 Nov) was made. Its fill under the raised side of the ball is a wedge: posting."""
+    return any(str(w).startswith("THE FOREFOOT WAS ROLLED ONTO ONE EDGE") for w in ins.get("warnings") or [])
 
 
 def insole_stale_reason(folder: Path, meta: dict) -> str | None:
-    """Why this capture's insole is stale: "model" (the foot's model was replaced or rebuilt since), "shoe" (the
-    shoe it was cut to, a saved shoe or a shoe's scan, changed or is gone), "prep" (the way a sole scan is
-    prepared changed), "outline" (cut to the foot's outline by the old default), "surface" (its top isn't the shape
-    the studio makes now, STUDIO_SURFACE), or None (it isn't, or there's no successful insole)."""
+    """Why this capture's insole is stale: "model" (the foot's model was replaced or rebuilt since, or can't be
+    read), "prep" (the way a sole scan is prepared changed), "rolled" (made from a sole scan with a rolled forefoot,
+    which Make insole refuses now), "shoe" (the shoe it was cut to, a saved shoe or a shoe's scan, changed or is
+    gone), "outline" (cut to the foot's outline by the old default), "surface" (its top isn't the shape the studio
+    makes now, STUDIO_SURFACE), or None (it isn't, or there's no successful insole).
+
+    "rolled" says that made again no insole comes from this scan, which holds only while the model and its
+    preparation are the ones it was made from: a new model, or a new preparation, may read the ball of the foot
+    level. So those two are asked first for it; a rolled insole is stale (and not downloadable) whichever is said."""
     ins = meta.get("insole") or {}
     if not ins or "error" in ins:
         return None
     try:
         if ins.get("source") != source_stamp(insole_source(folder, meta)):
             return "model"
+        if _made_from_a_rolled_forefoot(ins):
+            return "prep" if _prepared_another_way(meta, ins) else "rolled"
         if _shoe_changed(folder, ins):
             return "shoe"
         if _prepared_another_way(meta, ins):
@@ -2169,6 +2324,21 @@ def insole_is_stale(folder: Path, meta: dict) -> bool:
     """Was this capture's model (or the shoe's it was fitted to) replaced or rebuilt after its insole was made,
     or the way a sole scan is prepared changed?"""
     return insole_stale_reason(folder, meta) is not None
+
+
+def insole_unavailable(folder: Path, meta: dict) -> str:
+    """Why this capture's insole (one was made or tried) can't be downloaded, in the words its card shows: a
+    rolled forefoot's says to scan that foot again (made again, its scan makes no insole); a failed attempt, what
+    it said; an out-of-date one, why, and to make it again."""
+    from .recon import foot_prep
+
+    ins = listed_capture(folder, meta)["insole"]
+    if ins.get("rescan"):
+        return foot_prep.rolled_forefoot_said(ins["rescan"])
+    if "error" in ins:
+        said = str(ins["error"])
+        return said[:1].upper() + said[1:]
+    return ins.get("stale_message", STALE_MESSAGES[None]) + " Make the insole again."
 
 
 def insole_downloadable(folder: Path, meta: dict) -> bool:
@@ -2237,6 +2407,28 @@ def shoe_stamp(folder: Path) -> dict:
     return dict(capture=folder.name, source=source_stamp(insole_source(folder, meta)))
 
 
+def sole_scan_read_as_standing(folder: Path, meta: dict) -> str | None:
+    """Why this capture's model can't make a footbed, or None: it is marked as a sole scan the arrival check reads
+    (completeness.CHECKED_KINDS: sole up, legs flat), but its model is a photo reconstruction, not an imported one.
+    A photo reconstruction is read as a foot standing on the mat (insole.from_scan), never prepared as the kind of
+    sole scan it is, so the kind's preparation never measures the two sides of the ball and the rolled-forefoot
+    refusal (foot_prep.rolled_forefoot_refusal) can't be asked: a forefoot rolled onto one edge would be filled
+    under its raised side, a wedge (posting), which a first fit never has. No studio page makes such a capture
+    (only the API takes a scan_kind with a photo method), so this refuses it rather than guessing."""
+    from .recon import completeness
+
+    kind = meta.get("scan_kind") or "foot"
+    if kind not in completeness.CHECKED_KINDS:
+        return None
+    if meta.get("method") == "imported_mesh" and (folder / "mesh.ply").is_file():
+        return None
+    if not (folder / "recon" / "mesh.ply").is_file():
+        return None  # no model at all: the caller says so
+    return (f"this capture is marked as a {KIND_LABELS[kind]}, and only a sole scan imported from a scanning app is "
+            "read as one and checked for a forefoot rolled onto one edge (which would put a wedge under the raised "
+            "side: posting, which a first fit never has). Import the sole scan instead")
+
+
 def make_insole(folder: Path, meta: dict, length_mm: float | None = None, shoe: Path | None = None,
                 saved: tuple[str, dict, str | None] | None = None, foot_outline: bool = False,
                 build: str = STUDIO_BUILD) -> dict:
@@ -2261,6 +2453,9 @@ def make_insole(folder: Path, meta: dict, length_mm: float | None = None, shoe: 
     foot = meta["foot"]
     if build not in insole_mod.BUILDS:
         return dict(error=f"unknown build {build!r}: one of {', '.join(insole_mod.BUILDS)}")
+    unread = sole_scan_read_as_standing(folder, meta)
+    if unread:
+        return dict(error=f"no insole is made from this model: {unread}.")
     stamp = source_stamp(insole_source(folder, meta))
     # the studio makes the designed top (a smooth standard footbed, the arch measured from the scan): the scan top
     # carried every bump of the phone's model (docs/insole.md, "The top's shape")
@@ -2294,6 +2489,14 @@ def make_insole(folder: Path, meta: dict, length_mm: float | None = None, shoe: 
             source = "footscan photo reconstruction"
         else:
             return dict(error="this capture has no 3D model yet: build it (3D model) or import one first")
+    except foot_prep.RolledForefootError as e:
+        # said in words, and kept as a reason the studio reads (rolled_rescan): made again, this scan makes no
+        # insole, so the library offers no Make insole for it and says to scan that foot again. ``prep``: a new
+        # preparation may read the ball level, and then Make insole is offered again. ``roll_mm`` as measured, not
+        # rounded: the card and the download's 409 word it again (rolled_rescan), and must say the same mm as this
+        # error (9.46 mm prints "9"; rounded first to 9.5 it would print "10")
+        return dict(error=str(e), refused="rolled", roll_mm=e.roll_mm,
+                    prep=foot_prep.prep_version(meta.get("scan_kind")))
     except (ValueError, insole_mod.InsoleError) as e:  # (a ShoeError is a ValueError)
         return dict(error=str(e))
     except Exception as e:  # noqa: BLE001 - an unreadable or broken model is reported, never a crash
@@ -2412,6 +2615,9 @@ def make_clog(folder: Path, meta: dict, choices: dict | None = None, trials: boo
 
     foot = meta["foot"]
     choices = dict(choices or {})
+    unread = sole_scan_read_as_standing(folder, meta)
+    if unread:  # the scan, not the choices: as footwear.unfit_for_a_footbed, no earlier shoe from it is kept
+        return dict(error=f"no shoe is made from this model: its footbed is the first-fit insole's, and {unread}.")
     stamp = source_stamp(insole_source(folder, meta))
     try:
         params = footwear_choices.params_from(choices)
@@ -2497,10 +2703,10 @@ def other_scans(captures_dir: Path, meta: dict) -> list[dict]:
     completeness.against_others.
 
     Scans kept from before this check have no measures yet, and ones prepared another way (their
-    ``measured_as`` isn't foot_prep.prep_version(kind)) have stale ones: they're measured now and the measures
+    ``measured_as`` isn't completeness.measure_version(kind)) have stale ones: they're measured now and the measures
     saved with them. One the check finds incomplete itself is passed over for the next newest (compared
     with a scan that's short itself, a short scan would pass)."""
-    from .recon import completeness, foot_prep
+    from .recon import completeness
 
     newest: dict[str, dict] = {}
     for m in list_captures(captures_dir):  # newest first
@@ -2511,7 +2717,7 @@ def other_scans(captures_dir: Path, meta: dict) -> list[dict]:
         if m.get("status") != "complete" or not (folder / "mesh.ply").is_file():
             continue
         c = m.get("completeness")
-        version = foot_prep.prep_version(m.get("scan_kind"))
+        version = completeness.measure_version(m.get("scan_kind"))
         if c and "error" in c and c.get("measured_as") == version:
             continue  # couldn't be measured this way before: not tried again on every upload
         if not c or "measures" not in c or c["measures"].get("measured_as") != version:
@@ -2556,7 +2762,8 @@ def check_completeness(captures_dir: Path, folder: Path, meta: dict, second_look
     Returns {"measures", "problems", "notes", "checked"}. Any problem (plain words, each ending with what to do)
     means the scan is refused; a note (completeness.notes) is kept with it and refuses nothing. A scan whose preparation fails can't make an insole either: refused too.
     If the check itself breaks, it says so under "error" and refuses nothing (Make insole then reports
-    the scan's trouble in full).
+    the scan's trouble in full), except what the preparation already found when only the measuring broke
+    (completeness.from_prep): those are refused as usual, under "problems" beside the "error".
 
     ``second_look``: where the studio was started with --check-scans-with-claude, a scan that passes all of
     that is then looked at by Claude (``second_look.look(placed, scanned, measures, info, kind)``; the
@@ -2568,6 +2775,7 @@ def check_completeness(captures_dir: Path, folder: Path, meta: dict, second_look
 
     if not _checked(meta):
         return None
+    info = None
     try:
         placed, info = _prepare_imported(folder, meta)
         measures = completeness.measure(placed, meta.get("scan_kind"))
@@ -2575,8 +2783,13 @@ def check_completeness(captures_dir: Path, folder: Path, meta: dict, second_look
         return dict(problems=[f"THE STUDIO COULDN'T FIND THE WHOLE FOOT: {e} Scan again with the whole foot in view."],
                     checked=now_iso())
     except Exception as e:  # noqa: BLE001 - our own failure never blocks a scan
-        return dict(error=f"the completeness check couldn't run ({type(e).__name__}: {e})",
-                    measured_as=foot_prep.prep_version(meta.get("scan_kind")), checked=now_iso())
+        out = dict(error=f"the completeness check couldn't run ({type(e).__name__}: {e})",
+                   measured_as=completeness.measure_version(meta.get("scan_kind")), checked=now_iso())
+        # The preparation ran and only the measuring broke: what the preparation found (a rolled forefoot, a torn
+        # edge, the heel's underside missing) is still known, and still refuses the scan.
+        if info is not None and (refused := completeness.from_prep(info)):
+            out["problems"] = refused
+        return out
     problems = completeness.refusals(measures, info) + completeness.against_others(measures, other_scans(captures_dir, meta))
     out = dict(measures=measures, problems=problems, notes=completeness.notes(measures), checked=now_iso())
     if second_look is not None and not problems:
@@ -2676,8 +2889,20 @@ def listed_capture(folder: Path, meta: dict) -> dict:
     meta = dict(meta)
     meta.pop("frames", None)
     why = insole_stale_reason(folder, meta) if meta.get("insole") else None
+    rescan = rolled_rescan(meta, why) if meta.get("insole") else None
     if why:
         meta["insole"] = {**meta["insole"], "stale": True, "stale_reason": why, "stale_message": STALE_MESSAGES[why]}
+    if rescan:
+        from .recon import foot_prep
+
+        meta["insole"] = {**meta["insole"], "rescan": rescan}
+        if why == "rolled":
+            meta["insole"]["stale_message"] = foot_prep.rolled_forefoot_said(rescan)
+    elif (meta.get("insole") or {}).get("refused") == "rolled":  # prepared another way since: try it again
+        # still no insole (the error), but out of date like one whose preparation changed: the library counts it to
+        # make again (and Make the out-of-date ones again makes it), not as failed
+        meta["insole"] = {**{k: v for k, v in meta["insole"].items() if k != "refused"}, "error": REFUSED_PREPARED_SINCE,
+                          "stale": True, "stale_reason": "prep", "stale_message": REFUSED_PREPARED_SINCE}
     if meta.get("clog") and clog_is_stale(folder, meta):
         meta["clog"] = {**meta["clog"], "stale": True}
     return meta
@@ -2891,14 +3116,22 @@ def _second_look_by_claude(placed, scanned, measures, info, kind):
     return second_look.look(placed, scanned, measures, info, kind)
 
 
+# The public site stays noindex (CLAUDE.md, deployment rules): on the internet, search engines are always told to
+# stay out, and asking otherwise stops the studio before it starts.
+PUBLIC_INDEXING_REFUSED = ("--allow-indexing can't be used with --public: the public site always stays hidden from "
+                           "search engines (noindex). Start it without --allow-indexing.")
+
+
 def serve(host: str = "127.0.0.1", port: int = 8765, https: bool = False, public: bool = False,
           data_dir: Path | None = None, allow_indexing: bool | None = None,
           describe_with_claude: bool = False, check_scans_with_claude: bool = False) -> None:
     """Run the site. ``public``: reachable from the internet through a tunnel or
     proxy, so nothing is trusted for being "local" and only the studio key
-    opens the studio. ``describe_with_claude``: a description of a shoe typed in
-    the studio is sent to Anthropic's API to be read into settings (the typed
-    words only; footwear_choices.py); without it, it is read on this computer.
+    opens the studio, and search engines are kept out (``allow_indexing`` True
+    with it is refused: PUBLIC_INDEXING_REFUSED). ``describe_with_claude``: a
+    description of a shoe typed in the studio is sent to Anthropic's API to be
+    read into settings (the typed words only; footwear_choices.py); without it,
+    it is read on this computer.
     ``check_scans_with_claude``: each sole scan that passes the studio's own checks
     on arrival is drawn from all sides and the pictures, with its measures, sent
     to Anthropic's API for Claude to say keep or scan again (second_look.py)."""
@@ -2907,12 +3140,14 @@ def serve(host: str = "127.0.0.1", port: int = 8765, https: bool = False, public
                           f"runs as Local Service). Start footscan serve{' --https' if https else ''} once as "
                           f"yourself to make it, then start the service.")
 
+    if public and allow_indexing:  # first: refused before anything is written (.studio_key, .certs)
+        raise SystemExit(PUBLIC_INDEXING_REFUSED)
     try:
         studio_key = load_studio_key(ROOT / ".studio_key")
     except PermissionError:
         raise read_only_checkout(ROOT / ".studio_key") from None
     if allow_indexing is None:
-        allow_indexing = not public  # on the internet, hidden from search engines unless asked otherwise
+        allow_indexing = not public  # on the internet, always hidden from search engines
     cert_fp = None
     if https:
         try:
@@ -2930,7 +3165,7 @@ def serve(host: str = "127.0.0.1", port: int = 8765, https: bool = False, public
                            secure_cookie=https or public, local_check=never_local if public else is_loopback,
                            allow_indexing=allow_indexing, public=public, cert_fingerprint=cert_fp,
                            describe_with_claude=describe_with_claude,
-                           second_look=_second_look_by_claude if check_scans_with_claude else None)
+                           second_look=_second_look_by_claude if check_scans_with_claude else None, tls=https)
     ctx = None
     if https:
         ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)

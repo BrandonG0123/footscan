@@ -1,0 +1,66 @@
+// docs/SAFETY.md requirement 1: no sport until a podiatrist, sports-medicine physician, physical therapist or
+// certified athletic trainer has reviewed the insole and signed its summary sheet. The pages a person reads say so.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+
+const read = (p) => readFileSync(new URL(`../../${p}`, import.meta.url), "utf8").replace(/\s+/g, " ");
+const PAGES = ["web/index.html", "web/care.html", "web/assets/layout.js", "web/assets/insole-page.js", "web/studio/project.html"];
+
+for (const page of PAGES) {
+  test(`${page} names a certified athletic trainer, never an uncertified one, and says the summary sheet is signed`, () => {
+    const text = read(page);
+    assert.match(text, /certified athletic trainer/);
+    assert.doesNotMatch(text, /(?<!certified )athletic trainer/);
+    assert.match(text, /sign(s|ed)? (its|the) summary sheet|to sign\. No sign-off, no sport/);
+  });
+}
+
+test("the scan page's sport tick and its after-sending steps both say the summary sheet gets signed", () => {
+  const text = read("web/index.html");
+  assert.equal(text.match(/sign its summary sheet|signs its summary sheet/g)?.length, 2);
+});
+
+// docs/SAFETY.md requirement 2: the break-in includes a skin check after every wear and stopping on new pain. Every
+// short break-in line a person reads before wearing something says both, not only "a little at a time".
+for (const page of ["web/index.html", "web/assets/break-in.js", "web/assets/captures-page.js"]) {
+  test(`${page}'s break-in line says to check the skin after each wear and to stop on new pain`, () => {
+    const text = read(page);
+    assert.match(text, /BREAK_IN_HTML|safetyNote\(|check (my|the) skin|Check the skin/);
+    if (!/BREAK_IN_HTML|safetyNote\(/.test(text) || page.endsWith("break-in.js")) {
+      assert.match(text, /(check (my|the) skin|Check the skin)/i);
+      assert.match(text, /new pain/);
+    }
+  });
+}
+
+// On a phone the safety strip shows only its short line: that line alone still carries requirement 1 (no sport
+// until the summary sheet is signed), not just "see a doctor".
+test("the phone's short safety strip on the customer pages says no sport until a clinician signs the summary sheet", () => {
+  const short = read("web/assets/layout.js").match(/<span class="strip-short">\$\{(.*?)\}<\/span>/)?.[1];
+  assert.ok(short, "strip-short line not found");
+  const customer = short.split(":").at(-1);
+  assert.match(customer, /No sport until a clinician signs the summary sheet/);
+  assert.doesNotMatch(customer, /before sport/);
+});
+
+// The footer on every page and the scan page's "What happens now" steps carry the short break-in too: each names
+// the skin check and the stop signs, not only "stop if anything hurts".
+test("the footer's and the done page's break-in lines say to check the skin and name the stop signs", () => {
+  const footer = read("web/assets/layout.js").match(/footer\.innerHTML = `(.*?)`;/)?.[1];
+  const done = read("web/index.html").match(/<section class="view" id="v-done"(.*?)<\/section>/)?.[1];
+  for (const [name, text] of [["footer", footer], ["done page", done]]) {
+    assert.ok(text, `${name} not found`);
+    assert.match(text, /check your skin after each wear/, name);
+    assert.match(text, /new pain, numbness or tingling, or a red mark still there the next day/, name);
+    assert.doesNotMatch(text, /stop if anything hurts/, name);
+  }
+});
+
+// The person ticks the sport box as their own promise ("I will have ... check it"), not as a promise made for them
+// by someone else ("a foot doctor will check it").
+test("the scan page's sport tick is the person's own promise to have it checked and the sheet signed", () => {
+  const tick = read("web/index.html").match(/name="clinician_review">(.*?)<\/label>/)?.[1];
+  assert.ok(tick, "sport tick not found");
+  assert.match(tick.replace(/<\/?strong>/g, ""), /Before I play sport in it, I will have a foot doctor \(a podiatrist\), a sports doctor, a physical therapist or a certified athletic trainer check it and sign its summary sheet\. No signed sheet, no sport\./);
+});

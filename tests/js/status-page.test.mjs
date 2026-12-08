@@ -34,6 +34,35 @@ test("a nearly full disk, insoles to make again and Claude on without a key are 
   assert.match(n[2], /no ANTHROPIC_API_KEY/);
 });
 
+test("insoles from rolled forefoots' scans are said apart: scan that foot again, never make them again", () => {
+  const st = structuredClone(OK);
+  st.data.insoles_to_scan_again = 1;
+  const n = notes(st);
+  assert.equal(n.length, 1);
+  assert.match(n[0], /^1 insole can't be downloaded: .*rolled onto one edge, so scan that foot again \(the old scan stays in the library\)/);
+  assert.ok(!n[0].includes("made again"));
+});
+
+test("sole scans Make insole refused are counted apart from insoles: to take again, or to make again once prepared another way", () => {
+  const st = structuredClone(OK);
+  st.data.scans_to_take_again = 1;
+  let n = notes(st);
+  assert.equal(n.length, 1);
+  assert.match(n[0], /^1 sole scan made no insole: .*rolled onto one edge, so scan that foot again/);
+  assert.ok(!n[0].includes("insole can't be downloaded"));
+  st.data.scans_to_take_again = 0;
+  st.data.scans_to_make_again = 2;
+  n = notes(st);
+  assert.equal(n.length, 1);
+  assert.match(n[0], /^2 sole scans Make insole refused are prepared another way since: make the insole again/);
+  Object.assign(st, { started: "2026-11-25T08:00:00", up_s: 60, python: "3.12", system: "Windows 11", sole_scan_preparation: "x",
+    search_engines: "kept out (noindex)", address: { host: "127.0.0.1", port: 8766, https: false, public: false, phones_can_connect: false, tailscale: [] } });
+  Object.assign(st.data, { folder: "d", captures: 3, sole_scans: 3, insoles: 2, scans_to_take_again: 1, shoes_saved: 0, submissions: 0 });
+  const html = statusHtml(st);
+  assert.match(html, /Sole scans<\/dt><dd>3 \(1 to take again\) \(<a href="\/studio\/captures.html\?attention=1">2 to make the insole again<\/a>\)/);
+  assert.match(html, /Insoles<\/dt><dd>2<\/dd>/);
+});
+
 test("an app turned away for a wrong key since it last got in is told to scan the connect code again", () => {
   const reached = { at: "2026-11-25T09:00:00", address: "100.101.1.2", network: "Tailscale", asked: "connection test" };
   const wrong = { at: "2026-11-25T09:30:00", address: "192.168.11.40", network: "home network", asked: "connection test" };

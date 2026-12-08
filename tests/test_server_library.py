@@ -314,3 +314,28 @@ def test_a_captures_notes_can_be_changed_afterwards_and_nothing_else_moves(serve
     assert call(f"{op}/api/captures/{cid}/notes", "PUT", {"notes": "x" * 2001})[0] == 400
     assert call(f"{phone}/api/captures/{cid}/notes", "PUT", {"notes": "from the Wi-Fi"})[0] == 403
     assert body(call(f"{op}/api/captures/{cid}"))["notes"] == "Adidas tennis sock, standing"
+
+
+def test_one_picture_asked_for_twice_at_once_is_drawn_once(tmp_path, monkeypatch):
+    import threading
+    import time
+
+    from footscan import thumbnails
+
+    model = tmp_path / "mesh.ply"
+    model.write_bytes(b"a model")
+    drawn = []
+
+    def draw(path, up="y"):
+        drawn.append(path)
+        time.sleep(0.3)  # long enough for the second request to arrive while this one draws
+        return PNG
+
+    monkeypatch.setattr(thumbnails, "draw", draw)
+    pics = []
+    asks = [threading.Thread(target=lambda: pics.append(thumbnails.thumbnail(tmp_path, model))) for _ in range(2)]
+    for t in asks:
+        t.start()
+    for t in asks:
+        t.join()
+    assert len(drawn) == 1 and pics[0] == pics[1] and pics[0].read_bytes() == PNG

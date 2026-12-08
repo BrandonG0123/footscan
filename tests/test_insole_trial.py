@@ -76,6 +76,12 @@ def test_footscan_insole_trial_writes_the_piece_and_says_never_to_stand_on_it(tm
     assert cli.main(["insole", str(foot), "--foot", "right", "-o", str(out), "--length", "275", "--trial"]) == 0
     said = capsys.readouterr().out
     assert "arch trial:" in said and "print it first, the same way, at 100%" in said
+    # the last line is the break-in in short (docs/SAFETY.md requirement 2): day 15 sport row and skin check signs
+    last = said.strip().splitlines()[-1]
+    for must in ("NOT A MEDICAL DEVICE", "walking only for 14 days", "sport only from day 15", "signed",
+                 "short, low-intensity session", "redness not faded after 20 minutes", "blisters", "hot spots",
+                 "stop on any new pain"):
+        assert must in last, must
     for end in (".3mf", ".stl", ".txt"):
         assert (out / f"right-insole-arch-trial{end}").is_file()
     notes = (out / "right-insole-arch-trial.txt").read_text()
@@ -178,3 +184,19 @@ def test_footscan_insole_refuses_a_firm_infill_no_firmer_than_the_print(tmp_path
     assert cli.main(["insole", str(foot), "--foot", "right", "-o", str(tmp_path / "o"), "--firm-infill", "10"]) == 1
     assert "above the print's own 20%" in capsys.readouterr().err
     assert not (tmp_path / "o").exists()
+
+
+def test_footscan_insole_refuses_a_length_of_0_instead_of_ignoring_it(tmp_path, capsys):
+    foot = tmp_path / "foot.stl"
+    synth.curved_foot("right", leg=False).export(foot)
+    assert cli.main(["insole", str(foot), "--foot", "right", "-o", str(tmp_path / "o"), "--length", "0",
+                     "--shoes", str(tmp_path / "no-shoes")]) == 1
+    assert "--length 0: the shoe's insole length must be more than 0 mm" in capsys.readouterr().err
+    assert not (tmp_path / "o").exists()
+
+
+def test_the_firm_infill_help_gives_the_prints_own_infill_from_the_code(monkeypatch, capsys):
+    monkeypatch.setattr(insole, "FIRM_ABOVE_PCT", 30)
+    with pytest.raises(SystemExit):
+        cli.main(["insole", "--help"])
+    assert "above the print's own 30%" in " ".join(capsys.readouterr().out.split())

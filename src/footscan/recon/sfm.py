@@ -70,7 +70,8 @@ class SfmConfig:
     # The lens centre is rarely exactly mid-image. With photos from all round
     # (and the phone at varying tilts) it is well determined in the final
     # adjustment, and leaving it fixed at the middle biased camera positions
-    # by ~2 mm on test scenes. The report flags a centre that wanders far.
+    # by ~2 mm on the SYNTHETIC test scenes (rendered by the test suite). The
+    # report flags a centre that wanders far.
     refine_principal_point: bool = True
 
 
@@ -133,10 +134,13 @@ def run(image_dir: Path, names: list[str], work: Path, config: SfmConfig = SfmCo
     options.multiple_models = True
     # Lens: hold distortion and the lens centre fixed while photos are being
     # placed, and solve them once at the end with every photo in. Solving
-    # them from the first two photos alone is badly underdetermined: on a
-    # real iPhone capture it produced distortion of k1 = 0.7, k2 = -2.0 (a
-    # phone's video frames are close to distortion-free) and then no other
-    # photo could be placed (2 of 114). Fixed, the same capture placed 38.
+    # them from the first two photos alone is badly underdetermined: on the
+    # first real iPhone capture (114 frames of a shoe on a black desk, no mat,
+    # 2026-09-25, solved 2026-10-05; docs/phase2-reconstruction.md, "First
+    # contact with real photos") it produced distortion of k1 = 0.7,
+    # k2 = -2.0 (a phone's video frames are close to distortion-free) and then
+    # no other photo could be placed (2 of 114). Fixed, the same capture placed
+    # 38 (that doc's table says 40; which run each count is from isn't recorded).
     options.ba_refine_principal_point = False
     options.ba_refine_extra_params = False
     log("COLMAP: solving camera positions (bundle adjustment)")

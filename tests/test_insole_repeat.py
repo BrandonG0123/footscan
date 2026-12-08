@@ -4,6 +4,8 @@ compared insole against insole. All shapes here are SYNTHETIC (tests/synth.py)."
 import json
 import time
 import zipfile
+from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -64,6 +66,25 @@ def test_same_scan_names_a_file_that_differs(sole_up_file, tmp_path, monkeypatch
     monkeypatch.setattr(rep, "file_hashes", one_differs)
     r = rep.same_scan(rep.scan_from(sole_up_file, foot="right"), tmp_path, runs=2, length_mm=270.0)
     assert not r["same"] and r["differ"] == ["insole.json"] and r["files"]["insole.json"] == ["run 0", "run 1"]
+
+
+def test_a_kept_folder_from_an_earlier_run_is_emptied_so_old_files_are_not_compared(sole_up_file, tmp_path, monkeypatch):
+    """footscan repeat --keep into the same folder twice: run-1 still holds a file the last run wrote and this one
+    doesn't (a template that could not be made this time). It must not be hashed as this run's."""
+    (tmp_path / "run-1").mkdir()
+    (tmp_path / "run-1" / "insole-template.pdf").write_bytes(b"from the last time")
+
+    def make_in_place(cmd, **kw):          # a stand-in for the fresh process: writes one file
+        out = Path(cmd[-1])
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "insole.3mf").write_bytes(b"")
+        return SimpleNamespace(returncode=0, stderr="")
+
+    monkeypatch.setattr(rep.subprocess, "run", make_in_place)
+    monkeypatch.setattr(rep, "shape_hash", lambda path: "shape")
+    r = rep.same_scan(rep.scan_from(sole_up_file, foot="right"), tmp_path, runs=2, length_mm=270.0)
+    assert r["same"] and list(r["files"]) == ["insole.3mf"]
+    assert not (tmp_path / "run-1" / "insole-template.pdf").exists()
 
 
 def test_a_scan_moved_on_the_mat_makes_the_same_insole(sole_up_file, made):
@@ -132,6 +153,21 @@ def test_footscan_repeat_refuses_to_compare_a_left_foot_with_a_right(sole_up_fil
     assert "compare one foot's scans" in capsys.readouterr().err
 
 
+def test_footscan_repeat_makes_no_insole_from_a_sole_scan_with_a_rolled_forefoot(sole_up_file, tmp_path, capsys):
+    """A SYNTHETIC sole-up scan whose forefoot is rolled 15 degrees onto its outer edge (test_insole's): the insole
+    would carry a wedge under it, so the command makes none and says why and how to scan again."""
+    from test_insole import _rolled_forefoot_scan
+
+    rolled = tmp_path / "rolled.obj"
+    _rolled_forefoot_scan(15.0).export(rolled)
+    assert main(["repeat", str(rolled), str(sole_up_file), "--foot", "right"]) == 1
+    said = capsys.readouterr()
+    assert said.err.startswith("footscan repeat: No insole from this scan: the forefoot was rolled onto one edge. "
+                               "Scan this foot again.")
+    assert "a first fit never adds posting or correction" in said.err and "lay a book" in said.err
+    assert "Traceback" not in said.err and not said.out
+
+
 def test_moved_keeps_the_shape():
     import trimesh
 
@@ -180,3 +216,22 @@ def test_footscan_repeat_refuses_to_compare_two_peoples_feet(tmp_path, capsys):
                                                           **({"person": person} if person else {}))))
     assert main(["repeat", str(tmp_path / "A"), str(tmp_path / "B")]) == 1
     assert "two people's feet" in capsys.readouterr().err
+
+
+def test_the_repeat_length_is_the_review_specs_shoe_length():
+    # `footscan repeat` makes insoles at one length; the review packet checks every insole against the spec's shoe
+    # length. If the two disagree, every repeat insole fails its own review on length.
+    from footscan import review
+    spec = json.loads((review.SPEC_PATH).read_text())
+    assert rep.DEFAULT_LENGTH_MM == spec["target_length_mm"] == review.DEFAULT_SPEC["target_length_mm"]
+
+
+def test_footscan_repeat_defaults_to_the_review_specs_length(monkeypatch):
+    seen = {}
+    monkeypatch.setattr("footscan.cli.cmd_repeat", lambda args: seen.setdefault("length", args.length) and 0)
+    try:
+        main(["repeat", "nowhere"])
+    except SystemExit:
+        pass
+    from footscan import review
+    assert seen.get("length") == json.loads(review.SPEC_PATH.read_text())["target_length_mm"]

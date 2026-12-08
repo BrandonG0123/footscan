@@ -26,6 +26,17 @@ export function choicesFrom(values) {
   return body;
 }
 
+/**
+ * The form's values as they are sent: a field that is switched off (the pattern's openness, on a style with no
+ * windows) is no choice. The page keeps what was typed in it, so a reading, a suggestion or the other shoe's
+ * choices laid over the form don't erase it, and it counts again once a style with windows is picked.
+ */
+export function withoutSwitchedOff(values, off = []) {
+  const out = { ...values };
+  for (const k of off) out[k] = "";
+  return out;
+}
+
 /** The form's values for choices as the studio keeps them with a shoe (the other way round from choicesFrom). */
 export function valuesFrom(choices, defaults = {}) {
   const c = { ...defaults, ...(choices || {}) };
@@ -120,12 +131,27 @@ export function shoeToRecord(shoes, clog, picked) {
 // ---- the other foot's shoe: a pair is two shoes, each made from its own foot's scan -------------------------
 
 /**
- * The other foot's shoe in the library: the most recently made one that still matches its scan, or null.
+ * Whose foot a capture is, for comparing, as the studio's people.person_of says it: "" for the owner, else the
+ * name trimmed, its spaces collapsed and in lower case ("  Ana  Lee " and "ana lee" are one person).
+ */
+export function personOf(capture) {
+  // Upper then lower case folds as Python's casefold does for the likes of ß, as studio.js's personOf does; and a
+  // final sigma, which JS lower-cases to ς at a word's end, is σ as casefold has it ("Νίκος" is "νίκοσ").
+  // Split at the spaces Python's str.split splits at, as studio.js's personOf does.
+  return String(capture?.person ?? "").replace(/[\x1c-\x1f\x85]/g, " ").trim().split(/\s+/).filter(Boolean).join(" ").toUpperCase().toLowerCase()
+    .replace(/ς/g, "σ");
+}
+
+/**
+ * The other foot's shoe in the library: the most recently made one, of the same person's other foot, that
+ * still matches its scan, or null. Another person's shoe is never a pair to this one.
  * ``captures``: the studio's list; ``capture``: the one this page is for.
  */
 export function otherShoe(captures, capture) {
   const other = capture.foot === "left" ? "right" : capture.foot === "right" ? "left" : null;
-  const made = (captures || []).filter((c) => c.foot === other && c.clog && !c.clog.error && !c.clog.stale);
+  const whose = personOf(capture);
+  const made = (captures || []).filter((c) => c.foot === other && personOf(c) === whose
+    && c.clog && !c.clog.error && !c.clog.stale);
   made.sort((a, b) => String(b.clog.made).localeCompare(String(a.clog.made)));
   return made[0] ?? null;
 }

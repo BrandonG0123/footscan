@@ -10,6 +10,7 @@ import re
 import shutil
 import sys
 import zipfile
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -165,6 +166,18 @@ def test_the_packet_gives_the_foots_own_highest_fill_only_when_it_is_past_the_ou
     assert "past the outline's edge, so not printed" not in review.packet_markdown(packet)
 
 
+def test_the_packets_tallest_edge_is_placed_from_the_heel_like_the_distances_beside_it(data):
+    """The tallest edge's place and the "measured forward of" distances beside it are both from the back of the
+    heel (at_mm), as on the summary sheet: not the bed's own x, which sits wherever the insole was laid."""
+    _only(data, "R275")
+    [p] = review.run_once(data, SPEC)
+    packet = json.loads((p / "review.json").read_text())
+    packet["insole"]["edge_beyond_heel"] = dict(max_mm=6.5, side="outer", x=120.0, at_mm=80.0,
+                                                from_mm=dict(inner=75.0, outer=67.0))
+    text = review.packet_markdown(packet)
+    assert "outer side, 80.0 mm from the heel (measured forward of 75.0 mm" in text and "x 120.0" not in text
+
+
 def test_the_packet_gives_the_arch_support_as_printed(data):
     _only(data, "R275")
     [p] = review.run_once(data, SPEC)
@@ -295,6 +308,25 @@ def test_a_second_writer_never_deletes_a_finished_packet_or_its_review(data):
     assert review.build_packet(data, folder, meta, SPEC) == p
     assert (p / "claude-review.md").read_text() == "Verdict: READY TO SLICE\n"
     assert [q.name for q in p.parent.iterdir()] == [p.name]  # no temporary folders left
+
+
+def test_a_packet_that_cannot_be_moved_into_place_says_why_and_leaves_no_temporary_folder(data, monkeypatch):
+    """A rename that fails with nothing in the way (a full disk, no permission) is that error, not a "no such
+    folder" from clearing a packet that was never there."""
+    _only(data, "R275")
+    [(folder, meta)] = review.pending(data)
+    real = Path.rename
+
+    def refuse(self, target):
+        if self.name.startswith(".") and ".part-" in self.name:
+            raise PermissionError(13, "Permission denied", str(target))
+        return real(self, target)
+
+    monkeypatch.setattr(Path, "rename", refuse)
+    with pytest.raises(PermissionError, match="Permission denied"):
+        review.build_packet(data, folder, meta, SPEC)
+    out = review.packet_dir(data, folder.name, review.review_key(meta))
+    assert not out.exists() and list(out.parent.iterdir()) == []
 
 
 def test_the_reviewer_is_handed_packets_someone_else_wrote(data):
@@ -467,6 +499,30 @@ def test_the_linux_service_restarts_and_quotes_paths_with_spaces(tmp_path):
     r = service.render("linux", tmp_path / "foot scan", tmp_path / "data")
     assert "Restart=always" in r["content"]
     assert f'ExecStart="{tmp_path / "foot scan" / ".venv" / "bin" / "footscan"}" serve' in r["content"]
+
+
+def test_the_linux_service_keeps_percent_signs_dollars_and_quotes_in_paths_as_written(tmp_path):
+    """systemd reads %x as its own specifiers and $NAME as a variable, and a quote or backslash inside a quoted
+    word as an escape: each is written so systemd reads back the path as it is."""
+    root = tmp_path / 'my "100%" $HOME\\foot'
+    content = service.render("linux", root, tmp_path / "data%h")["content"]
+    exe = str(root / ".venv" / "bin" / "footscan").replace("%", "%%").replace("$", "$$")
+    assert 'ExecStart="' + exe.replace("\\", "\\\\").replace('"', '\\"') + '" serve' in content
+    assert f"WorkingDirectory={str(root).replace('%', '%%')}\n" in content
+    assert f"StandardOutput=append:{tmp_path}/data%%h/server.log" in content
+    assert "--data " + str(tmp_path / "data%%h") in content
+
+
+def test_the_linux_user_service_doesnt_wait_on_a_system_target_it_cant_see(tmp_path):
+    """network-online.target belongs to the system manager; in a user unit After= on it does nothing."""
+    assert "network-online" not in service.render("linux", tmp_path / "f", tmp_path / "d")["content"]
+
+
+def test_pasting_the_windows_service_commands_again_leaves_one_firewall_rule(tmp_path):
+    lines = service.render("windows", tmp_path / "footscan", tmp_path / "data")["content"].splitlines()
+    remove = lines.index('Remove-NetFirewallRule -DisplayName "footscan (home Wi-Fi)" -ErrorAction SilentlyContinue')
+    add = next(i for i, ln in enumerate(lines) if ln.startswith('New-NetFirewallRule -DisplayName "footscan (home Wi-Fi)"'))
+    assert remove == add - 1
 
 
 def test_the_windows_service_opens_the_port_on_private_networks_only(tmp_path):

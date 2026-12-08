@@ -857,15 +857,26 @@ def _orient_and_trim(placed, info, trim_mm, heel_by: str = "leg", track: list | 
     back = V[V[:, 1] < V[:, 1].min() + HEEL_BACK_SHARE * np.ptp(V[:, 1])]
     info["heel_back_above_floor_mm"] = round(float(back[:, 2].min()), 1)
     # Object Capture's models are closed: open edges near the floor are a part of the foot that's missing
-    import trimesh
-
-    e = placed.edges_sorted[trimesh.grouping.group_rows(placed.edges_sorted, require_count=1)]
-    low = V[e][:, :, 2].max(axis=1) < OPEN_EDGE_BELOW_MM
-    info["open_edges_near_floor_mm"] = round(float(np.linalg.norm(V[e[low, 0]] - V[e[low, 1]], axis=1).sum()), 0)
+    info["open_edges_near_floor_mm"] = round(_open_edges_below(placed, OPEN_EDGE_BELOW_MM), 0)
     sides = _ball_sides(placed)
     if sides is not None:
         info["ball_sides_above_floor_mm"] = dict(minus_x=round(sides[0], 1), plus_x=round(sides[1], 1))
     return placed
+
+
+def _open_edges_below(mesh, z_mm: float) -> float:
+    """How much open edge (edges with a triangle on one side only) the mesh has below the height ``z_mm`` (mm).
+
+    All of an edge whose ends are both below, none of one whose ends are both above, and of an edge that
+    crosses that height the share of it below: a long edge running up a torn side counts for its low part."""
+    import trimesh
+
+    V = np.asarray(mesh.vertices)
+    e = mesh.edges_sorted[trimesh.grouping.group_rows(mesh.edges_sorted, require_count=1)]
+    za, zb = V[e[:, 0], 2], V[e[:, 1], 2]
+    lo, hi = np.minimum(za, zb), np.maximum(za, zb)
+    below = np.clip((z_mm - lo) / np.maximum(hi - lo, 1e-9), 0.0, 1.0)
+    return float((np.linalg.norm(V[e[:, 0]] - V[e[:, 1]], axis=1) * below).sum())
 
 
 BALL_FROM, BALL_TO = 0.60, 0.75  # share of the length from the heel: the ball of the foot (the metatarsal heads)
@@ -960,7 +971,8 @@ def prepare_sole_up(mesh, up: str = "y", trim_mm: float | None = LEG_TRIM_MM, fo
        down and the shin stands up from it, as if standing (but unloaded).
     2. Keep the bottom ``SOLE_UP_KEEP_MM`` (the foot and some shin; the rest
        of the leg goes), or less if a bed is found nearer (``_bed_height``),
-       and the biggest connected piece.
+       and the biggest connected piece (of several large ones, the one that looks like ``foot``:
+       ``_finish_unloaded``).
     3. Rest it on a flat floor (``rest_on_hull``): the heel and the ball of
        the foot touch, the arch stays as high as it was scanned; then stand
        it on the tripod (the heel and both sides of the ball, ``_settle_floor``).
@@ -983,10 +995,13 @@ def prepare_sole_up(mesh, up: str = "y", trim_mm: float | None = LEG_TRIM_MM, fo
         info["bed_found_mm"] = round(bed, 1)
     m.update_faces(m.triangles_center[:, 2] < keep)
     m.remove_unreferenced_vertices()
-    return _finish_unloaded(m, info, track, trim_mm)
+    return _finish_unloaded(m, info, track, trim_mm, foot)
 
 
-def _finish_unloaded(m, info, track, trim_mm):
+UNLOADED_OTHER_PIECE = 0.2  # a second piece at least this share of the biggest's area: more than stray bits
+
+
+def _finish_unloaded(m, info, track, trim_mm, foot: str | None = None):
     """An unloaded foot already turned sole-down, leg up: the rest of a sole scan's preparation.
 
     Split into 2 mm triangles (after any cuts: what's cut needn't be), keep
@@ -994,11 +1009,82 @@ def _finish_unloaded(m, info, track, trim_mm):
     (``rest_on_hull(by="contact")``), then stand it on the tripod (heel and both sides of the ball), turn the
     toes to +y, lay toes that hang up flat (``_lay_toes_flat``), centre it and
     trim the leg.
+
+    With more than one large piece (each at least ``UNLOADED_OTHER_PIECE`` of the biggest: both feet, or a foot
+    and part of the bed), the biggest isn't simply taken (until 5 Dec 2026 it was, with a warning, and never
+    refused): each is prepared as above and the one whose arch is on ``foot``'s inner side (``_looks_like``) is
+    kept, as with two foam prints. When no single piece looks like ``foot``, ``pieces_unclear`` is set, so that the
+    studio refuses the scan on arrival (completeness.from_prep), if the biggest piece could be the wrong foot: more
+    than one piece looks like ``foot`` (which is this foot?), the biggest looks like the other foot, or two or more
+    pieces are foot-sized (``completeness.foot_sized``: the arrival check's length and width limits). Both feet of
+    someone with very flat feet read level, so neither says which foot it is: two foot-sized pieces are refused
+    whatever their arches say, unless there are exactly two pieces, the biggest reads level and the other reads as
+    the other foot (then the biggest is this foot, kept with a warning). Only one foot-sized piece (a flat foot beside part of the bed)
+    is no reason to refuse: the biggest is kept with a warning to check it is this foot. (Make insole doesn't refuse: it keeps the
+    biggest and warns, and the warning says not to print it when the arrival check would refuse.)
     """
     m = _densify(m, info)
-    m, other = _largest_piece(m)
-    if other > 0.2:
-        info["pieces_warning"] = "the scan had more than one large piece; the biggest was used"
+    largest, other = _largest_piece(m)
+    if other <= UNLOADED_OTHER_PIECE:
+        return _place_unloaded(largest, info, track, trim_mm)
+    pieces = _pieces(m)
+    results, failed = [], None
+    for mask, area in pieces:
+        if area < UNLOADED_OTHER_PIECE * pieces[0][1]:
+            break
+        piece = m.copy()
+        piece.update_faces(mask)
+        piece.remove_unreferenced_vertices()
+        try:
+            placed, pinfo = _place_unloaded(piece, dict(info), [track[0].copy()], trim_mm)
+        except FootPrepError as e:  # a piece that can't stand as a foot (part of the bed) isn't this foot
+            failed = failed or e
+            continue
+        results.append((placed, pinfo, _looks_like(placed)))
+    if not results:
+        raise failed
+    match = [r for r in results if foot in ("left", "right") and r[2] == foot]
+    if len(match) == 1:
+        placed, pinfo, _ = match[0]
+        pinfo["pieces_note"] = f"the scan had more than one large piece: used the one that looks like a {foot} foot"
+        return placed, pinfo
+    placed, pinfo, looks = results[0]
+    other_foot = {"left": "right", "right": "left"}.get(foot)
+    # The biggest reads level (a flat foot) and the one other piece reads as the other foot: then the biggest is this
+    # one, even with two foot-sized pieces.
+    # Exactly two pieces: with a third, two read as the other foot, so something besides the two feet is in the scan.
+    told_apart = (other_foot is not None and looks is None and len(results) == 2
+                  and results[1][2] == other_foot)
+    feet = sum(_foot_sized(r[0]) for r in results)
+    if len(match) > 1 or (other_foot is not None and looks == other_foot) or (feet > 1 and not told_apart):
+        pinfo["pieces_unclear"] = True
+        pinfo["pieces_warning"] = ("the scan had more than one large piece that could be a foot and it isn't clear "
+                                   f"which is the {foot or 'chosen'} foot: the biggest was used, and it may be the "
+                                   "wrong foot. Don't print this insole. Scan again with only this foot in view")
+    elif told_apart:
+        pinfo["pieces_warning"] = (f"the scan had more than one large piece: the others look like a {other_foot} foot "
+                                   "and the biggest's arch reads level, so the biggest was used. Check the outline "
+                                   "is this foot; next time scan with only this foot in view")
+    else:
+        pinfo["pieces_warning"] = ("the scan had more than one large piece, no more than one of them the size of a "
+                                   "foot (the rest may be part of the bed): the biggest was used. Check the outline "
+                                   "is this foot; next time scan with only this foot in view")
+    return placed, pinfo
+
+
+def _foot_sized(placed) -> bool:
+    """Is a prepared piece's outline the size of one adult foot (``completeness.foot_sized``)? A piece whose outline
+    can't be measured (almost nothing of it near the floor, too small to have a length, an outline shapely can't
+    work with) isn't."""
+    try:
+        return completeness.foot_sized(*completeness.outline_size(placed))
+    except Exception:  # any failure to measure the outline counts as not foot-sized, not a failed preparation
+        return False
+
+
+def _place_unloaded(m, info, track, trim_mm):
+    """One piece of an unloaded sole scan (split, sole down): speckle out, rested, stood on the tripod, toes to +y,
+    toes laid flat, centred, the leg trimmed (``_finish_unloaded``'s steps after the piece is chosen)."""
     m = _denoise(m, info)
     placed, tip, T = rest_on_hull(m, by="contact")
     T = _settle_floor(placed, info, unloaded=True) @ T
@@ -1125,7 +1211,7 @@ def prepare_sole_hanging(mesh, up: str = "y", trim_mm: float | None = LEG_TRIM_M
     m.update_faces(m.triangles_center[:, 2] < SOLE_UP_KEEP_MM)
     m.remove_unreferenced_vertices()
     m = _one_foot(m, foot, info)
-    return _finish_unloaded(m, info, track, trim_mm)
+    return _finish_unloaded(m, info, track, trim_mm, foot)
 
 
 # Legs flat, both legs lie on the bed, so a box drawn loosely takes in both feet; side by side they often
@@ -1422,13 +1508,14 @@ def prepare_impression(mesh, up: str = "y", trim_mm: float | None = LEG_TRIM_MM,
         raise FootPrepError("nothing below the foam's top faces up like the bottom of a print")
     candidates = [up_area[0]] + [p for p in up_area[1:2] if p[1] > 0.4 * up_area[0][1]]
 
-    results = []
+    results, biggest_print = [], 0.0
     for mask, _area in candidates:
         piece = m.copy()
         piece.update_faces(mask)
         piece.remove_unreferenced_vertices()
         pinfo = dict(info)
         piece = _densify(piece, pinfo)  # only the print: the box and the table aren't needed in detail
+        biggest_print = max(biggest_print, float(piece.area))
         if piece.area < PRINT_MIN_AREA_MM2:
             continue
         piece.invert()  # the print's surface faces up out of the foam; the sole it holds faces down
@@ -1446,7 +1533,7 @@ def prepare_impression(mesh, up: str = "y", trim_mm: float | None = LEG_TRIM_MM,
         placed = _orient_and_trim(placed, pinfo, trim_mm, heel_by="width", track=ptrack)
         results.append((placed, pinfo, _looks_like(placed)))
     if not results:
-        raise FootPrepError(f"the print is only {m.area / 100:.0f} cm2 of surface: too small for a foot print. "
+        raise FootPrepError(f"the print is only {biggest_print / 100:.0f} cm2 of surface: too small for a foot print. "
                             "If there is a print in the scan, scan again closer and in brighter light")
 
     placed, info, looks = results[0]
@@ -1514,13 +1601,67 @@ def _lid(mesh, trim_mm: float):
     return trimesh.util.concatenate([mesh, *lids]) if lids else mesh
 
 
-def insole_from_object_capture(mesh, foot: str, up: str = "y", params=None, kind: str = "foot"):
-    """Object Capture scan (a foot, a sole-up foot or a foam print) -> first-fit insole, with the prep decisions in its report."""
+# What Make insole says about a sole scan whose forefoot was rolled onto one edge. It leads with what to do; then
+# what was found and why it stops the insole; then the arrival check's retake steps (completeness.RETAKE_STEPS).
+# The studio shows the three parts apart; joined (``rolled_forefoot_said``), they are the refusal's text.
+ROLLED_HEADLINE = "No insole from this scan: the forefoot was rolled onto one edge. Scan this foot again."
+
+
+def rolled_forefoot_words(roll_mm: float | None = None) -> dict:
+    """{"headline", "detail", "steps"} for a sole scan with its forefoot rolled onto one edge, ``roll_mm`` how much
+    higher one side of the ball sat (completeness.ball_roll_mm; None: not known). The detail keeps the safety
+    reason in full: a first fit never adds posting or correction (docs/SAFETY.md)."""
+    side = ("One side of the ball of the foot was higher than the other" if roll_mm is None
+            else f"One side of the ball of the foot is {roll_mm:.0f} mm higher than the other")
+    return dict(headline=ROLLED_HEADLINE,
+                detail=side + ". Standing, both sides rest on the floor, so the insole would put a wedge under the "
+                "raised side: that is posting, and a first fit never adds posting or correction.",
+                steps=completeness.retake_advice("THE FOREFOOT WAS ROLLED ONTO ONE EDGE")["steps"])
+
+
+def rolled_forefoot_said(words: dict) -> str:
+    """``rolled_forefoot_words`` (or the studio's own headline over them) as one paragraph."""
+    return f"{words['headline']} {words['detail']} Before scanning again: {' '.join(words['steps'])}"
+
+
+class RolledForefootError(FootPrepError):
+    """A sole scan whose forefoot was rolled onto one edge makes no insole: ``roll_mm`` is by how much."""
+
+    def __init__(self, message: str, roll_mm: float):
+        super().__init__(message)
+        self.roll_mm = roll_mm
+
+
+def rolled_forefoot_refusal(info: dict, kind: str) -> str | None:
+    """Why no insole is made from this prepared sole scan, or None: its forefoot was rolled onto one edge, by the
+    rule the studio's arrival check refuses such a scan by (completeness.ball_roll_mm), with its retake steps
+    (completeness.retake_advice). Only for the kinds the arrival check reads (completeness.CHECKED_KINDS).
+    Standing, both sides of the ball rest on the floor, so the insole would fill under the raised side: a wedge
+    across the forefoot, which is posting, and a first fit never adds posting or correction (docs/SAFETY.md). A
+    warning wasn't enough: the files would still be there to print."""
+    if kind not in completeness.CHECKED_KINDS:
+        return None
+    roll = completeness.ball_roll_mm(info)
+    return None if roll is None else rolled_forefoot_said(rolled_forefoot_words(roll))
+
+
+def insole_from_object_capture(mesh, foot: str, up: str = "y", params=None, kind: str = "foot",
+                               refuse_rolled: bool = True):
+    """Object Capture scan (a foot, a sole-up foot or a foam print) -> first-fit insole, with the prep decisions in its report.
+
+    A sole scan whose forefoot was rolled onto one edge makes no insole: RolledForefootError, saying why and what to do
+    next time (``rolled_forefoot_refusal``). ``refuse_rolled=False`` makes it anyway, only for callers that read the
+    scan rather than print the insole (scripts/accuracy_eval.py, scripts/second_look_eval.py) or that refuse it themselves in their own words
+    (footwear.from_scan, through footwear.unfit_for_a_footbed). The arrival check's other refusals (an end missing,
+    torn) stay warnings here (plausibility)."""
     from .. import insole
 
     if kind not in PREPARE:
         raise FootPrepError(f"kind must be one of {sorted(PREPARE)}")
     placed, info = PREPARE[kind](mesh, up, foot=foot)
+    refused = rolled_forefoot_refusal(info, kind) if refuse_rolled else None
+    if refused:
+        raise RolledForefootError(refused, completeness.ball_roll_mm(info))
     if kind in ("sole_up", "sole_hanging"):
         # relaxed in the air the toes hang up off the floor; standing they lie flat: no fill under them
         from dataclasses import replace

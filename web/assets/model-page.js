@@ -4,7 +4,7 @@
 import { ask, esc } from "./studio.js";
 
 const $ = (id) => document.getElementById(id);
-const q = new URLSearchParams(location.search);
+const q = new URLSearchParams(globalThis.location?.search ?? "");
 const capture = q.get("capture");
 const submission = q.get("submission");
 const scanKey = q.get("scan");
@@ -55,8 +55,9 @@ async function refresh() {
     // request now and then while a model builds). A refusal (no such capture, not the studio's operator) won't
     // change by asking again: shown once.
     const again = status === 0 || status >= 500;
-    $("root").innerHTML = `<div class="callout stop"><p>Couldn't ask the studio about this model: ${esc(s.error)}.
+    $("root").innerHTML = `<div class="callout stop" style="margin:0 0 16px"><p>Couldn't ask the studio about this model: ${esc(s.error)}.
       ${again ? "Asking again in a few seconds…" : ""}</p></div>`;
+    $("root-rest").innerHTML = "";
     if (again) timer = setTimeout(refresh, 5000);
     return;
   }
@@ -158,7 +159,7 @@ function calipersCard(s) {
   return `<section class="card"><h2 style="margin:0;font-size:1.2rem">Your caliper readings</h2>
     <p class="muted" style="margin:6px 0 0">Measure the printed object (see the Project page for how). With these, the dimensions are compared with the real print instead of the model, so printer error isn't counted as scan error.</p>
     <form id="caliper-form"><div class="calipers">${CALIPERS.map(([k, label, nominal]) => `
-      <div class="field"><label for="c-${k}">${esc(label)} <span class="hint">model ${nominal}</span></label>
+      <div class="field"><label for="c-${k}">${esc(label)} (mm) <span class="hint caliper-model">model ${nominal} mm</span></label>
         <input id="c-${k}" name="${k}" type="number" inputmode="decimal" step="0.01" min="1" max="300" value="${have[k] ?? ""}"></div>`).join("")}
     </div><div class="btn-row"><button class="btn secondary" type="submit">Save readings</button></div>
     <p class="hint" id="caliper-msg" role="status" style="margin:8px 0 0"></p></form>
@@ -276,11 +277,15 @@ async function importedAccuracy(c) {
   });
 }
 
-function render(s) {
-  $("root").innerHTML = buildCard(s) + (s.state === "done" ? warningsCard(s) + accuracyCard(s) + calipersCard(s) +
-    landmarksCard(s) + footCard(s) + qualityCard(s) + filesCard(s) : calipersCard(s));
+// Redrawn every 2 s while a model builds. The caliper readings sit in their own place between the two redrawn
+// parts and are drawn once, so readings typed while it builds aren't wiped (nor the field being typed in).
+export function render(s) {
+  $("root").innerHTML = buildCard(s) + (s.state === "done" ? warningsCard(s) + accuracyCard(s) : "");
+  $("root-rest").innerHTML = s.state === "done" ? landmarksCard(s) + footCard(s) + qualityCard(s) + filesCard(s) : "";
   $("btn-build")?.addEventListener("click", build);
-  $("caliper-form")?.addEventListener("submit", async (e) => {
+  if ($("caliper-form") || !calipersCard(s)) return;
+  $("calipers").innerHTML = calipersCard(s);
+  $("caliper-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const body = Object.fromEntries(new FormData(e.target));
     const [ok, out] = await ask(`${base}/calipers`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -290,4 +295,4 @@ function render(s) {
   });
 }
 
-init();
+if (typeof document !== "undefined" && document.getElementById("root")) init();

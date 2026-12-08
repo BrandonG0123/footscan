@@ -114,9 +114,12 @@ export function viewFromOrientation({ alpha, beta }, alpha0) {
   };
 }
 
+/** The coverage cell a view falls in, or null when the view has no usable angle (a sensor gave NaN). */
 export function cellFor({ azimuth, elevation }) {
   const band = BANDS.findIndex((b) => elevation >= b.min && elevation < b.max);
+  if (band < 0) return null;
   if (BANDS[band].key === "top") return "top";
+  if (!Number.isFinite(azimuth)) return null;
   return `${BANDS[band].key}-${Math.floor(wrap360(azimuth) / (360 / AZ_SECTORS)) % AZ_SECTORS}`;
 }
 
@@ -293,7 +296,8 @@ export function angularSpeed(samples, now, windowMs = 600) {
  * Bridging: if the view has turned ``bridgeDeg`` or more since the last kept
  * photo, keep one now (after only ``bridgeIntervalMs``), even in a full cell.
  * The 3-D reconstruction links photos through what neighbouring photos have
- * in common; on a real capture, gaps of 25-47 degrees between kept photos
+ * in common; on the one real capture so far (114 iPhone frames of a shoe on a desk, no mat, 2026-09-25: see
+ * docs/phase2-reconstruction.md, "First contact with real photos"), gaps of 25-47 degrees between kept photos
  * split it into pieces that couldn't be joined.
  */
 export function shouldCapture({ sharpOk, exposureOk, now, lastCaptureAt, cell, coverage, maxPerCell = 6, minIntervalMs = 600,

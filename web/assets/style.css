@@ -158,6 +158,8 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, .btn:focus-vi
 .choice .hint { grid-column: 2; }
 .choice:has(input:checked) { border-color: var(--brand); background: var(--brand-soft);
   box-shadow: inset 0 0 0 1px var(--brand); }
+/* A box that can't be ticked right now (a question's limit is reached) looks it, and says so to the pointer. */
+.choice:has(input:disabled) { color: var(--muted); cursor: not-allowed; }
 .segmented { justify-self: start; display: inline-flex; border: 1px solid var(--line); border-radius: 999px; padding: 3px; background: var(--surface); }
 .segmented label { padding: 9px 20px; border-radius: 999px; cursor: pointer; font-weight: 600; }
 .segmented input { position: absolute; opacity: 0; pointer-events: none; }
@@ -480,3 +482,9 @@ ol.howto.rail > li.lit::before { background: var(--brand); color: var(--brand-in
 
 /* The mat drawing's pieces turn and scale about their own middles. */
 .mat-sheet, .mat-seam, .mat-foot-at, .mat-sheet rect { transform-box: fill-box; transform-origin: center; }
+
+/* The safety note above the studio's download buttons (break-in.js safetyNote): the sport rule in bold, then
+   the break-in one line each. */
+.safety-note { margin: 14px 0 0; padding: 14px 16px; }
+.safety-note p { margin: 0 0 8px; }
+.safety-note .break-in { margin: 0; padding-left: 1.1em; display: grid; gap: 4px; }

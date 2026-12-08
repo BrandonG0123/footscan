@@ -25,5 +25,7 @@ def clean(value) -> str:
 
 
 def person_of(meta: dict) -> str:
-    """Whose foot a capture is, for comparing: "" for the owner, else the name in lower case."""
-    return " ".join(str(meta.get("person") or "").split()).casefold()
+    """Whose foot a capture is, for comparing: "" for the owner, else the name with its spaces tidied, in lower case.
+    A byte-order mark (\\ufeff) counts as a space, as it does in the studio pages' personOf (JS splits at it, Python
+    doesn't)."""
+    return " ".join(str(meta.get("person") or "").replace("\ufeff", " ").split()).casefold()

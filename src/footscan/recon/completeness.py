@@ -55,8 +55,11 @@ HEEL_SHARE = 0.3          # the back of the foot that holds the heel
 # legs-flat ..._L_20261027-151815-2190 (both feet in it, refused for that) reads 0.56 (20.4 against 36.7): its toe
 # tops are long triangles too (a median of 18 mm), but its front isn't thin, so this doesn't catch it. SYNTHETIC
 # whole toes (tests/synth.py, square fronts): 1.0; raised 20 and 35 degrees and laid flat, 0.92 and 0.68. Below
-# TOE_TIPS_THIN the tips weren't scanned: a judgment between those (a toe that rounds off over half its
-# thickness, about 10 mm, is still about 0.8 thick 5 mm in).
+# TOE_TIPS_THIN the tips weren't scanned: a judgment between those (geometry, not a run: a toe 20 mm thick whose
+# front is a half-circle of radius 10 mm is 2 * sqrt(10^2 - 5^2) = 17.3 mm thick 5 mm in, 0.87). Since 5 Dec 2026
+# each cut reads only its piece in line with the front-most point (``_toe_tips``); the real-scan figures above were
+# read across the whole cut before that and haven't been read again. The SYNTHETIC feet are one piece at both cuts,
+# so theirs are unchanged. A note, never a refusal (``notes``).
 TOE_BODY_MM = 30.0
 TOE_TIPS_THIN = 0.5
 # Shorter than another scan of the same person by more than this (mm) is a missing end. The one real
@@ -92,6 +95,17 @@ def _along_its_length(poly):
     return affinity.rotate(poly, np.degrees(np.arctan2(axis[0], axis[1])), origin=tuple(mu))
 
 
+def _outline(placed):
+    """A prepared foot seen from above (``insole.silhouette``) turned along its own length (``_along_its_length``),
+    and its width (``_width_at``) every millimetre along it: (outline, where along y, widths there)."""
+    from .. import insole
+
+    poly = _along_its_length(insole.silhouette(placed))
+    _, y0, _, y1 = poly.bounds
+    ys = np.arange(y0 + 0.5, y1, 1.0)
+    return poly, ys, np.array([_width_at(poly, y) for y in ys])
+
+
 def _end_share(poly, end: int, width: float) -> float:
     """How square one end is: the outline's width ``END_PROBE_MM`` in from that end (``end`` +1 the toes,
     -1 the heel), as a share of ``width`` (the toes: the widest the foot is anywhere; the heel: the widest
@@ -112,21 +126,56 @@ def _toe_tips(placed) -> float | None:
     as a share of how thick it is ``TOE_BODY_MM`` in (see ``TOE_TIPS_THIN``). Thickness: the height of the mesh's
     cross-section square to the foot's length there (its top less its bottom), cut through the triangles, so a
     guessed top of long triangles is read where it is, not where its corners happen to be; toes laid flat or still
-    raised read the same. None when either cut finds no surface (too short to be toes)."""
+    raised read the same. At both cuts only the piece of the cross-section in line with the front-most point is
+    read (the toe that reaches furthest), not separate toes or anything else the cut crosses, whether that piece is
+    a closed loop or open runs where the scan is open. None when either cut finds no surface (too short to be
+    toes)."""
     from .. import insole
 
     V = np.asarray(placed.vertices)
-    front = V[V[:, 2] < insole.SILHOUETTE_HEIGHT_MM, 1].max()
+    low = V[V[:, 2] < insole.SILHOUETTE_HEIGHT_MM]
+    x_front, front = low[np.argmax(low[:, 1]), :2]
 
-    def thick(back: float) -> float | None:
+    def thick(back: float, toe: tuple[float, float] | None = None) -> tuple[float, tuple[float, float]] | None:
         cut = placed.section(plane_origin=[0.0, front - back, 0.0], plane_normal=[0.0, 1.0, 0.0])
         if cut is None or len(cut.vertices) == 0:
             return None
-        z = np.asarray(cut.vertices)[:, 2]
-        return float(z.max() - z.min())
+        # Only the piece of the cut at the toe that reaches furthest forward: the connected piece (or pieces) of the
+        # cut whose span across the foot holds that toe's x, else the nearest. Toes scanned apart from each other,
+        # or the other foot beside this one, are other pieces, and their tops and bottoms aren't this toe's. A piece
+        # is a closed loop or, where the scan is open across the cut, an open run of the cut: so a toe whose own
+        # cut is open is still read, not a closed loop of something else beside it. Where that toe's cut is open,
+        # it can come in more than one run (the sole under the toe, and the guessed top apart from it where both
+        # sides are open), so the other open runs across that toe's span are read with it: its span at this cut, or
+        # (``toe``, for the cut further back) at the cut near the front, where only that toe reaches. Further back
+        # the sole can be one open run under every toe, and a run over another toe isn't this toe's top. Pieces are
+        # built from the cut's lines only: a point no line uses isn't a piece. Returns the thickness and the span of
+        # the toe's own piece (or pieces) across the foot.
+        import trimesh
 
-    tip, body = thick(END_PROBE_MM), thick(TOE_BODY_MM)
-    return None if tip is None or not body else tip / body
+        P = np.asarray(cut.vertices)
+        lines = [np.column_stack([e.points[:-1], e.points[1:]]) for e in cut.entities if len(e.points) > 1]
+        if not lines:
+            return None
+        edges = np.concatenate(lines)
+        degree = np.bincount(edges.ravel(), minlength=len(P))
+        pieces = [(P[c], bool((degree[c] == 2).all()))  # (its points, closed: every point joins two lines)
+                  for c in trimesh.graph.connected_components(edges, min_len=2)]
+        if not pieces:
+            return None
+        off = np.array([max(d[:, 0].min() - x_front, x_front - d[:, 0].max(), 0.0) for d, _ in pieces])
+        read = [i for i in range(len(pieces)) if off[i] == off.min()]
+        span = (min(pieces[i][0][:, 0].min() for i in read), max(pieces[i][0][:, 0].max() for i in read))
+        if not any(pieces[i][1] for i in read):
+            lo, hi = toe or span
+            read += [i for i, (d, closed) in enumerate(pieces)
+                     if i not in read and not closed and d[:, 0].min() <= hi and d[:, 0].max() >= lo]
+        z = np.concatenate([pieces[i][0][:, 2] for i in read])
+        return float(z.max() - z.min()), span
+
+    tip = thick(END_PROBE_MM)
+    body = None if tip is None else thick(TOE_BODY_MM, toe=tip[1])
+    return None if body is None or not body[0] else tip[0] / body[0]
 
 
 def measure(placed, kind: str | None = None) -> dict:
@@ -138,13 +187,10 @@ def measure(placed, kind: str | None = None) -> dict:
     thick the front is near its end against further back (``_toe_tips``; below ``TOE_TIPS_THIN`` the tips of the
     toes weren't scanned)."""
     from .. import insole
-    from . import foot_prep
 
-    poly = _along_its_length(insole.silhouette(placed))
+    poly, ys, widths = _outline(placed)
     _, y0, _, y1 = poly.bounds
     L = y1 - y0
-    ys = np.arange(y0 + 0.5, y1, 1.0)
-    widths = np.array([_width_at(poly, y) for y in ys])
     W = float(widths.max())
     W_heel = float(widths[ys < y0 + HEEL_SHARE * L].max())  # the heel, narrower than the ball
     V = np.asarray(placed.vertices)
@@ -156,8 +202,45 @@ def measure(placed, kind: str | None = None) -> dict:
         ball_at=round(float((ys[int(np.argmax(widths))] - y0) / L), 2),
         toe_tip_above_floor_mm=round(float(front[:, 2].min()), 1) if len(front) else None,
         toe_tips=None if (t := _toe_tips(placed)) is None else round(t, 2),
-        measured_as=foot_prep.prep_version(kind),  # see server.other_scans: measures taken another way are taken again
+        measured_as=measure_version(kind),  # see server.other_scans: measures taken another way are taken again
     )
+
+
+# How ``measure`` reads a prepared foot, apart from the preparation itself (foot_prep.prep_version). Change it, always
+# to a string never used before, when a change here (or to what the arrival check refuses for, saved with the
+# measures) would read a saved scan differently: saved measures are then taken again (server.other_scans), and
+# insoles, which go by foot_prep.prep_version alone, aren't made stale for nothing.
+# 2026-12-06: toe tips read from the cut's piece in line with the front-most toe, open runs included (R4-2, R5-6,
+# R5-7); two foot-sized pieces of a sole scan refused (R4-1, R5-3). Again 6 Dec: open runs further back read only
+# over the front-most toe's span near the front (R6-4); a level biggest piece kept only beside exactly one piece that
+# reads as the other foot (R6-2)
+MEASURES_VERSION = "2026-12-06 (2): toe tips read over the front-most toe's own span at each cut"
+
+
+def measure_version(kind: str | None = None) -> str:
+    """What saved measures of a scan of this ``kind`` were taken with: the preparation (foot_prep.prep_version)
+    and the measuring (``MEASURES_VERSION``). Saved as ``measured_as``."""
+    from . import foot_prep
+
+    return f"{foot_prep.prep_version(kind)}; measured {MEASURES_VERSION}"
+
+
+def foot_sized(length_mm: float, width_mm: float) -> bool:
+    """Is an outline this long and this wide one adult foot? foot_prep's limits (``FOOT_LENGTH_MM``, ``FOOT_RATIO``
+    of width to length), the same ones Make insole warns with and the arrival check refuses with (``problems``)."""
+    from . import foot_prep
+
+    lo, hi = foot_prep.FOOT_RATIO
+    return (foot_prep.FOOT_LENGTH_MM[0] <= length_mm <= foot_prep.FOOT_LENGTH_MM[1]
+            and lo <= width_mm / max(length_mm, 1e-9) <= hi)
+
+
+def outline_size(placed) -> tuple[float, float]:
+    """A prepared piece's outline seen from above (``insole.silhouette``, turned along its own length): its length
+    and its widest width (mm), measured and rounded as ``measure`` measures them, so the two agree at the limits."""
+    poly, _, widths = _outline(placed)
+    _, y0, _, y1 = poly.bounds
+    return round(float(y1 - y0), 1), round(float(widths.max()), 1)
 
 
 def problems(m: dict) -> list[str]:
@@ -182,8 +265,7 @@ def problems(m: dict) -> list[str]:
                    "insole's length and heel cup would be wrong. Scan again, taking the phone round behind the heel.")
     L, W = m["length_mm"], m["width_mm"]
     lo, hi = foot_prep.FOOT_RATIO
-    one_foot = foot_prep.FOOT_LENGTH_MM[0] <= L <= foot_prep.FOOT_LENGTH_MM[1] and lo <= W / max(L, 1e-9) <= hi
-    if not out and not one_foot:
+    if not out and not foot_sized(L, W):
         out.append(f"THIS ISN'T ONE WHOLE FOOT: seen from above the scan is {L:.0f} x {W:.0f} mm, but a foot is about "
                    f"{foot_prep.FOOT_LENGTH_MM[0]:.0f}-{foot_prep.FOOT_LENGTH_MM[1]:.0f} mm long and {lo:.2f}-{hi:.2f} "
                    "times as wide as long. Both feet may have been caught together, or part of the bed or leg. Scan "
@@ -227,9 +309,12 @@ def against_others(m: dict, others: list[dict]) -> list[str]:
 def from_prep(info: dict) -> list[str]:
     """What the preparation (foot_prep) already found missing or wrong, worded for a retake: the heel's
     underside (the back of the scan far above the floor), open edges near the floor (a torn-off part), a
-    front too steep to be toes hanging up (left as scanned, so short), and a forefoot rolled onto one edge
-    (the insole would fill under the raised side: a wedge, which a first fit must not have). Make insole
-    warns about the same (foot_prep.plausibility); on arrival they refuse the scan."""
+    front too steep to be toes hanging up (left as scanned, so short), more than one large piece with none
+    clearly this foot (foot_prep._finish_unloaded), and a forefoot rolled onto one edge
+    (the insole would fill under the raised side: a wedge, which a first fit must not have). On arrival they refuse
+    the scan. Make insole refuses the rolled forefoot too, by the same rule (``ball_roll_mm``) in its own words
+    (foot_prep.rolled_forefoot_refusal, foot_prep.rolled_forefoot_words), and warns about the rest
+    (foot_prep.plausibility)."""
     from . import foot_prep
 
     out = []
@@ -250,13 +335,43 @@ def from_prep(info: dict) -> list[str]:
             out.append(f"PART OF THE FOOT IS MISSING: the scan is torn open near the floor "
                        f"({info['open_edges_near_floor_mm']:.0f} mm of open edges), where the toes, the heel or a side "
                        "should be. Scan again, covering the whole foot.")
-    sides = info.get("ball_sides_above_floor_mm")
-    if sides and abs(sides["plus_x"] - sides["minus_x"]) > foot_prep.BALL_ROLL_WARN_MM:
-        out.append(f"THE FOREFOOT WAS ROLLED ONTO ONE EDGE: one side of the ball of the foot is "
-                   f"{abs(sides['plus_x'] - sides['minus_x']):.0f} mm higher than the other, so the insole would put "
-                   "a wedge under it. Scan again with the ball of the foot level: a book laid across it touches both "
-                   "sides.")
+    if info.get("pieces_unclear"):
+        out.append("THIS ISN'T ONE WHOLE FOOT: the scan is in more than one large piece, and it isn't clear which "
+                   "one is this foot. Both feet may have been caught, or part of the bed. Scan again with only this "
+                   "foot in view, the other foot well out of the way.")
+    rolled = rolled_forefoot(info)
+    if rolled:
+        out.append(rolled)
     return out
+
+
+def ball_roll_mm(info: dict) -> float | None:
+    """How much higher one side of the ball of the foot sits than the other once the floor is set (mm), when that
+    is more than foot_prep.BALL_ROLL_WARN_MM: the forefoot was rolled onto one edge. None when it isn't, or the
+    preparation didn't measure the two sides. The one rule the arrival check (``rolled_forefoot``) and Make insole
+    (foot_prep.rolled_forefoot_refusal) both use."""
+    from . import foot_prep
+
+    sides = info.get("ball_sides_above_floor_mm")
+    if not sides:
+        return None
+    roll = abs(sides["plus_x"] - sides["minus_x"])
+    return roll if roll > foot_prep.BALL_ROLL_WARN_MM else None
+
+
+def rolled_forefoot(info: dict) -> str | None:
+    """The refusal for a forefoot rolled onto one edge (one side of the ball of the foot more than
+    foot_prep.BALL_ROLL_WARN_MM above the other once the floor is set), or None. One of ``from_prep``'s. Make insole
+    refuses the same scans by the same rule (``ball_roll_mm``), not with this line: in its own words
+    (foot_prep.rolled_forefoot_refusal, foot_prep.rolled_forefoot_words). Standing, both sides rest on the floor,
+    so the insole would fill under the raised side, a wedge, and a first fit never adds posting."""
+    roll = ball_roll_mm(info)
+    if roll is not None:
+        return (f"THE FOREFOOT WAS ROLLED ONTO ONE EDGE: one side of the ball of the foot is "
+                f"{roll:.0f} mm higher than the other, so the insole would put "
+                "a wedge under it. Scan again with the ball of the foot level: a book laid across it touches both "
+                "sides.")
+    return None
 
 
 def refusals(measures: dict | None, info: dict) -> list[str]:

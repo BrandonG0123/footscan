@@ -1,5 +1,7 @@
 // Studio: the capture library (captures.html): each capture's card, Make insole, saved shoes, comparisons.
-import { ask, esc } from "/assets/studio.js";
+import { safetyNote } from "/assets/break-in.js";
+import { attentionSummary, earlierClogHtml, needsAttention, needsRescan, remakeable, rescanHtml } from "/assets/insole-attention.js";
+import { ask, esc, personOf } from "/assets/studio.js";
 const $ = (id) => document.getElementById(id);
 const KIND_BADGE = { sole_up: `<span class="badge">sole up</span>`, sole_hanging: `<span class="badge">legs flat</span>`,
   impression: `<span class="badge">foam print</span>` };
@@ -27,32 +29,19 @@ let onlyAttention = false;      // show only the scans whose insole needs making
 let remaking = null;            // {done, of} while "Make them all again" runs
 let note = "";                  // one line of news for the top of the list (a shoe saved, insoles remade)
 
-// An insole that can't be downloaded until it's made again: it no longer matches what it was made from
-// (STALE_MESSAGES on the server says why), or the last attempt failed
-const needsAttention = (c) => Boolean(c.insole?.stale || c.insole?.error);
-const STALE_SHORT = {
-  model: "the 3D model was replaced or rebuilt", shoe: "the shoe it was cut to was saved again or removed",
-  prep: "the way sole scans are prepared has changed", outline: "cut to the foot's own outline, from before the generic outline",
-};
-
 function renderAttention() {
-  const stale = all.filter((c) => c.insole?.stale), failed = all.filter((c) => c.insole?.error);
-  const why = {};
-  for (const c of stale) why[c.insole.stale_reason] = (why[c.insole.stale_reason] || 0) + 1;
-  const n = stale.length + failed.length;
+  const sum = attentionSummary(all);
   const parts = [];
   if (note) parts.push(`<div class="callout brand" style="margin-bottom:12px"><p>${esc(note)}</p></div>`);
-  if (n || onlyAttention) {
-    const reasons = Object.entries(why).map(([k, m]) => `${esc(STALE_SHORT[k] || "it no longer matches")} (${m})`).join("; ");
+  if (sum.shown || onlyAttention) {
     parts.push(`<div class="callout warn" style="margin-bottom:16px">
-      <p><strong>${n === 0 ? "Every insole is up to date." : `${n} insole${n === 1 ? "" : "s"} can't be downloaded until made again`}</strong>
-      ${stale.length ? `<br><span class="hint">${stale.length} out of date: ${reasons}.</span>` : ""}
-      ${failed.length ? `<br><span class="hint">${failed.length} failed the last time; the card says why.</span>` : ""}
+      <p><strong>${esc(sum.headline)}</strong>
+      ${sum.lines.map((line) => `<br><span class="hint">${esc(line)}</span>`).join("")}
       ${remaking ? `<br><span class="hint">Making them again: ${remaking.done} of ${remaking.of} done…</span>` : ""}</p>
       <p class="btn-row" style="margin:10px 0 0">
-        ${stale.length ? `<button class="btn" type="button" id="remake-all" ${remaking || building.size ? "disabled" : ""}>Make the out-of-date ones again</button>` : ""}
+        ${sum.remake.length ? `<button class="btn" type="button" id="remake-all" ${remaking || building.size ? "disabled" : ""}>Make the out-of-date ones again</button>` : ""}
         <button class="btn secondary" type="button" id="only-attention" aria-pressed="${onlyAttention}">${onlyAttention ? "Show every scan" : "Show only these"}</button></p>
-      <p class="hint" style="margin:8px 0 0">Each is made again with the outline and length it was made with. One cut to a shoe that is no longer saved is left for you to choose.</p></div>`);
+      ${sum.remake.length ? `<p class="hint" style="margin:8px 0 0">Each is made again with the outline and length it was made with. One cut to a shoe that is no longer saved is left for you to choose.</p>` : ""}</div>`);
   }
   $("attention").innerHTML = parts.join("");
 }
@@ -104,7 +93,8 @@ function render() {
     const cov = s.coverage_completeness == null ? "—" : `${Math.round(100 * s.coverage_completeness)}%`;
     return `<article class="card cap" id="${esc(c.capture_id)}">${thumb}<div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:4px">
-        <span class="badge brand">${esc(c.condition)}</span>${KIND_BADGE[c.scan_kind] ?? ""}${c.foot ? `<span class="badge">${esc(c.foot)} foot</span>` : c.condition === "calibration" ? `<span class="badge">accuracy study</span>` : c.condition === "shoe_insole" ? `<span class="badge">for Make insole: fit to this shoe</span>` : `<span class="badge warn">not measurable</span>`}${status}</div>
+        <span class="badge brand">${esc(c.condition)}</span>${KIND_BADGE[c.scan_kind] ?? ""}${c.foot ? `<span class="badge">${esc(c.foot)} foot</span>` : c.condition === "calibration" ? `<span class="badge">accuracy study</span>` : c.condition === "shoe_insole" ? `<span class="badge">for Make insole: fit to this shoe</span>` : `<span class="badge warn">not measurable</span>`}${
+          needsRescan(c) ? `<span class="badge warn">Scan again</span>` : remakeable(c) ? `<span class="badge warn">Out of date</span>` : ""}${status}</div>
       <h3 class="mono">${esc(c.capture_id)} <button class="linkish" type="button" data-copy-id="${esc(c.capture_id)}" style="font:inherit;font-size:.8rem">Copy</button></h3>
       <dl>
         <div><dt>Session</dt><dd>${esc(c.session)}</dd></div>
@@ -131,12 +121,14 @@ function render() {
         ${c.condition === "shoe_insole" && c.mesh
           ? `<button class="btn secondary" type="button" data-save-shoe="${esc(c.capture_id)}" aria-expanded="${Boolean(shoeForms[c.capture_id]?.open)}">Save as a shoe</button>` : ""}
         ${c.foot && (c.frame_files?.length || c.mesh)
-          ? `${shoePicker(c)}<span class="shoe-len"><input type="number" inputmode="decimal" min="150" max="360" step="1"
+          // a rolled forefoot's insole: made again, the scan makes no insole, so the card's step is scanning again
+          ? `${needsRescan(c) ? "" : `${shoePicker(c)}<span class="shoe-len"><input type="number" inputmode="decimal" min="150" max="360" step="1"
                placeholder="shoe insole, mm" aria-label="Shoe insole length in mm (optional)" data-length-for="${esc(c.capture_id)}"
                value="${c.insole && !c.insole.error ? (c.insole.shoe_length_mm ?? "") : outlineChoice(c) === "generic" ? lastShoeLength() : ""}" style="width:9.5em" ${takesLength(outlineChoice(c)) ? "" : "disabled"}></span>
              <button class="btn secondary" type="button" data-insole="${esc(c.capture_id)}" ${building.has(c.capture_id) ? "disabled" : ""}>${
-               building.has(c.capture_id) ? "Making the insole…" : c.insole && !c.insole.error ? "Remake insole" : "Make insole"}</button>
-             <a class="btn secondary" href="/studio/clog.html?capture=${encodeURIComponent(c.capture_id)}">${c.clog && !c.clog.error ? "Printed shoe" : "Make printed shoe"}</a>` : ""}</p>
+               building.has(c.capture_id) ? "Making the insole…" : c.insole && !c.insole.error ? "Remake insole" : "Make insole"}</button>`}
+             ${needsRescan(c) ? "" /* nor a shoe: its footbed would be the same wedge (the card says so) */
+               : `<a class="btn secondary" href="/studio/clog.html?capture=${encodeURIComponent(c.capture_id)}">${c.clog && !c.clog.error ? "Printed shoe" : "Make printed shoe"}</a>`}` : ""}</p>
       ${c.condition === "shoe_insole" && c.mesh ? saveShoeForm(c) : ""}
       <div class="insole-out" id="insole-${esc(c.capture_id)}">${c.insole ? insoleHtml(c.capture_id, c.insole) : ""}</div>
       ${clogHtml(c)}
@@ -359,7 +351,9 @@ document.addEventListener("submit", async (e) => {
 // Repeatability: compare this scan with another of the same foot (recon/compare.py)
 function compareHtml(c) {
   if (!c.foot || !(c.mesh || c.status === "complete")) return "";
-  const others = all.filter((o) => o.capture_id !== c.capture_id && o.foot === c.foot && (o.mesh || o.status === "complete"));
+  // the same person's scans only: the studio refuses to compare two people's feet
+  const others = all.filter((o) => o.capture_id !== c.capture_id && o.foot === c.foot && personOf(o) === personOf(c)
+    && (o.mesh || o.status === "complete"));
   if (!others.length) return "";
   return `<p class="btn-row" style="margin:8px 0 0">
     <select data-compare-with="${esc(c.capture_id)}" aria-label="Another scan of the same foot to compare with">
@@ -390,6 +384,7 @@ document.addEventListener("click", async (e) => {
 function clogHtml(c) {
   const r = c.clog;
   if (!r || r.error) return "";
+  if (needsRescan(c)) return earlierClogHtml(r);  // no shoe from this scan: never an open or Make it again link
   const page = `/studio/clog.html?capture=${encodeURIComponent(c.capture_id)}`;
   if (r.stale) return `<p class="hint" style="color:var(--warn);margin:8px 0 0">The 3D model has changed since this capture's printed
     shoe was made, so it no longer matches. <a href="${page}">Make it again</a>.</p>`;
@@ -399,6 +394,8 @@ function clogHtml(c) {
 
 // First-fit insole: not a medical device; no posting; walking-only until a clinician signs the sheet.
 function insoleHtml(id, r) {
+  // a rolled forefoot's scan, refused or made from before the refusal: what to do first, then why, then the steps
+  if (r.rescan) return rescanHtml(r.rescan);
   if (r.error) return `<p class="hint" style="color:var(--warn);margin:8px 0 0">${esc(r.error)}</p>`;
   if (r.stale) return `<p class="hint" style="color:var(--warn);margin:8px 0 0">${esc(r.stale_message || "This insole no longer matches what it was made from.")}
     Press Remake insole to make it again.</p>`;
@@ -418,13 +415,13 @@ function insoleHtml(id, r) {
       ${esc(r.shoe.fit.room_past_toes_mm)} mm past the toes${r.shoe.fit.overhang.max_mm > 1
         ? `; the foot is over its edge by up to ${esc(r.shoe.fit.overhang.max_mm)} mm at the ${esc(r.shoe.fit.overhang.where)}` : "; the foot is inside it all round"}.</p>` : ""}
     ${warn ? `<ul class="checklist" style="margin:6px 0;color:var(--warn)">${warn}</ul>` : ""}
+    ${safetyNote("Not a medical device. No sport until a clinician has signed the summary sheet.")}
     <p class="btn-row" style="margin:8px 0 0">
       <a class="btn" href="${base}insole.3mf">3MF for Bambu Studio</a>
       <a class="btn secondary" href="/studio/insole.html?capture=${encodeURIComponent(id)}">3D preview</a>
       <a class="btn secondary" href="${base}summary.html" target="_blank" rel="noopener">Summary sheet</a>
       <a class="btn secondary" href="${base}print-notes.txt" target="_blank" rel="noopener">Print notes</a>
       <a class="btn secondary" href="${base}insole.stl">STL</a></p>
-    <p class="hint" style="margin:8px 0 0">Not a medical device. Walking-only break-in; no sport until a clinician has signed the summary sheet.</p>
   </div>`;
 }
 
@@ -500,7 +497,8 @@ document.addEventListener("click", async (e) => {
     $("f-cond").value = ""; $("f-foot").value = ""; $("f-text").value = ""; onlyAttention = false; refilter(); return;
   }
   if (!e.target.closest("#remake-all") || remaking) return;
-  const stale = all.filter((c) => c.insole?.stale && !building.has(c.capture_id));
+  // (not a rolled forefoot's: made again, its scan makes no insole; that foot is scanned again instead)
+  const stale = all.filter((c) => remakeable(c) && !building.has(c.capture_id));
   const todo = stale.map((c) => [c, remakeChoice(c)]).filter(([, pick]) => pick !== null);
   const skipped = stale.length - todo.length;
   remaking = { done: 0, of: todo.length };
@@ -523,7 +521,8 @@ document.addEventListener("click", async (e) => {
 });
 
 // The pictures of the models (thumb.png), asked for two at a time, newest first: the studio draws each the first
-// time (a second or so), and a library of 30 new scans asking at once would fill every connection the browser
+// time (about 1 s of one core for a SYNTHETIC 4.9 MB model, as thumbnails.py records), and a library of 30 new
+// scans asking at once would fill every connection the browser
 // keeps to the studio, so Make insole would wait behind them. One already fetched is shown at once.
 const thumbs = new Map(); // src -> "queued" | "loading" | "done" | "failed"
 let thumbsLoading = 0;

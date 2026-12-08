@@ -74,8 +74,8 @@ function mountLayout() {
   strip.innerHTML = `<div class="wrap"><strong>NOT A MEDICAL DEVICE</strong>
     <span class="strip-long">${area === "studio"
       ? "Nothing leaves the studio for sport without clinician sign-off."
-      : "This insole is homemade, not from a doctor. Show it to a foot doctor before you play sport in it."}</span>
-    <span class="strip-short">${area === "studio" ? "Clinician sign-off before sport." : "See a foot doctor before sport."}</span></div>`;
+      : "This insole is homemade, not from a doctor. No sport in it until a clinician has signed its summary sheet."}</span>
+    <span class="strip-short">${area === "studio" ? "Clinician sign-off before sport." : "No sport until a clinician signs the summary sheet."}</span></div>`;
 
   const header = document.createElement("header");
   header.className = "site-header";
@@ -94,8 +94,10 @@ function mountLayout() {
   footer.innerHTML = `<div class="wrap">
     <p><strong>footscan is not a medical device.</strong> It does not treat any illness or injury. These insoles are
     not the same as insoles a doctor prescribes, and are not a replacement for them. The wrong shape under a foot can
-    cause knee, hip or back problems. Show it to a foot doctor (podiatrist), physical therapist, sports doctor or
-    athletic trainer before sport. Wear it a little at a time, and stop if anything hurts.</p></div>`;
+    cause knee, hip or back problems. No sport in it until a foot doctor (podiatrist), sports doctor, physical
+    therapist or certified athletic trainer has checked it and signed its summary sheet. Wear it a little at a time,
+    check your skin after each wear, and stop for any new pain, numbness or tingling, or a red mark still there the
+    next day.</p></div>`;
 
   document.body.prepend(header);
   document.body.prepend(strip);

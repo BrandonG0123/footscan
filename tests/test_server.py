@@ -125,6 +125,8 @@ def test_restarting_a_foot_clears_old_frames(servers):
     ({"mat_check_value": 4}, "wrong size"),                        # an inch reading against the cm bar
     ({"mat_check_value": 3.7, "mat_check_unit": "in"}, "wrong size"),
     ({"mat_check_value": 10, "mat_check_unit": "furlong"}, "mat_check_unit"),
+    ({"mat_check_value": "NaN"}, "mat_check_value"),               # not a reading; would make invalid JSON
+    ({"mat_check_value": "Infinity"}, "mat_check_value"),
 ])
 def test_submission_validation(servers, patch, msg):
     _, phone, _ = servers
@@ -192,6 +194,18 @@ def test_studio_key_opens_the_studio_from_any_device(servers):
     assert call(f"{phone}/api/submissions?key={KEY}")[0] == 200
     assert call(f"{phone}/api/submissions", headers={"X-Studio-Key": "wrong"})[0] == 403
     assert call(f"{phone}/api/submissions", headers={"Cookie": "footscan_studio=wrong"})[0] == 403
+
+
+def test_a_key_or_token_with_non_ascii_characters_is_just_a_wrong_key(servers):
+    """A wrong key with an accented letter in it gets the same locked page and 403 as any wrong key."""
+    _, phone, _ = servers
+    status, page, headers = call(f"{phone}/studio/?key=caf%C3%A9")
+    assert status == 403 and b"Studio locked" in page
+    assert call(f"{phone}/api/submissions", headers={"X-Studio-Key": "caf\u00e9"})[0] == 403
+    assert call(f"{phone}/api/submissions", headers={"Cookie": "footscan_studio=caf\u00e9"})[0] == 403
+    sub = body(call(f"{phone}/api/submissions", "POST", PERSON))
+    tok = {"X-Upload-Token": "caf\u00e9"}
+    assert call(f"{phone}/api/submissions/{sub['id']}/scans/right-swb/start", "POST", {}, tok)[0] == 403
 
 
 def test_research_capture_roundtrip(servers):
@@ -489,6 +503,7 @@ def test_calipers_saved_and_validated(servers):
     cid = make_capture(op)
     assert call(f"{op}/api/captures/{cid}/calipers", "PUT", {"length": "abc"})[0] == 400
     assert call(f"{op}/api/captures/{cid}/calipers", "PUT", {"length": 9999})[0] == 400
+    assert call(f"{op}/api/captures/{cid}/calipers", "PUT", {"length": True})[0] == 400  # not 1 mm
     st, raw, _ = call(f"{op}/api/captures/{cid}/calipers", "PUT", {"length": "149.82", "width": "", "base": 10.04})
     assert st == 200
     saved = json.loads((data / "captures" / cid / "calipers.json").read_text())
@@ -638,6 +653,57 @@ def test_public_server_hides_from_search_engines(tmp_path):
         assert h["X-Robots-Tag"] == "noindex, nofollow"
     finally:
         httpd.shutdown()
+
+
+def test_serve_refuses_public_with_allow_indexing_before_anything_starts(tmp_path, monkeypatch, capsys):
+    """The public site stays noindex (CLAUDE.md): `footscan serve --public --allow-indexing` stops with why and a
+    non-zero exit, nothing served; serve() refuses the same pair. --allow-indexing without --public still runs."""
+    from footscan import cli, server
+
+    started = []
+    monkeypatch.setattr(server, "serve", lambda *a, **k: started.append(k))
+    assert cli.main(["serve", "--public", "--allow-indexing", "--data", str(tmp_path)]) == 2
+    said = capsys.readouterr().err
+    assert "--allow-indexing can't be used with --public" in said and "noindex" in said and started == []
+    assert cli.main(["serve", "--allow-indexing", "--data", str(tmp_path)]) == 0
+    assert started and started[0]["allow_indexing"] is True
+    monkeypatch.undo()
+
+    monkeypatch.setattr(server, "load_studio_key", lambda path: KEY)
+    monkeypatch.setattr(server, "make_handler", lambda *a, **k: pytest.fail("a handler was made"))
+    with pytest.raises(SystemExit) as refused:
+        server.serve(port=0, public=True, allow_indexing=True, data_dir=tmp_path)
+    assert str(refused.value) == server.PUBLIC_INDEXING_REFUSED
+
+
+def test_serve_refuses_public_with_allow_indexing_before_writing_the_studio_key(tmp_path, monkeypatch):
+    """Refused, serve() writes nothing first: no .studio_key is made in a checkout that had none (nor .certs)."""
+    from footscan import server
+
+    monkeypatch.setattr(server, "ROOT", tmp_path)
+    with pytest.raises(SystemExit) as refused:
+        server.serve(port=0, https=True, public=True, allow_indexing=True, data_dir=tmp_path / "data")
+    assert str(refused.value) == server.PUBLIC_INDEXING_REFUSED
+    assert not (tmp_path / ".studio_key").exists() and not (tmp_path / ".certs").exists()
+
+
+def test_a_public_handler_keeps_search_engines_out_and_refuses_to_let_them_in(tmp_path):
+    """make_handler, however it is called: public, search engines are kept out by default (robots.txt disallows
+    everything, every answer says noindex), and asking it to let them in is refused, as serve() refuses it."""
+    from footscan import server
+
+    with pytest.raises(ValueError, match="noindex"):
+        make_handler(WEB_DIR, tmp_path, studio_key=KEY, public=True, allow_indexing=True)
+    httpd = StudioServer(("127.0.0.1", 0), make_handler(WEB_DIR, tmp_path, studio_key=KEY, public=True))
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    try:
+        url = f"http://127.0.0.1:{httpd.server_address[1]}"
+        st, raw, _ = call(f"{url}/robots.txt")
+        assert st == 200 and raw == b"User-agent: *\nDisallow: /\n"
+        assert call(f"{url}/")[2]["X-Robots-Tag"] == "noindex, nofollow"
+    finally:
+        httpd.shutdown()
+    assert server.make_handler(WEB_DIR, tmp_path, studio_key=KEY, allow_indexing=True)  # not public: as before
 
 
 def test_studio_path_check_is_part_based(servers):
@@ -1496,6 +1562,74 @@ def test_a_sole_scan_without_the_tips_of_its_toes_is_kept_with_a_note_saying_so(
     assert len(c["notes"]) == 1 and c["notes"][0].startswith("the tips of the toes weren't scanned")
 
 
+def test_a_rolled_forefoot_is_still_refused_when_measuring_the_ends_breaks(tmp_path, monkeypatch):
+    """SYNTHETIC sole-up scan, forefoot rolled 15 degrees (test_insole._rolled_forefoot_scan). If measuring the
+    outline fails after the preparation ran, what the preparation found still refuses the scan."""
+    from test_insole import _rolled_forefoot_scan
+
+    from footscan import server
+    from footscan.recon import completeness
+
+    folder = tmp_path / "captures" / "c1"
+    folder.mkdir(parents=True)
+    _rolled_forefoot_scan(15.0).export(folder / "mesh.ply")
+    meta = dict(method="imported_mesh", foot="right", scan_kind="sole_up", mesh=dict(up="y"), capture_id="c1")
+
+    def broken(*a, **k):
+        raise RuntimeError("measuring broke")
+
+    monkeypatch.setattr(completeness, "measure", broken)
+    check = server.check_completeness(tmp_path / "captures", folder, meta)
+    assert "measuring broke" in check["error"]
+    assert any(p.startswith("THE FOREFOOT WAS ROLLED ONTO ONE EDGE") for p in check["problems"])
+
+
+def test_make_insole_refuses_a_sole_scan_with_a_rolled_forefoot_and_keeps_no_earlier_insole(servers, monkeypatch):
+    """SYNTHETIC sole-up scans (test_insole._rolled_forefoot_scan), kept as scans were before the studio checked them
+    on arrival. Rolled 15 degrees, the insole would fill under the raised side of the ball, a wedge: Make insole says
+    why and how to scan again, and an insole made from the same model before the rule (faked: the rule switched off)
+    is removed. Rolled 5 degrees, which the floor levels, it still makes an insole."""
+    from test_insole import _rolled_forefoot_scan
+
+    from footscan import server
+    from footscan.recon import foot_prep
+
+    op, _, data = servers
+    obj = {"Content-Type": "application/octet-stream"}
+    monkeypatch.setattr(server, "check_completeness", lambda *a, **k: None)                   # before it checked
+    level, rolled = _new_sole_capture(op, "right"), _new_sole_capture(op, "right")
+    for cid, deg in ((level, 5.0), (rolled, 15.0)):
+        scan = _rolled_forefoot_scan(deg).export(file_type="obj").encode()
+        assert call(f"{op}/api/captures/{cid}/mesh?ext=obj&up=y", "PUT", scan, obj)[0] == 200
+    monkeypatch.setattr(foot_prep, "rolled_forefoot_refusal", lambda info, kind: None)       # before this rule
+    assert "error" not in body(call(f"{op}/api/captures/{rolled}/insole", "POST", {"length_mm": 270}))
+    monkeypatch.undo()
+    # even before it is made again, that insole isn't offered: its warning says the forefoot was rolled
+    assert call(f"{op}/api/captures/{rolled}/insole/insole.3mf")[0] == 409
+    listed = [c for c in body(call(f"{op}/api/captures")) if c["capture_id"] == rolled][0]
+    assert listed["insole"]["stale_reason"] == "rolled"
+
+    st, raw, _ = call(f"{op}/api/captures/{rolled}/insole", "POST", {"length_mm": 270})
+    assert st == 200, raw
+    said = json.loads(raw)["error"]
+    # what to do first, then what was found and why (the safety reason in full), then the retake steps
+    assert said.startswith("No insole from this scan: the forefoot was rolled onto one edge. Scan this foot again. "
+                           "One side of the ball of the foot is ")
+    assert "a first fit never adds posting or correction" in said and "lay a book" in said
+    assert "docs/SAFETY.md" not in said and "Scan again" not in said
+    assert not (data / "captures" / rolled / "insole").exists()
+    # kept as a reason the library reads: that foot is scanned again, never Make insole again
+    saved = json.loads((data / "captures" / rolled / "capture.json").read_text())["insole"]
+    assert saved["refused"] == "rolled" and saved["roll_mm"] > 5 and saved["prep"]
+    assert json.loads(raw)["rescan"]["headline"] == "No insole from this scan: the forefoot was rolled onto one edge. Scan this foot again."
+    st, raw, _ = call(f"{op}/api/captures/{rolled}/insole/insole.3mf")
+    assert st == 409 and json.loads(raw)["error"] == said
+
+    made = body(call(f"{op}/api/captures/{level}/insole", "POST", {"length_mm": 270}))
+    assert "error" not in made and not any("ROLLED" in w for w in made["warnings"])
+    assert call(f"{op}/api/captures/{level}/insole/insole.3mf")[0] == 200
+
+
 def test_a_refusal_gives_one_set_of_steps_per_kind_of_problem():
     """Shorter than both feet's scans is two lines but one thing to change: the phone shows its steps once."""
     from footscan.server import IncompleteScan
@@ -1739,12 +1873,36 @@ def test_a_scan_measured_the_old_way_is_measured_again_before_its_length_is_comp
     del meta["completeness"]["measures"]["measured_as"]
     meta_file.write_text(json.dumps(meta))
     from footscan import server
-    from footscan.recon import foot_prep
+    from footscan.recon import completeness
 
     found = server.other_scans(data / "captures", dict(capture_id="new", foot="left"))
     assert [o["length_mm"] for o in found] == [fresh]
     saved = json.loads(meta_file.read_text())["completeness"]["measures"]
-    assert saved["measured_as"] == foot_prep.prep_version() and saved["length_mm"] == fresh
+    assert saved["measured_as"] == completeness.measure_version("sole_up") and saved["length_mm"] == fresh
+
+
+def test_a_scan_measured_before_the_measuring_changed_is_measured_again_and_its_insole_isnt_made_stale(servers):
+    """Measures saved under the same preparation but an earlier way of measuring (the toe-tips reading changed
+    on 6 Dec 2026; ``measured_as`` was then the preparation alone) are taken again; the preparation is unchanged,
+    so the version an insole is judged stale by is the same as before."""
+    from footscan import server
+    from footscan.recon import completeness, foot_prep
+
+    op, _, data = servers
+    old = _new_sole_capture(op, "right")
+    assert call(f"{op}/api/captures/{old}/mesh?ext=obj&up=y", "PUT", _sole_up_obj("right"),
+                {"Content-Type": "application/octet-stream"})[0] == 200
+    meta_file = data / "captures" / old / "capture.json"
+    meta = json.loads(meta_file.read_text())
+    fresh = meta["completeness"]["measures"]["length_mm"]
+    meta["completeness"]["measures"].update(length_mm=fresh - 20.0, measured_as=foot_prep.prep_version("sole_up"))
+    meta_file.write_text(json.dumps(meta))
+
+    found = server.other_scans(data / "captures", dict(capture_id="new", foot="left"))
+    assert [o["length_mm"] for o in found] == [fresh]
+    saved = json.loads(meta_file.read_text())["completeness"]["measures"]
+    assert saved["measured_as"] == completeness.measure_version("sole_up")
+    assert completeness.measure_version("sole_up").startswith(foot_prep.prep_version("sole_up"))
 
 
 def test_a_sole_scans_insole_made_by_an_earlier_preparation_is_stale_until_made_again(servers):
@@ -1767,6 +1925,167 @@ def test_a_sole_scans_insole_made_by_an_earlier_preparation_is_stale_until_made_
 
     assert call(f"{op}/api/captures/{cid}/insole", "POST", {})[0] == 200
     assert call(f"{op}/api/captures/{cid}/insole/insole.3mf")[0] == 200
+
+
+def test_an_insole_made_from_a_rolled_forefoot_before_make_insole_refused_one_cant_be_downloaded(servers):
+    """An insole made from a sole scan with a rolled forefoot before Make insole refused such a scan carries the
+    preparation's warning about it: it is a wedge under the raised side (posting), so it is listed as out of date
+    and its files aren't offered, with words that say to scan again (made again, the scan makes no insole). One
+    without that warning, made the same way (a SYNTHETIC sole-up scan), still downloads."""
+    from footscan.recon import completeness
+
+    op, _, data = servers
+    cid = _new_sole_capture(op, "right")
+    assert call(f"{op}/api/captures/{cid}/mesh?ext=obj&up=y", "PUT", _sole_up_obj("right"),
+                {"Content-Type": "application/octet-stream"})[0] == 200
+    assert call(f"{op}/api/captures/{cid}/insole", "POST", {})[0] == 200
+    assert call(f"{op}/api/captures/{cid}/insole/insole.3mf")[0] == 200
+    listed = [c for c in body(call(f"{op}/api/captures")) if c["capture_id"] == cid][0]
+    assert not listed["insole"].get("stale")
+
+    meta_file = data / "captures" / cid / "capture.json"
+    meta = json.loads(meta_file.read_text())
+    meta["insole"]["warnings"].insert(0, "THE FOREFOOT WAS ROLLED ONTO ONE EDGE: one side of the ball of the foot is "
+                                         "9 mm higher than the other. Don't print this insole.")  # as it warned then
+    meta_file.write_text(json.dumps(meta))
+    listed = [c for c in body(call(f"{op}/api/captures")) if c["capture_id"] == cid][0]
+    assert listed["insole"]["stale"] is True and listed["insole"]["stale_reason"] == "rolled"
+    # it leads with scanning again and has the same steps as a refused scan, with what its warning measured
+    rescan = listed["insole"]["rescan"]
+    assert rescan["headline"].endswith("Scan this foot again.") and "is 9 mm higher" in rescan["detail"]
+    assert rescan["steps"] == completeness.retake_advice("THE FOREFOOT WAS ROLLED ONTO ONE EDGE")["steps"]
+    assert listed["insole"]["stale_message"].startswith(rescan["headline"])
+    st, raw, _ = call(f"{op}/api/captures/{cid}/insole/insole.3mf")
+    assert st == 409 and json.loads(raw)["error"] == listed["insole"]["stale_message"]
+    assert "Make the insole again" not in json.loads(raw)["error"] and ".." not in json.loads(raw)["error"]
+
+
+def _sole_capture_with_insole_record(op, data, record):
+    """A SYNTHETIC sole-up capture whose saved insole record is ``record`` (as Make insole leaves one)."""
+    cid = _new_sole_capture(op, "right")
+    assert call(f"{op}/api/captures/{cid}/mesh?ext=obj&up=y", "PUT", _sole_up_obj("right"),
+                {"Content-Type": "application/octet-stream"})[0] == 200
+    meta_file = data / "captures" / cid / "capture.json"
+    meta = json.loads(meta_file.read_text())
+    meta["insole"] = record
+    meta_file.write_text(json.dumps(meta))
+    return cid
+
+
+def test_a_scan_make_insole_refused_for_a_rolled_forefoot_is_listed_to_scan_again_until_its_preparation_changes(servers):
+    """Make insole's refusal of a rolled forefoot is kept as a reason (refused "rolled", by how much, and the
+    preparation that read it): listed with what to do (scan that foot again), why and the retake steps, and counted
+    on the status page as a scan to take again, not as an insole or a failed one. Prepared another way since, the
+    new preparation may read the ball level: it is listed to make again (out of date), and counted so. SYNTHETIC sole-up capture; the record is written as Make insole would."""
+    from footscan.recon import foot_prep
+
+    op, _, data = servers
+    now = foot_prep.prep_version("sole_up")
+    cid = _sole_capture_with_insole_record(op, data, dict(error="No insole from this scan: …", refused="rolled",
+                                                          roll_mm=9.0, prep=now))
+    listed = [c for c in body(call(f"{op}/api/captures")) if c["capture_id"] == cid][0]["insole"]
+    assert listed["refused"] == "rolled"
+    assert listed["rescan"] == foot_prep.rolled_forefoot_words(9.0) and "is 9 mm higher" in listed["rescan"]["detail"]
+    st, raw, _ = call(f"{op}/api/captures/{cid}/insole/insole.3mf")
+    assert st == 409 and json.loads(raw)["error"] == foot_prep.rolled_forefoot_said(listed["rescan"])
+    assert json.loads(raw)["rescan"] == listed["rescan"]  # in parts too, for the 3-D page
+    # no insole was made from it: a scan to take again, not an insole (nor a failed one)
+    status = body(call(f"{op}/api/studio/status"))["data"]
+    assert (status["scans_to_take_again"], status["insoles_to_scan_again"], status["insoles_failed"],
+            status["insoles_out_of_date"], status["insoles"]) == (1, 0, 0, 0, 0)
+
+    meta_file = data / "captures" / cid / "capture.json"
+    meta = json.loads(meta_file.read_text())
+    meta["insole"]["prep"] = "2026-11-01: an earlier preparation"
+    meta_file.write_text(json.dumps(meta))
+    listed = [c for c in body(call(f"{op}/api/captures")) if c["capture_id"] == cid][0]["insole"]
+    assert "refused" not in listed and "rescan" not in listed and "prepared has changed" in listed["error"]
+    # to make again, as its words say (the library's Make the out-of-date ones again makes it), not failed
+    assert (listed["stale"], listed["stale_reason"]) == (True, "prep")
+    status = body(call(f"{op}/api/studio/status"))["data"]
+    assert (status["scans_to_make_again"], status["scans_to_take_again"], status["insoles_failed"]) == (1, 0, 0)
+
+
+def test_a_refused_rolled_forefoot_says_the_same_mm_in_the_refusal_the_card_and_the_download(servers, monkeypatch):
+    """Make insole's refusal, the library card's words and the download's 409 all word the roll from one value:
+    9.46 mm says "9 mm" in each (saved rounded to 9.5, the card and the 409 said "10"). SYNTHETIC sole-up capture;
+    the refusal is faked at the roll it reports."""
+    from footscan.recon import foot_prep
+
+    op, _, data = servers
+    cid = _new_sole_capture(op, "right")
+    assert call(f"{op}/api/captures/{cid}/mesh?ext=obj&up=y", "PUT", _sole_up_obj("right"),
+                {"Content-Type": "application/octet-stream"})[0] == 200
+
+    def rolled(*a, **k):
+        raise foot_prep.RolledForefootError(foot_prep.rolled_forefoot_said(foot_prep.rolled_forefoot_words(9.46)), 9.46)
+
+    monkeypatch.setattr(foot_prep, "insole_from_object_capture", rolled)
+    made = body(call(f"{op}/api/captures/{cid}/insole", "POST", {"length_mm": 270}))
+    assert "is 9 mm higher" in made["error"] and "is 9 mm higher" in made["rescan"]["detail"]
+    listed = [c for c in body(call(f"{op}/api/captures")) if c["capture_id"] == cid][0]["insole"]
+    assert listed["rescan"] == made["rescan"]
+    st, raw, _ = call(f"{op}/api/captures/{cid}/insole/insole.3mf")
+    assert st == 409 and json.loads(raw)["error"] == made["error"]
+
+
+def test_a_download_of_an_insole_that_failed_says_what_failed_and_one_never_made_is_not_found(servers):
+    """The 409 for a failed attempt is what that attempt said, without "Make the insole again" tacked on (it may
+    say to import the scan instead); a capture with no insole made or tried answers 404, which the insole page
+    reads as "make it from the library first". SYNTHETIC sole-up capture."""
+    op, _, data = servers
+    cid = _sole_capture_with_insole_record(op, data, dict(error="this capture has no 3D model yet: import one first"))
+    st, raw, _ = call(f"{op}/api/captures/{cid}/insole/insole.3mf")
+    assert st == 409 and json.loads(raw)["error"] == "This capture has no 3D model yet: import one first"
+    none = _new_sole_capture(op, "left")
+    assert call(f"{op}/api/captures/{none}/insole/insole.json")[0] == 404
+
+
+def test_a_rolled_forefoot_insole_whose_model_or_preparation_changed_since_says_that_and_still_cant_be_downloaded(servers):
+    """An insole made from a rolled-forefoot sole scan (its saved warning says so) whose model was replaced or whose
+    preparation changed since is listed as out of date for that reason, not "rolled": made again, the new model or
+    preparation may read the ball of the foot level, so "no insole is made from this scan" may no longer be true.
+    Either way it can't be downloaded. SYNTHETIC sole-up scan."""
+    op, _, data = servers
+    cid = _new_sole_capture(op, "right")
+    assert call(f"{op}/api/captures/{cid}/mesh?ext=obj&up=y", "PUT", _sole_up_obj("right"),
+                {"Content-Type": "application/octet-stream"})[0] == 200
+    assert call(f"{op}/api/captures/{cid}/insole", "POST", {})[0] == 200
+    meta_file = data / "captures" / cid / "capture.json"
+    made = json.loads(meta_file.read_text())
+    made["insole"]["warnings"].insert(0, "THE FOREFOOT WAS ROLLED ONTO ONE EDGE: one side of the ball of the foot is "
+                                         "9 mm higher than the other. Don't print this insole.")  # as it warned then
+
+    def listed_after(**changed):
+        meta = json.loads(json.dumps(made))
+        meta["insole"].update(changed)
+        meta_file.write_text(json.dumps(meta))
+        assert call(f"{op}/api/captures/{cid}/insole/insole.3mf")[0] == 409
+        return [c for c in body(call(f"{op}/api/captures")) if c["capture_id"] == cid][0]["insole"]["stale_reason"]
+
+    assert listed_after(prep="2026-11-01: an earlier preparation") == "prep"
+    assert listed_after(source="a model replaced since") == "model"
+    assert listed_after() == "rolled"
+
+
+def test_a_photo_reconstruction_marked_as_a_sole_scan_makes_no_insole(tmp_path):
+    """Only an imported sole scan is prepared as its kind and checked for a forefoot rolled onto one edge; a photo
+    reconstruction is read as a foot standing on the mat, so one marked sole-up (only the API makes such a capture)
+    makes no insole: a rolled forefoot would get a wedge under its raised side (posting). The same model marked
+    as a foot on the mat still makes one. SYNTHETIC block foot as the reconstruction."""
+    import synth
+
+    from footscan import server
+
+    folder = tmp_path / "captures" / "c1"
+    (folder / "recon").mkdir(parents=True)
+    synth.block_foot(0.0).export(folder / "recon" / "mesh.ply")
+    meta = dict(capture_id="c1", foot="right", condition="nwb_relaxed", method="bare_skin", scan_kind="sole_up")
+    r = server.make_insole(folder, meta, foot_outline=True)
+    assert "rolled onto one edge" in r.get("error", ""), r
+    assert not (folder / "insole").exists()
+    r = server.make_insole(folder, {**meta, "scan_kind": "foot"}, foot_outline=True)
+    assert "error" not in r, r
 
 
 def test_kinds_the_check_doesnt_read_are_kept_as_before(servers):
@@ -2192,6 +2511,37 @@ def test_a_temporary_file_left_by_a_killed_write_is_known_as_one(tmp_path):
     assert atomic.is_temporary(atomic.temporary_name(tmp_path / "capture.json"))
     assert not atomic.is_temporary(tmp_path / "capture.json")
     assert not atomic.is_temporary(tmp_path / "mesh.ply")
+
+
+def test_only_the_studios_own_temporary_names_count_as_temporary(tmp_path):
+    """A capture folder with a person's own ".notes.tmp" beside capture.json isn't removed for a refused upload."""
+    from footscan import atomic
+
+    for theirs in (".x.tmp", ".notes.tmp", ".capture.json.tmp", ".capture.json.12345678.TMP", ".capture.json.zz345678.tmp"):
+        assert not atomic.is_temporary(tmp_path / theirs), theirs
+    assert atomic.is_temporary(tmp_path / ".capture.json.1a2b3c4d.tmp")
+
+
+def test_a_write_is_on_the_disk_before_it_is_swapped_in(tmp_path, monkeypatch):
+    from footscan import atomic
+
+    done = []
+    real_fsync, real_replace = atomic.os.fsync, atomic.os.replace
+    monkeypatch.setattr(atomic.os, "fsync", lambda fd: (done.append("fsync"), real_fsync(fd))[1])
+    monkeypatch.setattr(atomic.os, "replace", lambda a, b: (done.append("replace"), real_replace(a, b))[1])
+    atomic.write_utf8(tmp_path / "capture.json", "{}")
+    assert done == ["fsync", "replace"] and (tmp_path / "capture.json").read_text(encoding="utf-8") == "{}"
+
+
+def test_a_file_that_goes_while_it_is_stamped_has_no_stamp(tmp_path, monkeypatch):
+    """Gone between "is it there?" and reading its size: no stamp, not an error."""
+    from pathlib import Path
+
+    from footscan.filestamp import file_stamp
+
+    monkeypatch.setattr(Path, "is_file", lambda self: True)  # it was there a moment ago
+    assert file_stamp(tmp_path / "mesh.ply") is None
+    assert file_stamp(tmp_path) is None  # a folder isn't a file
 
 
 def test_a_request_refused_for_two_lengths_still_gets_its_answer(servers):
@@ -2766,6 +3116,16 @@ def _scaled_sole_up_obj(foot, scale):
     return synth.sole_up_capture(mesh).export(file_type="obj").encode()
 
 
+def test_whose_foot_splits_names_at_a_byte_order_mark_as_the_studio_pages_do():
+    """people.person_of and the pages' personOf (web/assets/studio.js, clog-form.js) split at the same characters:
+    JS's \\s includes \\ufeff, which Python's str.split doesn't."""
+    from footscan import people
+
+    assert people.person_of({"person": "\ufeffAna\ufeffLee"}) == "ana lee"
+    assert people.person_of({"person": "Ana\x1fLee\x85"}) == "ana lee"
+    assert "\ufeff" not in people.person_of.__doc__ and "(\\ufeff)" in people.person_of.__doc__  # written, not a BOM
+
+
 def test_a_second_persons_smaller_foot_is_kept_and_only_compared_with_their_own(servers):
     """The owner's right foot (250 mm) is in the studio. A 10% smaller left foot was refused on arrival as "25 mm
     shorter than your right foot's scan"; named as another person's, it's kept."""
@@ -2832,3 +3192,181 @@ def test_the_owners_default_saved_shoe_isnt_put_on_another_persons_foot(servers)
                 {"Content-Type": "application/octet-stream"})[0] == 200
     r = body(call(f"{op}/api/captures/{cid}/insole", "POST", {}))
     assert r["shoe"] is None and r["outline_shape"] == "generic", r
+
+
+def test_a_public_studio_without_https_says_its_own_port_is_plain_http(tmp_path, monkeypatch):
+    """--public alone: the tunnel's address is HTTPS (so cookies are Secure), but this computer's port is not, so
+    the studio's own address must not be reported as https."""
+    from footscan import server
+
+    made = {}
+    real = server.make_handler
+
+    def keep(*a, **k):
+        made["handler"] = real(*a, **k)
+        return made["handler"]
+
+    def stop(self, *a, **k):
+        self.server_close()
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(server, "load_studio_key", lambda path: KEY)
+    monkeypatch.setattr(server, "make_handler", keep)
+    serve_forever = server.StudioServer.serve_forever
+    monkeypatch.setattr(server.StudioServer, "serve_forever", stop)
+    server.serve(port=0, public=True, data_dir=tmp_path)
+    monkeypatch.setattr(server.StudioServer, "serve_forever", serve_forever)
+    httpd = StudioServer(("127.0.0.1", 0), made["handler"])
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    try:
+        info = body(call(f"http://127.0.0.1:{httpd.server_address[1]}/api/studio", headers={"X-Studio-Key": KEY}))
+        assert info["https"] is False and info["phones_can_connect"] is False
+    finally:
+        httpd.shutdown()
+
+
+# ---- photo uploads: the quota, a closed upload, two at once, a rescan's own scans (review 2026-12-05) -------
+
+def _slow_upload(url: str, token: str, data: bytes):
+    """Start a photo upload and hold back its last byte -> (socket, finish), where finish() sends that byte and
+    returns the answer's status code."""
+    import socket
+    from urllib.parse import urlsplit
+
+    u = urlsplit(url)
+    s = socket.create_connection((u.hostname, u.port))
+    s.sendall((f"PUT {u.path} HTTP/1.1\r\nHost: x\r\nX-Upload-Token: {token}\r\nContent-Type: image/jpeg\r\n"
+               f"Content-Length: {len(data)}\r\n\r\n").encode() + data[:-1])
+
+    def finish():
+        s.sendall(data[-1:])
+        answer = s.recv(65536).decode("latin-1")
+        s.close()
+        return int(answer.split()[1])
+
+    return s, finish
+
+
+def test_the_quota_leaves_out_set_aside_photos_and_the_photo_being_replaced(servers, monkeypatch):
+    from footscan import server
+
+    _, phone, data = servers
+    sub, tok, key, base = _new_scan(phone)
+    folder = data / "submissions" / sub["id"]
+    room = server.folder_bytes(folder) + 2 * len(JPEG)
+    monkeypatch.setattr(server, "MAX_SUBMISSION_BYTES", room)
+    put = {**tok, "Content-Type": "image/jpeg"}
+    for n in (1, 2):
+        assert call(f"{base}/frames/{n}", "PUT", JPEG, put)[0] == 200
+    # a photo sent again (the phone's Try again) replaces the one there: it fits
+    assert call(f"{base}/frames/2", "PUT", JPEG, put)[0] == 200
+    # photos a rescan set aside don't count against what the person sends now
+    (folder / "_previous" / f"{key}-20261205-120000").mkdir(parents=True)
+    (folder / "_previous" / f"{key}-20261205-120000" / "frame_0001.jpg").write_bytes(b"x" * 10_000)
+    assert call(f"{base}/frames/1", "PUT", JPEG, put)[0] == 200
+    # and the quota itself still holds
+    assert call(f"{base}/frames/3", "PUT", JPEG, put)[0] == 400
+
+
+def test_two_rescans_asked_for_in_the_same_second_both_keep_their_old_photos(servers, monkeypatch):
+    import datetime as real_dt
+
+    from footscan import server
+
+    class FixedClock(real_dt.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 12, 5, 12, 0, 0)
+
+    op, phone, data = servers
+    sub = body(call(f"{phone}/api/submissions", "POST", {**PERSON, "feet": ["right"]}))
+    tok = {"X-Upload-Token": sub["upload_token"]}
+    key = sub["plan"][0]["key"]
+    for p in sub["plan"]:
+        finish_scan(phone, sub["id"], p["key"], tok)
+    assert call(f"{phone}/api/submissions/{sub['id']}/submit", "POST", {}, tok)[0] == 200
+    monkeypatch.setattr(server.dt, "datetime", FixedClock)
+    link = body(call(f"{op}/api/submissions/{sub['id']}/rescan", "POST", {"scans": [key]}))
+    new_tok = {"X-Upload-Token": link["path"].split("&t=")[1]}
+    finish_scan(phone, sub["id"], key, new_tok)
+    status, raw, _ = call(f"{op}/api/submissions/{sub['id']}/rescan", "POST", {"scans": [key]})
+    assert status == 200, raw
+    kept = sorted(x.name for x in (data / "submissions" / sub["id"] / "_previous").iterdir())
+    assert kept == [f"{key}-20261205-120000", f"{key}-20261205-120000-2"]
+
+
+def test_a_finished_scan_takes_no_more_photos(servers):
+    _, phone, data = servers
+    sub, tok, key, base = _new_scan(phone)
+    put = {**tok, "Content-Type": "image/jpeg"}
+    assert call(f"{base}/frames/1", "PUT", JPEG, put)[0] == 200
+    assert call(f"{base}/complete", "POST", {"frames": []}, tok)[0] == 200
+    status, raw, _ = call(f"{base}/frames/2", "PUT", JPEG, put)
+    assert status == 400 and b"finished" in raw
+    assert not (data / "submissions" / sub["id"] / key / "frame_0002.jpg").exists()
+
+
+def test_a_photo_still_arriving_when_the_scan_is_sent_is_not_kept(servers):
+    _, phone, data = servers
+    sub = body(call(f"{phone}/api/submissions", "POST", {**PERSON, "feet": ["right"]}))
+    tok = {"X-Upload-Token": sub["upload_token"]}
+    for p in sub["plan"]:
+        finish_scan(phone, sub["id"], p["key"], tok)
+    key = sub["plan"][0]["key"]
+    base = f"{phone}/api/submissions/{sub['id']}/scans/{key}"
+    # restart the scan, so a photo for it is accepted when its upload begins...
+    assert call(f"{base}/start", "POST", {}, tok)[0] == 200
+    sock, finish = _slow_upload(f"{base}/frames/1", sub["upload_token"], JPEG)
+    try:
+        import time
+
+        time.sleep(0.3)
+        # ...then, while it arrives, the scan is finished with what was there and the submission sent
+        (data / "submissions" / sub["id"] / key / "frame_0002.jpg").write_bytes(JPEG)
+        assert call(f"{base}/complete", "POST", {"frames": []}, tok)[0] == 200
+        assert call(f"{phone}/api/submissions/{sub['id']}/submit", "POST", {}, tok)[0] == 200
+        assert finish() == 403
+    finally:
+        sock.close()
+    assert not (data / "submissions" / sub["id"] / key / "frame_0001.jpg").exists()
+
+
+def test_two_photos_arriving_at_once_cant_both_take_the_room_left_for_one(servers, monkeypatch):
+    import time
+
+    from footscan import server
+
+    _, phone, data = servers
+    sub, tok, key, base = _new_scan(phone)
+    folder = data / "submissions" / sub["id"]
+    monkeypatch.setattr(server, "MAX_SUBMISSION_BYTES", server.folder_bytes(folder) + len(JPEG))
+    a, finish_a = _slow_upload(f"{base}/frames/1", sub["upload_token"], JPEG)
+    b, finish_b = _slow_upload(f"{base}/frames/2", sub["upload_token"], JPEG)
+    try:
+        time.sleep(0.3)  # both have passed the check made before their photos arrive
+        assert sorted([finish_a(), finish_b()]) == [200, 400]
+    finally:
+        a.close()
+        b.close()
+    assert len(list((folder / key).glob("frame_*.jpg"))) == 1
+
+
+def test_a_rescan_link_only_redoes_the_scans_asked_for(servers):
+    op, phone, data = servers
+    sub = body(call(f"{phone}/api/submissions", "POST", PERSON))
+    tok = {"X-Upload-Token": sub["upload_token"]}
+    keys = [p["key"] for p in sub["plan"]]
+    for k in keys:
+        finish_scan(phone, sub["id"], k, tok)
+    assert call(f"{phone}/api/submissions/{sub['id']}/submit", "POST", {}, tok)[0] == 200
+    asked, other = keys[0], keys[1]
+    link = body(call(f"{op}/api/submissions/{sub['id']}/rescan", "POST", {"scans": [asked]}))
+    new_tok = {"X-Upload-Token": link["path"].split("&t=")[1]}
+    base = f"{phone}/api/submissions/{sub['id']}/scans/{other}"
+    assert call(f"{base}/start", "POST", {}, new_tok)[0] == 403
+    assert call(f"{base}/frames/1", "PUT", JPEG, {**new_tok, "Content-Type": "image/jpeg"})[0] == 403
+    assert call(f"{base}/complete", "POST", {"frames": []}, new_tok)[0] == 403
+    # the scan that wasn't asked for again keeps its photos
+    assert sorted(x.name for x in (data / "submissions" / sub["id"] / other).glob("frame_*.jpg")) == [
+        "frame_0001.jpg", "frame_0002.jpg"]
+    finish_scan(phone, sub["id"], asked, new_tok)

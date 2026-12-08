@@ -21,10 +21,14 @@ const load = () => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch {} };
 let state = Object.assign({ revision: "", start: "", days: {}, stopped: null, reviews: [] }, load());
 
-function dayNumber() {
-  if (!state.start) return null;
-  const ms = new Date().setHours(0, 0, 0, 0) - new Date(state.start + "T00:00").getTime();
-  return Math.floor(ms / 86400000) + 1;
+// Which day of the plan today is: calendar days since the start date, plus one. Counted on the dates themselves
+// (as UTC midnights, which are always 24 h apart), not on local midnights: a local day is 23 h long when the clocks
+// go forward, and flooring that would put the person a day behind.
+export function dayNumber(start = state.start, now = new Date()) {
+  if (!start) return null;
+  const [y, m, d] = String(start).split("-").map(Number);
+  const days = Math.round((Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) - Date.UTC(y, m - 1, d)) / 86400000);
+  return Number.isFinite(days) ? days + 1 : null;
 }
 
 function evaluateStop() {
@@ -39,6 +43,22 @@ function evaluateStop() {
   return null;
 }
 
+// Day 1 as a person says it ("Wednesday 9 December"), for a start date still to come.
+function dayOneWords(start) {
+  const [y, m, d] = String(start).split("-").map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
+}
+
+// The line under the start date: what to do before any day can be filled in, or when day 1 opens.
+function startMessage(today) {
+  if (state.stopped) return "";
+  if (!state.start) {
+    return state.reviews.length ? "Pick the day you start wearing it again." : "Pick the day you start wearing it.";
+  }
+  if (today != null && today < 1) return `Day 1 opens on ${dayOneWords(state.start)}.`;
+  return "";
+}
+
 function render() {
   $("revision").value = state.revision;
   $("start").value = state.start;
@@ -51,10 +71,13 @@ function render() {
   $("btn-reset").title = state.stopped ? "See a doctor first, then use the button above" : "";
 
   const today = dayNumber();
+  $("start-msg").textContent = startMessage(today);
   const html = [];
   for (let d = 1; d <= 14; d++) {
     const [, , label] = targetFor(d);
     const e = state.days[d] || {};
+    // Days after today stay shut once a start date is set. With no start date every day stays open (the line above
+    // asks for the date): pain or a skin change must always be reportable, and the stop rule reads days side by side.
     const future = today != null && d > today;
     const locked = !!state.stopped || future;
     const over = e.hours != null && e.hours !== "" && Number(e.hours) > hoursCap(label);
@@ -126,15 +149,28 @@ $("btn-reset").addEventListener("click", () => {
   save(); render();
 });
 
-const syncResume = () => ($("btn-resume").disabled = !($("reviewed-ack").checked && $("reviewer").value.trim()));
+const signedOff = () => $("reviewed-ack").checked && !!$("reviewer").value.trim();
+const syncResume = () => {
+  $("btn-resume").disabled = !signedOff();
+  $("resume-hint").hidden = signedOff();       // why the button is off, while it is
+};
 $("reviewer").addEventListener("input", syncResume);
 $("reviewed-ack").addEventListener("change", syncResume);
 $("btn-resume").addEventListener("click", () => {
+  // Checked again here, not only through the button's disabled state: a stop is only cleared by a sign-off made for it.
+  if (!state.stopped || !signedOff()) { syncResume(); return; }
   state.reviews.push({ at: new Date().toISOString(), by: $("reviewer").value.trim(), reason: state.stopped });
   // Resuming starts the protocol again from day 1: the flagged entries stay in the review log.
   state = { ...state, days: {}, start: "", stopped: null };
+  // The sign-off was for this stop only. Clear it, so a later stop needs a new one.
+  $("reviewed-ack").checked = false;
+  $("reviewer").value = "";
+  $("stop").querySelector("details").open = false;
+  syncResume();
   save(); render();
+  // The start date was cleared with the days: take the person to it, with the line under it saying what to do.
+  $("start").focus();
 });
 
 render();
-import("/assets/interact.js").then(({ growBars }) => growBars($("ramp")));
+import("/assets/interact.js").then(({ growBars }) => growBars($("ramp")), () => {}); // the bars' grow-in is decoration only

@@ -285,6 +285,22 @@ def test_a_foot_wide_for_its_length_is_let_out_at_the_ball_and_not_told_it_may_b
     assert any("wide for its length" in w and "may be tight across the ball" in w for w in ruler["warnings"])
 
 
+def test_the_wide_foot_note_says_let_out_at_the_ball_only_for_a_millimetre_or_more_within_the_ball_band():
+    """The note reads the let-out report's runs (moved by 1 mm or more), across the whole ball band, not the
+    let-out at one point: a run only through the toes, or none, is no letting out at the ball; a run that
+    reaches into the band anywhere is. (Made-up report numbers: no shoe is built.)"""
+    L, none = 200.0, dict(where=None, max_mm=0.0)
+    def note(*stretches):
+        return fw._wide_note(240.0, 108.0, 6.0, dict(inner=dict(at=0.0, stretches=list(stretches))), L, none)
+    assert note().endswith("fits inside it across the ball (the walls move there by less than a millimetre, if at all).")
+    assert note((175.0, 190.0, 1.4, 180.0)).endswith("fits inside it across the ball (the walls move there by less than a millimetre, if at all).")         # toes only
+    assert "let out for it there" in note((100.0, 125.0, 1.2, 124.0))                          # reaches 0.6 L
+    assert "let out for it there" in note((165.0, 172.0, 1.0, 168.0))                          # ends 0.85 L
+    assert fw._wide_note(240.0, 108.0, 6.0, None, L, none).endswith("fits inside it across the ball (the walls move there by less than a millimetre, if at all).")
+    tight = fw._wide_note(240.0, 108.0, 6.0, None, L, dict(where="ball of the foot, inner side", max_mm=2.0))
+    assert tight.endswith(fw.TIGHT_AT_BALL)
+
+
 def _wall(mesh, x, z, toward):
     """Where the inside's wall stands at (x, z): a level ray from the middle of the shoe toward +y or -y."""
     return float(_hit(mesh, [x, 0.0, z], [0.0, toward, 0.0])[1])
@@ -666,12 +682,18 @@ def test_the_files_carry_the_safety_rules_and_say_what_is_untested(curved, shod,
     assert fw.BREAK_IN_HTML is insole.BREAK_IN_HTML
     assert fw.BREAK_IN_HTML in sheet and fw.BREAK_IN_HTML in insole.summary_html(curved, "x")
     assert "Day 1: 1 h" in fw.BREAK_IN_HTML and "Stop at once" in fw.BREAK_IN_HTML
+    assert "redness that has not faded after 20 minutes" in fw.BREAK_IN_HTML
+    # the insole's day-15 sport row is not the shoe's: the shoe's day 15 on stays walking, signed or not
+    assert insole.SPORT_AFTER_BREAK_IN_HTML not in sheet
+    assert "Day 15 on: walking and casual wear only. This shoe is never for sport" in sheet
     # a shoe made from a real scan isn't labelled synthetic
     assert "SYNTHETIC" not in fw.summary_html(shod, "a scan")
 
     notes = open(files["notes"], encoding="utf-8").read()
     assert "NOT A MEDICAL DEVICE" in notes and "not for sport" in notes and fw.UNTESTED in notes
     assert "100%" in notes and f"{shod.report['length_mm']} x {shod.report['width_mm']}" in notes
+    assert notes.startswith(fw.SYNTHETIC_TAG)          # a synthetic shoe's notes say so, as its 3MF does
+    assert "SYNTHETIC" not in fw.print_notes(shod)
 
     back = insole.read_3mf(files["threemf"])
     assert back["unit"] == "millimeter" and len(back["faces"]) == len(shod.mesh.faces)
@@ -1184,9 +1206,8 @@ def test_what_makes_a_sole_scan_unfit_for_a_footbed_is_what_the_studio_refuses_o
 
 def test_a_sole_scan_with_a_rolled_forefoot_makes_no_shoe():
     """SYNTHETIC sole-up scans. Under a forefoot rolled onto one edge the fill is higher on the raised side: a
-    wedge across the shoe's floor, which a first fit must not have. The insole generator warns and still writes
-    its insole; a shoe's footbed can't be taken out, so there is no shoe. A roll the floor levels (5 degrees)
-    makes one."""
+    wedge across the shoe's floor, which a first fit must not have, so there is no shoe (and no insole either:
+    test_insole). A roll the floor levels (5 degrees) makes one."""
     from test_insole import _rolled_forefoot_scan
 
     with pytest.raises(fw.UnfitScan) as refused:
@@ -1242,7 +1263,7 @@ def test_the_command_writes_a_pair_from_one_scan_and_refuses_nonsense(tmp_path, 
     assert "right clog's trial pieces: no trial piece could be cut" in said.err and "Traceback" not in said.err
     assert "The shoe's own files above are written" in said.err
     assert (tmp_path / "refused" / "right-clog.3mf").exists() and not list((tmp_path / "refused").glob("*trial*"))
-    assert said.out.rstrip().endswith("break-in as on the summary sheet.") and "NOT A MEDICAL DEVICE" in said.out   # still the last word
+    assert said.out.rstrip().endswith("stop on any new pain, numbness or tingling.") and "NOT A MEDICAL DEVICE" in said.out   # still the last word
     monkeypatch.undo()
     # one piece left out (faked: the second piece's closed-surface step fails) is a warning, and the rest are written
     real, cut = fw._closed_mesh, []
