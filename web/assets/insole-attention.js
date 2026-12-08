@@ -65,6 +65,20 @@ export function refusedShoeHtml(c) {
   if (!r?.error || !["rolled", "unfit", "standing"].includes(r.refused) || needsRescan(c) || c.standing_rescan) return "";
   return `<p class="hint" style="color:var(--warn);margin:8px 0 0">${esc(sentence(r.error))}</p>`;
 }
+// The insole line on a card to scan again (scanAgainFirst) whose insole is listed out of date with no insole made (a
+// refusal under an earlier preparation, server.REFUSED_PREPARED_SINCE, which says to make it again): Make shoe has
+// refused the scan since, as it is prepared now, for a rolled forefoot (or as a photo reconstruction marked as a
+// sole scan), and Make insole refuses it by the same rule, so the card offers no Make insole and this line says to
+// scan again instead. The shoe's own refusal, below on the card (refusedShoeHtml), says what was found. "" otherwise.
+export function scanAgainInsoleText(c) {
+  if (!c.insole?.error || !c.insole.stale || !scanAgainFirst(c)) return "";
+  return c.clog?.refused === "standing"
+    ? `No insole from this capture: ${STALE_SHORT.standing}, so Make insole refuses it (Make shoe refused it for that). `
+      + "Scan this foot again standing on the mat, or as a sole scan with the iPhone app; the old scan stays in the library."
+    : "No insole from this scan: as sole scans are prepared now, its forefoot reads as rolled onto one edge (Make shoe "
+      + "refused it for that), and Make insole refuses such a scan too. Scan this foot again with the ball of the foot "
+      + "level; the old scan stays in the library.";
+}
 // A saved refusal starts in lower case ("no shoe is made from this sole scan: …"): as a line of its own, capitalised
 export const sentence = (t) => String(t).charAt(0).toUpperCase() + String(t).slice(1);
 // a scan to take again with no insole made from it (refused, failed or none tried), not an insole made before the

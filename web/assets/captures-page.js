@@ -1,6 +1,6 @@
 // Studio: the capture library (captures.html): each capture's card, Make insole, saved shoes, comparisons.
 import { safetyNote } from "/assets/break-in.js";
-import { attentionSummary, earlierClogHtml, makesNoShoe, needsAttention, needsRescan, refusedShoeHtml, remakeable, rescanHtml, scanAgainFirst } from "/assets/insole-attention.js";
+import { attentionSummary, earlierClogHtml, makesNoShoe, needsAttention, needsRescan, refusedShoeHtml, remakeable, rescanHtml, scanAgainFirst, scanAgainInsoleText } from "/assets/insole-attention.js";
 import { ask, esc, personOf } from "/assets/studio.js";
 const $ = (id) => document.getElementById(id);
 const KIND_BADGE = { sole_up: `<span class="badge">sole up</span>`, sole_hanging: `<span class="badge">legs flat</span>`,
@@ -133,7 +133,7 @@ function render() {
                : `<a class="btn secondary" href="/studio/clog.html?capture=${encodeURIComponent(c.capture_id)}">${c.clog && !c.clog.error ? "Printed shoe" : "Make printed shoe"}</a>`}` : ""}</p>
       ${c.condition === "shoe_insole" && c.mesh ? saveShoeForm(c) : ""}
       <div class="insole-out" id="insole-${esc(c.capture_id)}">${c.standing_rescan ? rescanHtml(c.standing_rescan)
-        : c.insole ? insoleHtml(c.capture_id, c.insole) : ""}</div>
+        : c.insole ? insoleHtml(c) : ""}</div>
       ${clogHtml(c)}
       ${compareHtml(c)}
     </div></article>`;
@@ -398,9 +398,14 @@ function clogHtml(c) {
 }
 
 // First-fit insole: not a medical device; no posting; walking-only until a clinician signs the sheet.
-function insoleHtml(id, r) {
+function insoleHtml(c) {
+  const id = c.capture_id, r = c.insole;
   // a rolled forefoot's scan, refused or made from before the refusal: what to do first, then why, then the steps
   if (r.rescan) return rescanHtml(r.rescan);
+  // a refusal to make again (prepared another way since) that Make shoe has refused as the scan is prepared now: the
+  // card offers no Make insole, so not "make the insole again" but scan again (insole-attention.js)
+  const again = scanAgainInsoleText(c);
+  if (again) return `<p class="hint" style="color:var(--warn);margin:8px 0 0">${esc(again)}</p>`;
   if (r.error) return `<p class="hint" style="color:var(--warn);margin:8px 0 0">${esc(r.error)}</p>`;
   if (r.stale) return `<p class="hint" style="color:var(--warn);margin:8px 0 0">${esc(r.stale_message || "This insole no longer matches what it was made from.")}
     Press Remake insole to make it again.</p>`;

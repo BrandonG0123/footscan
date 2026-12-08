@@ -316,7 +316,9 @@ A capture with no insole made whose printed shoe Make shoe refused for a
 rolled forefoot is a scan to take again the same way (Make insole would
 refuse it by the same rule): one notion for the card, the summary and the
 status page (`server.scan_again`, `scanAgainFirst` in
-`web/assets/insole-attention.js`).
+`web/assets/insole-attention.js`). That holds for a refusal prepared another
+way since too, once Make shoe has refused the scan as it is prepared now: its
+card says to scan again, not to make the insole again.
 **Show only these** hides the rest.
 
 **3D preview** (the card's *3D preview* button, `studio/insole.html`): the

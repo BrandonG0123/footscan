@@ -4,7 +4,7 @@ import { test } from "node:test";
 
 import { readFileSync } from "node:fs";
 
-import { attentionSummary, earlierClogHtml, makesNoShoe, needsAttention, needsRescan, noShoeReason, refusedShoeHtml, remakeable, rescanHtml, scanAgainFirst, STALE_SHORT } from "../../web/assets/insole-attention.js";
+import { attentionSummary, earlierClogHtml, makesNoShoe, needsAttention, needsRescan, noShoeReason, refusedShoeHtml, remakeable, rescanHtml, scanAgainFirst, scanAgainInsoleText, STALE_SHORT } from "../../web/assets/insole-attention.js";
 
 const stale = (id, reason) => ({ capture_id: id, insole: { stale: true, stale_reason: reason } });
 const page = readFileSync(new URL("../../web/assets/captures-page.js", import.meta.url), "utf8");
@@ -63,6 +63,30 @@ test("a refused scan prepared another way since is counted to make again, and Ma
   assert.deepEqual(sum.remake.map((c) => c.capture_id), ["p"]);
   assert.deepEqual(sum.failed, []);
   assert.deepEqual(sum.lines, [`1 out of date, to make again: ${STALE_SHORT.prep} (1).`]);
+});
+
+test("a refusal prepared another way since, whose shoe is refused for a rolled forefoot as prepared now, says to scan again, not make again", () => {
+  // as server.listed_capture lists it: the insole's refusal is from an earlier preparation (REFUSED_PREPARED_SINCE),
+  // the shoe's from this one (kept, so refused "rolled"): Make insole would refuse it by the same rule
+  const since = { capture_id: "p", insole: { error: "Make insole refused this scan: … make the insole again to see whether it still is.",
+    stale: true, stale_reason: "prep", stale_message: "…" },
+  clog: { error: "no shoe is made from this sole scan: … THE FOREFOOT WAS ROLLED ONTO ONE EDGE: …", refused: "rolled" } };
+  assert.ok(scanAgainFirst(since) && !remakeable(since));
+  // the card offers no Make insole, so its insole line says to scan again, never to make the insole again
+  const line = scanAgainInsoleText(since);
+  assert.match(line, /^No insole from this scan: .*rolled onto one edge.*Scan this foot again with the ball of the foot level/);
+  assert.ok(!/make the insole again/i.test(line), line);
+  // the card shows that line in the insole's place, ahead of the saved error
+  const ins = page.slice(page.indexOf("function insoleHtml("), page.indexOf("function insoleRequest("));
+  assert.ok(ins.indexOf("scanAgainInsoleText(c)") > 0 && ins.indexOf("scanAgainInsoleText(c)") < ins.indexOf("if (r.error)"));
+  assert.match(page, /: c\.insole \? insoleHtml\(c\) : ""\}/);
+  // with no shoe refusal it is one to make again, in the refusal's own words
+  const { clog, ...alone } = since;
+  assert.ok(clog && remakeable(alone));
+  assert.equal(scanAgainInsoleText(alone), "");
+  // nor for a plain failed attempt or an insole made
+  assert.equal(scanAgainInsoleText({ ...since, insole: { error: "couldn't read the model" } }), "");
+  assert.equal(scanAgainInsoleText({ ...since, insole: {} }), "");
 });
 
 test("an insole whose top is from before the designed footbed is counted under its own reason", () => {
@@ -232,7 +256,7 @@ test("a photo reconstruction marked as a sole scan with nothing made yet leads w
   assert.match(row, /scanAgainFirst\(c\) \? "" : `\$\{shoePicker\(c\)\}/);
   assert.match(row, /makesNoShoe\(c\) \? ""/);
   // and in the insole's place, the words up front: what to do first, then why, then the steps
-  assert.match(page, /\$\{c\.standing_rescan \? rescanHtml\(c\.standing_rescan\)\s*: c\.insole \? insoleHtml\(c\.capture_id, c\.insole\) : ""\}/);
+  assert.match(page, /\$\{c\.standing_rescan \? rescanHtml\(c\.standing_rescan\)\s*: c\.insole \? insoleHtml\(c\) : ""\}/);
   const html = rescanHtml(words);
   assert.ok(html.indexOf("<strong>No insole from this capture") < html.indexOf("A photo reconstruction is read"));
   assert.ok(html.includes("<li>Scan it standing on the mat …</li>"));
