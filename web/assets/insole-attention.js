@@ -31,14 +31,31 @@ const failed = (c) => Boolean(c.insole?.error) && !c.insole.stale && !needsResca
 // insole or shoe refused or made before the refusal ("standing", server.CLOG_STALE_MESSAGES), or nothing yet.
 // "rolled": the card says to scan again for a rolled forefoot, or Make shoe refused the scan for one (the shoe's
 // refused "rolled", server.make_clog). Made again, either makes no shoe, whatever the insole is (none yet, or a
-// failed attempt).
+// failed attempt). "unfit": Make shoe refused the scan for another of footwear.unfit_for_a_footbed's reasons (an end
+// missing, torn, not one foot; the shoe's refused "unfit", which the library drops once the model or the
+// preparation changes): made again from it, it is refused again. Its saved error says why.
 export function noShoeReason(c) {
   if (standing(c) || c.sole_scan_read_as_standing || c.clog?.refused === "standing"
     || (Boolean(c.clog?.stale) && c.clog.stale_reason === "standing")) return "standing";
   if (needsRescan(c) || c.clog?.refused === "rolled") return "rolled";
+  if (c.clog?.refused === "unfit") return "unfit";
   return null;
 }
 export const makesNoShoe = (c) => noShoeReason(c) !== null;
+// A capture whose card leads with scanning again and offers no Make insole (nor Make printed shoe): its insole says
+// to scan again (needsRescan), or it is a photo reconstruction marked as a sole scan with nothing made from it yet
+// that says so (server.listed_capture's standing_rescan: Make insole would only refuse it, in those words).
+export const scanAgainFirst = (c) => needsRescan(c) || Boolean(c.standing_rescan);
+// The saved refusal of a shoe Make shoe refused for the scan itself ("rolled" or "unfit"), as the card's printed
+// shoe line: the card offers no Make printed shoe for it, so it says why. "" when the card already says to scan
+// again (its insole's or standing_rescan's words), and for any other shoe.
+export function refusedShoeHtml(c) {
+  const r = c.clog;
+  if (!r?.error || !["rolled", "unfit"].includes(r.refused) || scanAgainFirst(c)) return "";
+  return `<p class="hint" style="color:var(--warn);margin:8px 0 0">${esc(sentence(r.error))}</p>`;
+}
+// A saved refusal starts in lower case ("no shoe is made from this sole scan: …"): as a line of its own, capitalised
+export const sentence = (t) => String(t).charAt(0).toUpperCase() + String(t).slice(1);
 // a scan Make insole refused (it has an error, so no insole was made from it), not an insole made before the refusal
 const refusedScan = (c) => needsRescan(c) && Boolean(c.insole?.error);
 

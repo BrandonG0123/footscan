@@ -394,7 +394,9 @@ Two more, for the sole scans:
   for a rolled forefoot), and the library lists for every capture whether
   it is such a photo reconstruction (`sole_scan_read_as_standing`), so
   neither pressing Make shoe again, nothing made yet, nor opening the
-  shoe's page directly brings a Make button back. A kept "standing" is
+  shoe's page directly brings a Make button back. With nothing made yet,
+  its card leads with the words Make insole would refuse it with
+  (`standing_rescan`) and offers no Make insole. A kept "standing" is
   dropped only once the capture is known to have changed (no longer marked
   as a sole scan, or an imported model now), never just because its
   reconstruction is missing. The other arrival

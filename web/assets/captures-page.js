@@ -1,6 +1,6 @@
 // Studio: the capture library (captures.html): each capture's card, Make insole, saved shoes, comparisons.
 import { safetyNote } from "/assets/break-in.js";
-import { attentionSummary, earlierClogHtml, makesNoShoe, needsAttention, needsRescan, remakeable, rescanHtml } from "/assets/insole-attention.js";
+import { attentionSummary, earlierClogHtml, makesNoShoe, needsAttention, needsRescan, refusedShoeHtml, remakeable, rescanHtml, scanAgainFirst } from "/assets/insole-attention.js";
 import { ask, esc, personOf } from "/assets/studio.js";
 const $ = (id) => document.getElementById(id);
 const KIND_BADGE = { sole_up: `<span class="badge">sole up</span>`, sole_hanging: `<span class="badge">legs flat</span>`,
@@ -94,7 +94,7 @@ function render() {
     return `<article class="card cap" id="${esc(c.capture_id)}">${thumb}<div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:4px">
         <span class="badge brand">${esc(c.condition)}</span>${KIND_BADGE[c.scan_kind] ?? ""}${c.foot ? `<span class="badge">${esc(c.foot)} foot</span>` : c.condition === "calibration" ? `<span class="badge">accuracy study</span>` : c.condition === "shoe_insole" ? `<span class="badge">for Make insole: fit to this shoe</span>` : `<span class="badge warn">not measurable</span>`}${
-          needsRescan(c) ? `<span class="badge warn">Scan again</span>` : remakeable(c) ? `<span class="badge warn">Out of date</span>` : ""}${status}</div>
+          scanAgainFirst(c) ? `<span class="badge warn">Scan again</span>` : remakeable(c) ? `<span class="badge warn">Out of date</span>` : ""}${status}</div>
       <h3 class="mono">${esc(c.capture_id)} <button class="linkish" type="button" data-copy-id="${esc(c.capture_id)}" style="font:inherit;font-size:.8rem">Copy</button></h3>
       <dl>
         <div><dt>Session</dt><dd>${esc(c.session)}</dd></div>
@@ -121,8 +121,9 @@ function render() {
         ${c.condition === "shoe_insole" && c.mesh
           ? `<button class="btn secondary" type="button" data-save-shoe="${esc(c.capture_id)}" aria-expanded="${Boolean(shoeForms[c.capture_id]?.open)}">Save as a shoe</button>` : ""}
         ${c.foot && (c.frame_files?.length || c.mesh)
-          // a rolled forefoot's insole: made again, the scan makes no insole, so the card's step is scanning again
-          ? `${needsRescan(c) ? "" : `${shoePicker(c)}<span class="shoe-len"><input type="number" inputmode="decimal" min="150" max="360" step="1"
+          // a rolled forefoot's insole: made again, the scan makes no insole, so the card's step is scanning again;
+          // so is a photo reconstruction marked as a sole scan with nothing made yet (Make insole would only refuse it)
+          ? `${scanAgainFirst(c) ? "" : `${shoePicker(c)}<span class="shoe-len"><input type="number" inputmode="decimal" min="150" max="360" step="1"
                placeholder="shoe insole, mm" aria-label="Shoe insole length in mm (optional)" data-length-for="${esc(c.capture_id)}"
                value="${c.insole && !c.insole.error ? (c.insole.shoe_length_mm ?? "") : outlineChoice(c) === "generic" ? lastShoeLength() : ""}" style="width:9.5em" ${takesLength(outlineChoice(c)) ? "" : "disabled"}></span>
              <button class="btn secondary" type="button" data-insole="${esc(c.capture_id)}" ${building.has(c.capture_id) ? "disabled" : ""}>${
@@ -130,7 +131,8 @@ function render() {
              ${makesNoShoe(c) ? "" /* nor a shoe: its footbed would be the same wedge (the card says so) */
                : `<a class="btn secondary" href="/studio/clog.html?capture=${encodeURIComponent(c.capture_id)}">${c.clog && !c.clog.error ? "Printed shoe" : "Make printed shoe"}</a>`}` : ""}</p>
       ${c.condition === "shoe_insole" && c.mesh ? saveShoeForm(c) : ""}
-      <div class="insole-out" id="insole-${esc(c.capture_id)}">${c.insole ? insoleHtml(c.capture_id, c.insole) : ""}</div>
+      <div class="insole-out" id="insole-${esc(c.capture_id)}">${c.standing_rescan ? rescanHtml(c.standing_rescan)
+        : c.insole ? insoleHtml(c.capture_id, c.insole) : ""}</div>
       ${clogHtml(c)}
       ${compareHtml(c)}
     </div></article>`;
@@ -383,7 +385,8 @@ document.addEventListener("click", async (e) => {
 // otherwise a bought shoe an insole is cut to fit. Not a medical device; walking and casual wear only.
 function clogHtml(c) {
   const r = c.clog;
-  if (!r || r.error) return "";
+  if (!r) return "";
+  if (r.error) return refusedShoeHtml(c);  // Make shoe refused the scan itself: why, as no Make printed shoe is offered
   if (makesNoShoe(c)) return earlierClogHtml(r);  // no shoe from this scan: never an open or Make it again link
   const page = `/studio/clog.html?capture=${encodeURIComponent(c.capture_id)}`;
   if (r.stale) return `<p class="hint" style="color:var(--warn);margin:8px 0 0">${r.stale_message

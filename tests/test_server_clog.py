@@ -621,3 +621,68 @@ def test_a_kept_refusal_is_dropped_only_once_the_capture_is_known_to_have_change
     assert server.listed_capture(folder, meta)["clog"]["refused"] == "rolled"
     older = dict(rolled, prep="an earlier preparation")
     assert "refused" not in server.listed_capture(folder, dict(meta, clog=older))["clog"]
+
+
+def test_make_shoe_refusing_a_scan_with_an_end_missing_keeps_why_until_the_model_or_preparation_changes(servers, monkeypatch):
+    """A sole scan footwear.unfit_for_a_footbed refuses for a reason other than a rolled forefoot (an end missing,
+    torn, not one foot): made again from that model, prepared that way, it is refused again, so the refusal is kept
+    with refused "unfit" (pressed again, still kept) and the studio offers no Make shoe for it. SYNTHETIC sole-up
+    scan, imported, with the rule faked to find its toes missing (the studio refuses such a scan on arrival)."""
+    from footscan.recon import foot_prep
+
+    op, _, data = servers
+    cid = _new_sole_capture(op, "right")
+    assert call(f"{op}/api/captures/{cid}/mesh?ext=obj&up=y", "PUT", _sole_up_obj("right"), OBJ)[0] == 200
+    toes = "THE TOES ARE MISSING: the scan stops short of the toes. Scan again."
+    monkeypatch.setattr(fw, "unfit_for_a_footbed", lambda prep, kind: [toes])
+    folder = data / "captures" / cid
+    for _ in range(2):  # and pressed once more: still why, never a plain failed attempt
+        st, raw, _ = call(f"{op}/api/captures/{cid}/clog", "POST", {"style": "stone"})
+        made = json.loads(raw)
+        assert st == 200 and made["refused"] == "unfit" and toes in made["error"], raw
+        assert made["source"] == server.source_stamp(folder / "mesh.ply")
+        assert made["prep"] == foot_prep.prep_version("sole_up")
+        assert _listed(op, cid)["clog"] == made
+    assert not (folder / "clog").exists()
+
+
+def test_a_shoe_refused_unfit_is_offered_again_once_its_model_or_preparation_changes(tmp_path):
+    """listed_capture keeps refused "unfit" while the model and the preparation it was refused for are the
+    current ones (and while the model is missing: nothing is known), and drops it, leaving a plain failed attempt,
+    once the model is replaced or rebuilt, or sole scans of its kind are prepared another way. SYNTHETIC block foot
+    as the imported model."""
+    import synth
+    from footscan.recon import foot_prep
+
+    folder = tmp_path / "c1"
+    folder.mkdir()
+    unfit = dict(error="no shoe is made from this sole scan: … THE TOES ARE MISSING …", refused="unfit",
+                 source="mesh.ply:1:1", prep=foot_prep.prep_version("sole_up"))
+    meta = dict(capture_id="c1", foot="right", method="imported_mesh", scan_kind="sole_up", clog=unfit)
+    assert server.listed_capture(folder, meta)["clog"]["refused"] == "unfit"   # no model at all
+    synth.block_foot(0.0).export(folder / "mesh.ply")
+    current = dict(unfit, source=server.source_stamp(folder / "mesh.ply"))
+    assert server.listed_capture(folder, dict(meta, clog=current))["clog"]["refused"] == "unfit"
+    for changed in (unfit, dict(current, prep="an earlier preparation")):   # another model; another preparation
+        listed = server.listed_capture(folder, dict(meta, clog=changed))["clog"]
+        assert "refused" not in listed and listed["error"] == unfit["error"]
+
+
+def test_a_photo_reconstruction_marked_as_a_sole_scan_with_nothing_made_is_listed_with_the_words_to_scan_again(tmp_path):
+    """A photo reconstruction marked as a sole scan with no insole made yet (or only a plain failed attempt) is
+    listed with standing_rescan, the words Make insole would refuse it with (server.STANDING_REFUSED), so its card
+    says to scan again up front instead of offering Make insole. One whose insole already says so, and any capture
+    that is no such scan, gets none. SYNTHETIC block foot as the reconstruction."""
+    import synth
+
+    folder = tmp_path / "c1"
+    (folder / "recon").mkdir(parents=True)
+    synth.block_foot(0.0).export(folder / "recon" / "mesh.ply")
+    meta = dict(capture_id="c1", foot="right", method="bare_skin", scan_kind="sole_up")
+    assert server.listed_capture(folder, meta)["standing_rescan"] == server.STANDING_REFUSED
+    failed = dict(error="couldn't read the model")
+    assert server.listed_capture(folder, dict(meta, insole=failed))["standing_rescan"] == server.STANDING_REFUSED
+    refused = dict(error="no insole is made from this model: …", refused="standing")
+    listed = server.listed_capture(folder, dict(meta, insole=refused))
+    assert "standing_rescan" not in listed and listed["insole"]["rescan"] == server.STANDING_REFUSED
+    assert "standing_rescan" not in server.listed_capture(folder, dict(meta, scan_kind="foot"))

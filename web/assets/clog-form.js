@@ -2,7 +2,7 @@
 // (tests/js/clog-form.test.mjs). What is sent to the studio for the form's values, how a description's
 // reading is laid over the form, and the words for each choice. The lists and limits themselves come from
 // the studio (/api/footwear/options, the generator's own tables): nothing here knows a style's name.
-import { noShoeReason } from "./insole-attention.js";
+import { noShoeReason, sentence } from "./insole-attention.js";
 
 export const SETTING_NAMES = {
   style: "Style", fit: "Fit", toe: "Toe", cushion: "Cushioning", sole_mm: "Sole thickness",
@@ -13,12 +13,14 @@ export const SETTING_NAMES = {
  * The Make button under the form, for the shoe on the page (null: none yet) of this capture (as the library lists
  * it). A capture that makes no shoe again (insole-attention.js noShoeReason: a photo reconstruction marked as a
  * sole scan, or a forefoot rolled onto one edge, whether its shoe or its insole was refused for it, or made before
- * that) has no button, and the line beside it says why and how to scan again. Otherwise "Make it again" once a
+ * that; or Make shoe refused the scan for another reason, "unfit") has no button, and the line beside it says why
+ * and how to scan again ("unfit": the refusal's own words). Otherwise "Make it again" once a
  * shoe was made, else "Make shoe".
  */
 export function makeButton(clog, capture = {}) {
   const why = noShoeReason({ ...capture, clog });
-  if (why) return { shown: false, label: "Make shoe", why: NO_SHOE[why] };
+  // "unfit" (an end missing, torn, not one foot): the refusal's own words say what was found and how to scan again
+  if (why) return { shown: false, label: "Make shoe", why: why === "unfit" ? sentence(clog.error) : NO_SHOE[why] };
   return { shown: true, label: clog && !clog.error ? "Make it again" : "Make shoe", why: "" };
 }
 

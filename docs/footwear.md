@@ -165,8 +165,16 @@ answers only on the studio's own computer or with the studio key.
   goes only once the capture is known to be something else (no longer
   marked as a sole scan, or an imported model), not while its
   reconstruction is missing; a kept "rolled" goes once sole scans are
-  prepared another way. The other arrival refusals (an end missing, torn)
-  make no shoe either but are kept as a plain error. A
+  prepared another way. The other arrival refusals (an end missing, torn,
+  more than one foot) make no shoe either and keep why the same way
+  (refused "unfit", with the model's stamp and the preparation), until the
+  model is replaced or rebuilt or sole scans are prepared another way: the
+  shoe's page shows no Make button, the refusal's own words beside it, and
+  the library's card shows those words and no Make printed shoe. A
+  capture marked as a sole scan whose model is a photo reconstruction, with
+  nothing made yet, is listed with the words Make insole would refuse it
+  with (`standing_rescan`, `server.STANDING_REFUSED`): its card leads with
+  them and offers neither Make insole nor Make printed shoe. A
   build that fails leaves nothing to download.
 - Above the files, in a warning box, the page says in bold that the shoe is
   never for sport, even with a signed summary sheet, then gives the break-in

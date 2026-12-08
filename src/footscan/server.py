@@ -2668,10 +2668,12 @@ def make_clog(folder: Path, meta: dict, choices: dict | None = None, trials: boo
     Files go to <capture>/clog/. Returns a short report, or {"error": ...}; with "refused": True where the
     generator (or the scan's preparation) said no to these choices in its own words before anything was written.
     A sole scan that can't be a footbed at all (footwear.unfit_for_a_footbed) is an error whose earlier shoe from
-    the same model is no better, and isn't kept. Two of those keep why, as make_insole's do, so the studio offers
+    the same model is no better, and isn't kept. Each of those keeps why, as make_insole's do, so the studio offers
     no Make shoe for the scan again (made again, it is refused again): refused "standing" (a photo
-    reconstruction marked as a sole scan, sole_scan_read_as_standing) and refused "rolled" (its forefoot rolled
-    onto one edge, with ``prep``: a new preparation may read the ball level, and listed_capture then drops it).
+    reconstruction marked as a sole scan, sole_scan_read_as_standing), refused "rolled" (its forefoot rolled
+    onto one edge, with ``prep``: a new preparation may read the ball level, and listed_capture then drops it) and
+    refused "unfit" for its other reasons (an end missing, torn, not one foot; with ``source`` and ``prep``:
+    listed_capture drops it once the model or the preparation changes).
     """
     import shutil
 
@@ -2708,7 +2710,10 @@ def make_clog(folder: Path, meta: dict, choices: dict | None = None, trials: boo
         # A rolled forefoot is kept as a reason the studio reads: made again, this scan makes no shoe
         if e.rolled:
             return dict(error=str(e), refused="rolled", prep=foot_prep.prep_version(meta.get("scan_kind")))
-        return dict(error=str(e))
+        # so is any other reason (an end missing, torn, not one foot): made again from this model, prepared this
+        # way, it is refused again. Kept with the model's stamp and the preparation, so listed_capture drops it
+        # once either changes and Make shoe is offered again
+        return dict(error=str(e), refused="unfit", source=stamp, prep=foot_prep.prep_version(meta.get("scan_kind")))
     except (ValueError, insole_mod.InsoleError) as e:  # (a FootwearError or a FootPrepError is a ValueError)
         return dict(error=str(e), refused=True)
     except Exception as e:  # noqa: BLE001 - an unreadable or broken model is reported, never a crash
@@ -2965,6 +2970,19 @@ def _no_longer_a_photo_sole_scan(folder: Path, meta: dict) -> bool:
             or (meta.get("method") == "imported_mesh" and (folder / "mesh.ply").is_file()))
 
 
+def _unfit_scan_changed(folder: Path, meta: dict, clog: dict) -> bool:
+    """Has the model a shoe refused "unfit" was refused for (make_clog: footwear.unfit_for_a_footbed's reasons other
+    than a rolled forefoot) been replaced or rebuilt since, or is its kind of scan prepared another way (or is it
+    marked as another kind)? Then made again it may make a shoe. No model at all now (removed, or mid-rebuild) says
+    nothing either way, so the refusal stands."""
+    from .recon import foot_prep
+
+    if clog.get("prep") != foot_prep.prep_version(meta.get("scan_kind")):
+        return True
+    current = source_stamp(insole_source(folder, meta))
+    return current is not None and clog.get("source") != current
+
+
 def _without_refusal(made: dict) -> dict:
     return {k: v for k, v in made.items() if k != "refused"}
 
@@ -2973,7 +2991,9 @@ def listed_capture(folder: Path, meta: dict) -> dict:
     """A capture as the library shows it: without its per-frame data, its insole and shoe marked stale (and why)
     when they no longer match what they were made from, and ``sole_scan_read_as_standing`` (true for a photo
     reconstruction marked as a sole scan, which makes no insole or shoe: the library offers no Make printed shoe for
-    it, even before anything was made)."""
+    it, even before anything was made). Such a capture whose insole doesn't say to scan again (none made yet, or a
+    plain failed attempt) gets ``standing_rescan``: STANDING_REFUSED, the words Make insole would refuse it with, which
+    its card shows up front in place of Make insole."""
     meta = dict(meta)
     meta.pop("frames", None)
     meta["sole_scan_read_as_standing"] = bool(sole_scan_read_as_standing(folder, meta))
@@ -2983,6 +3003,9 @@ def listed_capture(folder: Path, meta: dict) -> dict:
             meta[made] = _without_refusal(meta[made])
     if (meta.get("clog") or {}).get("refused") == "rolled" and _prepared_another_way(meta, meta["clog"]):
         # a new preparation may read the ball of the foot level: a plain failed attempt, Make shoe offered again
+        meta["clog"] = _without_refusal(meta["clog"])
+    if (meta.get("clog") or {}).get("refused") == "unfit" and _unfit_scan_changed(folder, meta, meta["clog"]):
+        # an end missing, torn, not one foot: refused for this model prepared this way, and one has changed since
         meta["clog"] = _without_refusal(meta["clog"])
     why = insole_stale_reason(folder, meta) if meta.get("insole") else None
     rescan = rolled_rescan(meta, why) if meta.get("insole") else None
@@ -2999,6 +3022,10 @@ def listed_capture(folder: Path, meta: dict) -> dict:
         # make again (and Make the out-of-date ones again makes it), not as failed
         meta["insole"] = {**{k: v for k, v in meta["insole"].items() if k != "refused"}, "error": REFUSED_PREPARED_SINCE,
                           "stale": True, "stale_reason": "prep", "stale_message": REFUSED_PREPARED_SINCE}
+    if meta["sole_scan_read_as_standing"] and not (meta.get("insole") or {}).get("rescan"):
+        # nothing made from it that says to scan again yet (no insole, or a plain failed attempt): the card says so
+        # up front, in the words Make insole would refuse it with, and offers no Make insole or printed shoe
+        meta["standing_rescan"] = dict(STANDING_REFUSED)
     clog_why = clog_stale_reason(folder, meta) if meta.get("clog") else None
     if clog_why:
         meta["clog"] = {**meta["clog"], "stale": True, "stale_reason": clog_why,

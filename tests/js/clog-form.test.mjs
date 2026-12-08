@@ -308,3 +308,18 @@ test("Make shoe pressed again on a capture that makes no shoe still shows no Mak
   assert.deepEqual(makeButton({ error: "couldn't read the model" }, { sole_scan_read_as_standing: false, insole: {} }),
     { shown: true, label: "Make shoe", why: "" });
 });
+
+test("Make shoe refused for an end missing, a tear or more than one foot shows no Make button, the refusal as why", () => {
+  // the shoe's record keeps why (server.make_clog, refused "unfit") until the model or the preparation changes
+  const unfit = { error: "no shoe is made from this sole scan: its footbed is built into the shoe … THE TOES ARE MISSING: … Scan again.",
+    refused: "unfit", source: "mesh.ply:1:1", prep: "p" };
+  const b = makeButton(unfit);
+  assert.equal(b.shown, false);
+  assert.equal(b.why, "No shoe is made from this sole scan: its footbed is built into the shoe … THE TOES ARE MISSING: … Scan again.");
+  // pressed again from a page opened for it: the shoe on the page is the refused one, whatever the capture
+  assert.equal(makeButton(unfit, { sole_scan_read_as_standing: false, insole: {} }).shown, false);
+  // listed once the model or preparation changed (the refusal dropped): a plain failed attempt, Make shoe again
+  const { refused, ...dropped } = unfit;
+  assert.ok(refused);
+  assert.deepEqual(makeButton(dropped), { shown: true, label: "Make shoe", why: "" });
+});
