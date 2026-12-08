@@ -386,8 +386,9 @@ function clogHtml(c) {
   if (!r || r.error) return "";
   if (needsRescan(c)) return earlierClogHtml(r);  // no shoe from this scan: never an open or Make it again link
   const page = `/studio/clog.html?capture=${encodeURIComponent(c.capture_id)}`;
-  if (r.stale) return `<p class="hint" style="color:var(--warn);margin:8px 0 0">The 3D model has changed since this capture's printed
-    shoe was made, so it no longer matches. <a href="${page}">Make it again</a>.</p>`;
+  if (r.stale) return `<p class="hint" style="color:var(--warn);margin:8px 0 0">${r.stale_message
+    ? esc(r.stale_message) : "The 3D model has changed since this capture's printed shoe was made, so it no longer matches."}
+    <a href="${page}">Make it again</a>.</p>`;
   return `<p class="hint" style="margin:8px 0 0"><strong>Printed shoe</strong> (clog, ${esc(r.style)}, ${esc(r.length_mm)} × ${esc(r.width_mm)} mm,
     untested design, walking and casual wear only): <a href="${page}">open it</a>.</p>`;
 }

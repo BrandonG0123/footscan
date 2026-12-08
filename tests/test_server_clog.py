@@ -203,9 +203,11 @@ def test_a_shoe_goes_stale_when_its_model_changes_and_is_removed_when_the_model_
     mesh = data / "captures" / cid / "mesh.ply"
     later = time.time() + 5
     os.utime(mesh, (later, later))
-    assert _listed(op, cid)["clog"].get("stale") is True
+    listed = _listed(op, cid)["clog"]
+    assert (listed.get("stale"), listed.get("stale_reason")) == (True, "model")
+    assert listed["stale_message"] == server.CLOG_STALE_MESSAGES["model"]   # the clog page's and library's words
     st, raw, _ = call(f"{op}/api/captures/{cid}/clog/clog.3mf")
-    assert st == 409 and "make the shoe again" in json.loads(raw)["error"]
+    assert st == 409 and json.loads(raw)["error"] == server.CLOG_STALE_MESSAGES["model"] + " Make the shoe again."
     assert call(f"{op}/api/captures/{cid}/clog/clog-preview.bin")[0] == 409
 
     # a new import removes the old shoe altogether
@@ -472,6 +474,45 @@ def test_a_sole_scan_the_studio_would_refuse_today_makes_no_shoe_and_keeps_none(
     # nor an insole: it would carry the same wedge (test_server's test of Make insole on such a scan)
     st, raw, _ = call(f"{op}/api/captures/{cid}/insole", "POST", {})
     assert st == 200 and json.loads(raw)["error"].startswith("No insole from this scan: the forefoot was rolled"), raw
+
+
+def test_an_insole_and_shoe_made_before_from_a_photo_reconstruction_marked_as_a_sole_scan_cant_be_downloaded(servers):
+    """Make insole and Make shoe refuse a photo reconstruction marked as a sole scan (server.sole_scan_read_as_standing:
+    never checked for a forefoot rolled onto one edge, so its fill could be a wedge, posting). An insole and a shoe
+    made from such a capture before that refusal are refused too (409), and listed with why and to scan that foot
+    again, not to make them again. SYNTHETIC sole-up scan, made into an imported capture's insole and shoe, then the
+    capture turned into a photo reconstruction of the same model, as one made through the API would be."""
+    import shutil
+
+    op, _, data = servers
+    cid = _new_sole_capture(op, "right")
+    assert call(f"{op}/api/captures/{cid}/mesh?ext=obj&up=y", "PUT", _sole_up_obj("right"), OBJ)[0] == 200
+    assert "error" not in body(call(f"{op}/api/captures/{cid}/insole", "POST", {}))
+    assert "error" not in body(call(f"{op}/api/captures/{cid}/clog", "POST", {"style": "stone"}))
+    folder = data / "captures" / cid
+    (folder / "recon").mkdir()
+    shutil.copy2(folder / "mesh.ply", folder / "recon" / "mesh.ply")
+    meta = json.loads((folder / "capture.json").read_text())
+    stamp = server.source_stamp(folder / "recon" / "mesh.ply")
+    meta["method"] = "bare_skin"   # its model is footscan's reconstruction now, made from the same shape
+    meta["insole"]["source"] = meta["clog"]["source"] = stamp   # and both were made from that model
+    (folder / "capture.json").write_text(json.dumps(meta))
+
+    st, raw, _ = call(f"{op}/api/captures/{cid}/insole/insole.3mf")
+    assert st == 409, raw
+    said = json.loads(raw)
+    assert said["error"].startswith(server.STALE_MESSAGES["standing"]) and "Make the insole again" not in said["error"]
+    assert said["rescan"] == server.STANDING_RESCAN
+    st, raw, _ = call(f"{op}/api/captures/{cid}/clog/clog.3mf")
+    assert st == 409 and json.loads(raw)["error"] == server.CLOG_STALE_MESSAGES["standing"], raw
+    listed = _listed(op, cid)
+    assert (listed["insole"]["stale"], listed["insole"]["stale_reason"]) == (True, "standing")
+    assert listed["insole"]["rescan"] == server.STANDING_RESCAN
+    assert (listed["clog"]["stale"], listed["clog"]["stale_reason"]) == (True, "standing")
+    assert "photo reconstruction" in listed["clog"]["stale_message"]
+    # counted as an insole to scan again, not one to make again
+    status = body(call(f"{op}/api/studio/status"))["data"]
+    assert (status["insoles_to_scan_again"], status["insoles_out_of_date"]) == (1, 0)
 
 
 def test_a_photo_reconstruction_marked_as_a_sole_scan_makes_no_shoe(tmp_path):

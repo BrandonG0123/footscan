@@ -222,8 +222,12 @@ function resultHtml() {
   if (!r) return "";
   if (r.error) return `<div class="callout stop"><p>${esc(r.error)}</p></div>`;
   if (r.stale) {
-    return `<div class="callout warn"><p>The 3D model has changed since this shoe was made, so its footbed no longer
-      matches. Press Make shoe to make it again.</p></div>`;
+    // why, in the studio's words (server.CLOG_STALE_MESSAGES); a photo reconstruction marked as a sole scan
+    // ("standing") makes no shoe again, so it isn't told to press Make shoe
+    if (r.stale_reason === "standing") return `<div class="callout stop"><p>${esc(r.stale_message)}</p></div>`;
+    return `<div class="callout warn"><p>${r.stale_message ? esc(r.stale_message)
+      : "The 3D model has changed since this shoe was made, so its footbed no longer matches."} Press Make shoe to make it
+      again.</p></div>`;
   }
   const style = options.styles.find((s) => s.key === r.style);
   const fb = r.footbed;

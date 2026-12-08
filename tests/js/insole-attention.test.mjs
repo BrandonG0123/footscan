@@ -72,7 +72,7 @@ test("an insole whose top is from before the designed footbed is counted under i
   const server = readFileSync(new URL("../../src/footscan/server.py", import.meta.url), "utf8");
   const block = server.slice(server.indexOf("STALE_MESSAGES = {"), server.indexOf("None:", server.indexOf("STALE_MESSAGES = {")));
   const reasons = [...block.matchAll(/^ {4}"(\w+)":/gm)].map((m) => m[1]);
-  assert.deepEqual(reasons, ["model", "shoe", "prep", "outline", "surface", "rolled"]);
+  assert.deepEqual(reasons, ["model", "shoe", "prep", "outline", "surface", "rolled", "standing"]);
   for (const reason of reasons) assert.ok(reason === "rolled" || STALE_SHORT[reason], reason);
 });
 
@@ -108,4 +108,37 @@ test("a card that says to scan again shows a printed shoe made before without a 
   for (const html of [made, older]) assert.ok(!html.includes("<a ") && !html.includes("open it") && !html.includes("Make it again"));
   assert.equal(earlierClogHtml(undefined), "");
   assert.equal(earlierClogHtml({ error: "x" }), "");
+});
+
+test("an insole from a photo reconstruction marked as a sole scan is counted to scan again, in its own words", () => {
+  const photo = stale("p", "standing");
+  assert.ok(needsAttention(photo) && needsRescan(photo) && !remakeable(photo));
+  assert.ok(STALE_SHORT.standing);
+  const sum = attentionSummary([photo, stale("b", "rolled"), stale("a", "model")]);
+  assert.deepEqual(sum.rescan.map((c) => c.capture_id), ["p", "b"]);
+  assert.deepEqual(sum.remake.map((c) => c.capture_id), ["a"]);
+  assert.equal(sum.headline, "3 insoles can't be downloaded");
+  // the rolled forefoot's line counts only its own; the photo reconstruction's says what it is and how to scan again
+  assert.match(sum.lines[0], /^1 to scan again: the sole scan's forefoot was rolled onto one edge/);
+  assert.equal(sum.lines[1], `1 to scan again: ${STALE_SHORT.standing}, so it makes no insole (a rolled forefoot would `
+    + "get a wedge under the raised side). Scan that foot again standing on the mat, or as a sole scan with the iPhone "
+    + "app; the old scan stays in the library.");
+  assert.equal(sum.lines[2], "1 out of date, to make again: the 3D model was replaced or rebuilt (1).");
+  assert.deepEqual(attentionSummary([photo]).lines.length, 1);
+});
+
+test("a printed shoe from a photo reconstruction marked as a sole scan says why, with no link to make it again", () => {
+  const html = earlierClogHtml({ style: "classic", stale: true, stale_reason: "standing",
+    stale_message: "This shoe is not offered: <photo reconstruction>." });
+  assert.ok(html.includes("This shoe is not offered: &#60;photo reconstruction&#62;."));
+  assert.ok(!html.includes("<a ") && !html.includes("earlier 3D model") && !html.includes("Make it again"));
+});
+
+test("the library's and the clog page's out-of-date shoe show the studio's reason, and the clog page offers no remake for a photo reconstruction", () => {
+  const clog = page.slice(page.indexOf("function clogHtml("), page.indexOf("function insoleHtml("));
+  assert.match(clog, /if \(r\.stale\) return .*r\.stale_message/s);
+  const shoePage = readFileSync(new URL("../../web/assets/clog-page.js", import.meta.url), "utf8");
+  const result = shoePage.slice(shoePage.indexOf("function resultHtml("), shoePage.indexOf("const fb = r.footbed;"));
+  assert.match(result, /if \(r\.stale_reason === "standing"\) return `<div class="callout stop"><p>\$\{esc\(r\.stale_message\)\}<\/p><\/div>`;/);
+  assert.match(result, /esc\(r\.stale_message\)/);
 });

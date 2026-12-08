@@ -1303,10 +1303,13 @@ def make_handler(web_dir: Path = WEB_DIR, data_dir: Path = DATA_DIR, local_check
                 name = rest[0]
                 if name not in CLOG_FILES:
                     raise FileNotFoundError
-                if not clog_downloadable(d, read_json(d / "capture.json")):
-                    return self.send_json({"error": "this shoe doesn't match the scan's current 3D model "
-                                                    "(it changed, or the last attempt failed): make the shoe again"},
-                                          HTTPStatus.CONFLICT)
+                dmeta = read_json(d / "capture.json")
+                if not clog_downloadable(d, dmeta):
+                    why = clog_stale_reason(d, dmeta)
+                    again = "" if why == "standing" else " Make the shoe again."  # made again, it makes no shoe
+                    return self.send_json({"error": CLOG_STALE_MESSAGES[why] + again if why else
+                                           "this shoe doesn't match the scan's current 3D model (it changed, or the "
+                                           "last attempt failed): make the shoe again"}, HTTPStatus.CONFLICT)
                 f = out / name
                 if not f.is_file():
                     raise FileNotFoundError
@@ -2244,10 +2247,22 @@ STALE_MESSAGES = {
     # the headline: rolled_rescan adds what was found and the retake steps, as Make insole's refusal has them
     "rolled": "This insole can't be downloaded: the forefoot was rolled onto one edge in the scan it was made from. "
               "Scan this foot again.",
+    # the headline: STANDING_RESCAN adds why and how to scan again (sole_scan_read_as_standing)
+    "standing": "This insole can't be downloaded: its capture is marked as a sole scan, but its 3D model is a photo "
+                "reconstruction, which was never checked for a forefoot rolled onto one edge. Scan this foot again.",
     None: "This insole can't be downloaded: the last attempt failed, or it no longer matches.",
 }
 # after a rolled-forefoot insole's "what was found": it was made before Make insole refused such a scan
 ROLLED_MADE_BEFORE = "It was made before Make insole refused such a scan; made again, this scan makes no insole."
+# The rest of what a card says for "standing" (sole_scan_read_as_standing), in rolled_forefoot_words' parts.
+STANDING_RESCAN = dict(
+    headline=STALE_MESSAGES["standing"],
+    detail="A photo reconstruction is read as a foot standing on the mat, never prepared as a sole scan, so the "
+           "studio never looked for a forefoot rolled onto one edge: if it was, the insole has a wedge under the "
+           "raised side (posting), which a first fit never has. It was made before Make insole refused such a "
+           "capture; made again, it makes no insole.",
+    steps=["Scan it standing on the mat with the studio's scan page, or as a sole scan with the iPhone app (which "
+           "the studio imports and checks as one)."])
 # a refused scan (rolled) whose kind of scan is prepared another way now: the new preparation may read it level
 REFUSED_PREPARED_SINCE = ("Make insole refused this scan: its forefoot read as rolled onto one edge. The way this kind "
                           "of scan is prepared has changed since, so make the insole again to see whether it still is.")
@@ -2269,12 +2284,16 @@ def rolled_rescan(meta: dict, why: str | None) -> dict | None:
     refused the scan (its saved record has refused "rolled", make_insole), or an insole was made from it before
     that refusal (``why`` "rolled", insole_stale_reason). Both lead with scanning again and give the same retake
     steps (foot_prep.rolled_forefoot_words). A refusal whose kind of scan is prepared another way since is not
-    one: the new preparation may read the ball level (listed_capture offers Make insole again)."""
+    one: the new preparation may read the ball level (listed_capture offers Make insole again). An insole from a
+    photo reconstruction marked as a sole scan (``why`` "standing") is scanned again too, in its own words
+    (STANDING_RESCAN): it was never checked for a rolled forefoot, and made again it makes no insole."""
     from .recon import foot_prep
 
     ins = meta.get("insole") or {}
     if ins.get("refused") == "rolled" and not _prepared_another_way(meta, ins):
         return foot_prep.rolled_forefoot_words(ins.get("roll_mm"))
+    if why == "standing":
+        return dict(STANDING_RESCAN)
     if why == "rolled":
         words = foot_prep.rolled_forefoot_words(_roll_in_warning(ins))
         return dict(words, headline=STALE_MESSAGES["rolled"], detail=f"{words['detail']} {ROLLED_MADE_BEFORE}")
@@ -2290,8 +2309,9 @@ def _made_from_a_rolled_forefoot(ins: dict) -> bool:
 
 
 def insole_stale_reason(folder: Path, meta: dict) -> str | None:
-    """Why this capture's insole is stale: "model" (the foot's model was replaced or rebuilt since, or can't be
-    read), "prep" (the way a sole scan is prepared changed), "rolled" (made from a sole scan with a rolled forefoot,
+    """Why this capture's insole is stale: "standing" (a sole scan's capture whose model is a photo reconstruction,
+    which Make insole refuses now: sole_scan_read_as_standing), "model" (the foot's model was replaced or rebuilt
+    since, or can't be read), "prep" (the way a sole scan is prepared changed), "rolled" (made from a sole scan with a rolled forefoot,
     which Make insole refuses now), "shoe" (the shoe it was cut to, a saved shoe or a shoe's scan, changed or is
     gone), "outline" (cut to the foot's outline by the old default), "surface" (its top isn't the shape the studio
     makes now, STUDIO_SURFACE), or None (it isn't, or there's no successful insole).
@@ -2303,6 +2323,8 @@ def insole_stale_reason(folder: Path, meta: dict) -> str | None:
     if not ins or "error" in ins:
         return None
     try:
+        if sole_scan_read_as_standing(folder, meta):  # made again from this model, or a rebuilt one: no insole
+            return "standing"
         if ins.get("source") != source_stamp(insole_source(folder, meta)):
             return "model"
         if _made_from_a_rolled_forefoot(ins):
@@ -2569,23 +2591,49 @@ CLOG_FILES = {"clog.3mf": "model/3mf", "clog.stl": "model/stl",
               "clog-trials.png": "image/png"}
 
 
-def _clog_is_current(folder: Path, meta: dict) -> bool | None:
-    """Is this capture's shoe from a successful build whose model is still the current one, prepared the way
-    sole scans are prepared now? None where there is no shoe (or only a failed attempt)."""
+# Why a printed shoe no longer matches what it was made from, in the words the clog page and the library show (and a
+# download answers, adding "Make the shoe again." where that helps), by clog_stale_reason
+CLOG_STALE_MESSAGES = {
+    "model": "The 3D model has changed since this shoe was made (it was replaced or rebuilt), so its footbed no "
+             "longer matches.",
+    "prep": "The way this kind of scan is prepared has changed since this shoe was made, so its footbed may no longer "
+            "match.",
+    "standing": "This shoe can't be downloaded: its capture is marked as a sole scan, but its 3D model is a photo "
+                "reconstruction, which was never checked for a forefoot rolled onto one edge, so its footbed may "
+                "have a wedge under the raised side (posting). Made again, it makes no shoe: scan this foot again, "
+                "standing on the mat with the studio's scan page or as a sole scan with the iPhone app.",
+}
+
+
+def clog_stale_reason(folder: Path, meta: dict) -> str | None:
+    """Why this capture's shoe can't be downloaded: "standing" (a sole scan's capture whose model is a photo
+    reconstruction, which makes no shoe now: sole_scan_read_as_standing), "model" (its model was replaced or rebuilt
+    since, or can't be read), "prep" (the way a sole scan is prepared changed), or None (it is current, or there is
+    no shoe or only a failed attempt)."""
     clog = meta.get("clog") or {}
     if not clog or "error" in clog:
         return None
     try:
+        if sole_scan_read_as_standing(folder, meta):
+            return "standing"
         current = source_stamp(insole_source(folder, meta))
-        return current is not None and clog.get("source") == current and not _prepared_another_way(meta, clog)
+        if current is None or clog.get("source") != current:
+            return "model"
+        if _prepared_another_way(meta, clog):
+            return "prep"
     except (ValueError, OSError):  # what it was made from can't be read (or is mid-rebuild): not current
-        return False
+        return "model"
+    return None
 
 
-def clog_is_stale(folder: Path, meta: dict) -> bool:
-    """Was this capture's model replaced or rebuilt after its shoe was made, or the way a sole scan is prepared
-    changed? (Its footbed is that model's.)"""
-    return _clog_is_current(folder, meta) is False
+def _clog_is_current(folder: Path, meta: dict) -> bool | None:
+    """Is this capture's shoe from a successful build whose model is still the current one, prepared the way
+    sole scans are prepared now, from a model that can make one (clog_stale_reason)? None where there is no shoe
+    (or only a failed attempt)."""
+    clog = meta.get("clog") or {}
+    if not clog or "error" in clog:
+        return None
+    return clog_stale_reason(folder, meta) is None
 
 
 def clog_downloadable(folder: Path, meta: dict) -> bool:
@@ -2896,15 +2944,17 @@ def listed_capture(folder: Path, meta: dict) -> dict:
         from .recon import foot_prep
 
         meta["insole"] = {**meta["insole"], "rescan": rescan}
-        if why == "rolled":
+        if why in ("rolled", "standing"):
             meta["insole"]["stale_message"] = foot_prep.rolled_forefoot_said(rescan)
     elif (meta.get("insole") or {}).get("refused") == "rolled":  # prepared another way since: try it again
         # still no insole (the error), but out of date like one whose preparation changed: the library counts it to
         # make again (and Make the out-of-date ones again makes it), not as failed
         meta["insole"] = {**{k: v for k, v in meta["insole"].items() if k != "refused"}, "error": REFUSED_PREPARED_SINCE,
                           "stale": True, "stale_reason": "prep", "stale_message": REFUSED_PREPARED_SINCE}
-    if meta.get("clog") and clog_is_stale(folder, meta):
-        meta["clog"] = {**meta["clog"], "stale": True}
+    clog_why = clog_stale_reason(folder, meta) if meta.get("clog") else None
+    if clog_why:
+        meta["clog"] = {**meta["clog"], "stale": True, "stale_reason": clog_why,
+                        "stale_message": CLOG_STALE_MESSAGES[clog_why]}
     return meta
 
 

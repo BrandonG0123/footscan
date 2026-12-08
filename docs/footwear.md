@@ -146,8 +146,12 @@ answers only on the studio's own computer or with the studio key.
   was left). One shoe per capture: making it again replaces it, trial pieces
   included.
 - Its footbed is that model's. If the model is replaced or rebuilt, or the
-  way a sole scan is prepared changes, the shoe is marked stale and its
-  files are refused until it is made again; a new import removes it. A
+  way a sole scan is prepared changes, the shoe is marked stale, its page
+  and the library say which (`server.CLOG_STALE_MESSAGES`), and its files
+  are refused until it is made again; a new import removes it. A shoe made
+  from a capture marked as a sole scan whose model is a photo
+  reconstruction (`server.sole_scan_read_as_standing`) is refused the same
+  way, and made again it makes no shoe: that foot is scanned again. A
   build that fails leaves nothing to download.
 - Above the files, in a warning box, the page says in bold that the shoe is
   never for sport, even with a signed summary sheet, then gives the break-in

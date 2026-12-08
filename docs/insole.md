@@ -378,7 +378,11 @@ Two more, for the sole scans:
   can't be downloaded. A capture marked as a sole scan whose model is a
   photo reconstruction (only the API makes one) makes no insole or shoe at
   all: a reconstruction is read as a foot standing on the mat, never prepared
-  as a sole scan, so the roll can't be checked (`server.sole_scan_read_as_standing`). The other arrival
+  as a sole scan, so the roll can't be checked (`server.sole_scan_read_as_standing`). An insole or
+  printed shoe made from such a capture before that refusal can't be
+  downloaded either (409): the library lists it to scan again, not to make
+  again ("standing", `server.STANDING_RESCAN`), and the shoe's page says the
+  same (`server.CLOG_STALE_MESSAGES`). The other arrival
   refusals (an end missing, torn) are still warnings here.
 - A legs-flat scan with **both feet** in it keeps only the chosen foot: the
   two are cut apart down the gap between the shins, and the result says so.

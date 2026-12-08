@@ -7,6 +7,7 @@ export const STALE_SHORT = {
   model: "the 3D model was replaced or rebuilt", shoe: "the shoe it was cut to was saved again or removed",
   prep: "the way sole scans are prepared has changed", outline: "cut to the foot's own outline, from before the generic outline",
   surface: "made before the smooth designed footbed",
+  standing: "a photo reconstruction marked as a sole scan, never checked for a forefoot rolled onto one edge",
 };
 
 // An insole that can't be downloaded until it's made again: it no longer matches what it was made from, or the
@@ -15,9 +16,12 @@ export const STALE_SHORT = {
 // no insole (the fill would be a wedge, posting), so that foot is scanned again instead: never made again from
 // here, nor counted as failed. A new scan is a new capture; the old one stays in the library. A refusal whose kind
 // of scan is prepared another way since comes stale (server.REFUSED_PREPARED_SINCE): to make again, not failed.
+// An insole from a photo reconstruction marked as a sole scan ("standing", server.sole_scan_read_as_standing) is
+// scanned again too: it was never checked for a rolled forefoot, and made again it makes no insole.
 export const needsAttention = (c) => Boolean(c.insole?.stale || c.insole?.error);
+const standing = (c) => Boolean(c.insole?.stale) && c.insole.stale_reason === "standing";
 export const needsRescan = (c) => (Boolean(c.insole?.stale) && c.insole.stale_reason === "rolled")
-  || c.insole?.refused === "rolled";
+  || c.insole?.refused === "rolled" || standing(c);
 export const remakeable = (c) => Boolean(c.insole?.stale) && !needsRescan(c);
 const failed = (c) => Boolean(c.insole?.error) && !c.insole.stale && !needsRescan(c);
 // a scan Make insole refused (it has an error, so no insole was made from it), not an insole made before the refusal
@@ -36,10 +40,15 @@ export function attentionSummary(captures) {
   const n = remake.length + broke.length + rescan.length - scans;
   const said = [n ? `${n} insole${s(n)} can't be downloaded` : "", scans ? `${scans} scan${s(scans)} to take again` : ""];
   const headline = said.filter(Boolean).join("; ") || "Every insole is up to date.";
+  const rolled = rescan.filter((c) => !standing(c)).length, photo = rescan.filter(standing).length;
+  const stay = (k) => `the old scan${s(k)} stay${k === 1 ? "s" : ""} in the library.`;
   const lines = [
-    rescan.length ? `${rescan.length} to scan again: the sole scan's forefoot was rolled onto one edge, so it makes no `
+    rolled ? `${rolled} to scan again: the sole scan's forefoot was rolled onto one edge, so it makes no `
       + "insole (it would put a wedge under the raised side). Scan that foot again with the ball of the foot level; "
-      + `the old scan${s(rescan.length)} stay${rescan.length === 1 ? "s" : ""} in the library.` : "",
+      + stay(rolled) : "",
+    photo ? `${photo} to scan again: ${STALE_SHORT.standing}, so it makes no insole (a rolled forefoot would get a `
+      + "wedge under the raised side). Scan that foot again standing on the mat, or as a sole scan with the iPhone "
+      + `app; ${stay(photo)}` : "",
     remake.length ? `${remake.length} out of date, to make again: ${reasons}.` : "",
     broke.length ? `${broke.length} failed the last time; the card says why.` : "",
   ].filter(Boolean);
@@ -63,6 +72,8 @@ export function rescanHtml(w) {
 // earlier model (stale), it no longer matches. "" when there is no shoe (or only a failed attempt).
 export function earlierClogHtml(clog) {
   if (!clog || clog.error) return "";
+  // a photo reconstruction marked as a sole scan: its shoe says why in its own words (server.CLOG_STALE_MESSAGES)
+  if (clog.stale_reason === "standing") return `<p class="hint" style="color:var(--warn);margin:8px 0 0">${esc(clog.stale_message)}</p>`;
   return `<p class="hint" style="color:var(--warn);margin:8px 0 0">${clog.stale
     ? "A printed shoe was made from an earlier 3D model of this capture: it no longer matches, and none is made from this scan."
     : "A printed shoe was made from this scan before such a scan was refused: its footbed has the same wedge under the raised side, so don't print it."}</p>`;
