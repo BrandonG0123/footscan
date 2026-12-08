@@ -41,12 +41,23 @@ struct SettingsView: View {
                 }
 
                 Section("Safety") {
-                    ForEach(Array(OnboardingView.acknowledgments.enumerated()), id: \.offset) { _, ack in
+                    ForEach(Array(OnboardingView.acknowledgments.enumerated()), id: \.offset) { i, ack in
                         VStack(alignment: .leading, spacing: 3) {
                             Text(ack.0).font(.subheadline.weight(.semibold))
                             Text(ack.1).font(.footnote).foregroundStyle(Color.fsMuted)
                         }
                         .padding(.vertical, 2)
+                        // the whole break-in, to follow during the two weeks themselves
+                        if i == OnboardingView.breakInIndex {
+                            NavigationLink {
+                                ScrollView { BreakInDetails().padding(20) }
+                                    .background(Color.fsBackground)
+                                    .navigationTitle("Break-in")
+                                    .navigationBarTitleDisplayMode(.inline)
+                            } label: {
+                                Label("The two-week schedule, skin check and stop rule", systemImage: "calendar")
+                            }
+                        }
                     }
                     if let at = settings.safetyAcknowledgedAt {
                         Text("Agreed \(at.formatted(date: .abbreviated, time: .shortened))").font(.footnote).foregroundStyle(Color.fsMuted)

@@ -4,10 +4,20 @@
 > accurate LiDAR scanning is; it designs and treats nothing.
 
 On first launch the app asks for four safety points to be ticked (Settings >
-Safety shows them again): not a medical device; a clinician checks it before
-sport; wear it a little at a time (one hour on day one, more each day for two
-weeks, a skin check after each wear, and stop for any new pain, numbness or
-tingling, as in [SAFETY.md](SAFETY.md) requirement 2); scans sent are kept.
+Safety shows them again): not a medical device; before sport a podiatrist,
+sports doctor, physical therapist or certified athletic trainer checks it and
+signs its summary sheet (no signed sheet, no sport: [SAFETY.md](SAFETY.md)
+requirement 1); wear it a little at a time (1 hour on day one, building up
+over two weeks to all day, walking only; a skin check of both feet after every
+wear; stop at once for any new pain, numbness, tingling or burning, a red mark
+or blister still there the next day, or an old pain getting worse, and don't
+wear it again until it has been looked at); scans sent are kept. Right under
+the break-in point, before it is ticked, the page shows the whole of
+[SAFETY.md](SAFETY.md) requirement 2: the day-by-day schedule, day 15 on
+(sport only once a clinician has signed), what the skin check looks for
+(including redness not faded after 20 minutes) and every sign of the stop
+rule (`BreakIn.swift`). Settings > Safety links to the same page for the two
+weeks themselves.
 
 Step 1 of moving footscan to an iPhone app: before building a whole app,
 find out whether LiDAR scanning is more accurate than footscan's photo

@@ -1290,14 +1290,57 @@ struct Ring {
 
 @Suite("The safety points the person ticks")
 struct SafetyAcknowledgments {
-    @Test func theBreakInPointSaysToCheckTheSkinAndStopForPainNumbnessOrTingling() throws {
-        // docs/SAFETY.md requirement 2: a skin check after every wear session; stop for new pain, numbness, tingling
+    @Test func theBreakInPointSaysWalkingOnlyBothFeetEveryStopSignAndNotAgainUntilLookedAt() throws {
+        // docs/SAFETY.md requirement 2: walking only, a skin check of both feet after every wear, every sign of the
+        // stop rule, and no wearing it again until reviewed
         let breakIn = try #require(OnboardingView.acknowledgments.first(where: { $0.0.contains("a little at a time") }))
-        #expect(breakIn.1.contains("One hour on day one"))
-        #expect(breakIn.1.contains("check my skin after each wear"))
-        #expect(breakIn.1.contains("new pain"))
-        #expect(breakIn.1.contains("numbness"))
-        #expect(breakIn.1.contains("tingling"))
+        #expect(OnboardingView.acknowledgments[OnboardingView.breakInIndex].0 == breakIn.0)
+        for words in ["1 hour on day one", "two weeks", "walking only", "both feet after every wear", "new pain",
+                      "numbness", "tingling", "burning", "still there the next day", "old pain getting worse",
+                      "don't wear it again until it has been looked at"] {
+            #expect(breakIn.1.contains(words), "the break-in point leaves out \(words)")
+        }
+        // "a bit more each day" isn't a schedule: the point no longer says it
+        #expect(!breakIn.1.contains("a bit more each day"))
+    }
+
+    @Test func theClinicianPointNamesACertifiedTrainerAndTheSignedSummarySheet() throws {
+        // docs/SAFETY.md requirement 1: reviewed by a podiatrist, sports-medicine physician, physical therapist or
+        // certified athletic trainer, who signs the sheet; no sport without it
+        let clinician = try #require(OnboardingView.acknowledgments.first(where: { $0.0.contains("Before sport") }))
+        #expect(clinician.0.contains("signs it off"))
+        for words in ["podiatrist", "sports doctor", "physical therapist", "certified athletic trainer",
+                      "signs its summary sheet", "No signed sheet, no sport"] {
+            #expect(clinician.1.contains(words), "the clinician point leaves out \(words)")
+        }
+    }
+
+    @Test func theScheduleShownIsSafetyMdsDayByDayWalkingOnly() {
+        let days = BreakIn.schedule.map(\.days), wear = BreakIn.schedule.map(\.wear)
+        #expect(days == ["Day 1", "Days 2–3", "Days 4–5", "Days 6–7", "Days 8–10", "Days 11–14"])
+        #expect(wear == ["1 hour", "2 hours", "3 hours", "4 hours", "6 hours", "All day"])
+        #expect(BreakIn.walkingOnly.contains("Walking only, every day of the two weeks"))
+        #expect(BreakIn.walkingOnly.contains("nobody else may shorten it"))
+        #expect(BreakIn.sportAfter.contains("Day 15 on: sport only after a clinician has signed the summary sheet"))
+        #expect(BreakIn.sportAfter.contains("Not signed: walking only"))
+    }
+
+    @Test func theSkinCheckIsBothFeetWithTheTwentyMinuteRednessMarkAndWhereToLook() {
+        for words in ["After every wear", "both feet", "redness that has not faded after 20 minutes", "blisters",
+                      "hot spots", "calluses forming", "arch's edge", "heel cup's rim", "outer border of the midfoot",
+                      "under the ball"] {
+            #expect(BreakIn.skinCheck.contains(words), "the skin check leaves out \(words)")
+        }
+    }
+
+    @Test func theStopRuleHasEverySignAndNoWearingItAgainUntilLookedAt() {
+        let signs = BreakIn.stopSigns.joined(separator: "; ")
+        for words in ["anything new hurts: foot, ankle, shin, knee, hip or back", "still there the next day",
+                      "numb", "tingly", "burning", "a pain you already had gets worse"] {
+            #expect(signs.contains(words), "the stop rule leaves out \(words)")
+        }
+        #expect(BreakIn.stopIf.contains("at once"))
+        #expect(BreakIn.untilReviewed.contains("Don't wear it again until it has been looked at"))
     }
 }
 

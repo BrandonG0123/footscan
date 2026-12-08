@@ -18,13 +18,19 @@ struct OnboardingView: View {
     @State private var camera = AVCaptureDevice.authorizationStatus(for: .video)
     @State private var showStudio = false
 
+    // docs/SAFETY.md, in the words the studio and the website use (web/index.html's ticks, web/assets/break-in.js).
     static let acknowledgments: [(String, String)] = [
         ("This is not a medical device.", "It's homemade. A doctor didn't prescribe it, and it doesn't treat any illness or injury."),
-        ("Before sport, a clinician checks it.", "A foot doctor (podiatrist), physical therapist, sports doctor or athletic trainer looks at it first. The wrong shape under a foot can hurt knees, hips or back."),
-        // docs/SAFETY.md requirement 2: the schedule, the skin check after every wear, and the stop rule's signs.
-        ("I'll wear it a little at a time.", "One hour on day one, a bit more each day for two weeks. I check my skin after each wear, and I stop wearing it for any new pain, numbness or tingling."),
+        // requirement 1: a clinician (an athletic trainer only if certified) checks it and signs the summary sheet
+        ("Before sport, a clinician signs it off.", "A foot doctor (podiatrist), sports doctor, physical therapist or certified athletic trainer checks it and signs its summary sheet. No signed sheet, no sport. The wrong shape under a foot can hurt knees, hips or back."),
+        // requirement 2, short but whole: walking only, the skin check, every sign of the stop rule, and no wearing
+        // it again until it has been looked at. The day-by-day schedule and what the skin check looks for are in
+        // BreakInDetails, shown right under this point before it's ticked.
+        ("I'll wear it a little at a time.", "1 hour on day one, building up over two weeks to all day, walking only (the schedule is below). I check the skin of both feet after every wear. I stop at once for any new pain, numbness, tingling or burning, a red mark or blister still there the next day, or an old pain getting worse, and I don't wear it again until it has been looked at."),
         ("Scans I send are kept.", "Scans stay on this phone until I send them; the studio keeps the ones I send, so an insole can be made."),
     ]
+    /// The break-in point, which has the full schedule, skin check and stop rule shown under it.
+    static let breakInIndex = 2
 
     var body: some View {
         VStack(spacing: 0) {
@@ -134,6 +140,8 @@ struct OnboardingView: View {
                 .animation(.spring(duration: 0.3, bounce: 0.5), value: acks)
                 .sensoryFeedback(.impact(weight: .light), trigger: acks.contains(i))
                 .accessibilityAddTraits(acks.contains(i) ? [.isSelected] : [])
+                // read before the break-in point is ticked: the days, the skin check and the stop rule in full
+                if i == Self.breakInIndex { BreakInDetails() }
             }
         }
     }
