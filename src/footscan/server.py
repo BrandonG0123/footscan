@@ -2263,6 +2263,15 @@ STANDING_RESCAN = dict(
            "capture; made again, it makes no insole.",
     steps=["Scan it standing on the mat with the studio's scan page, or as a sole scan with the iPhone app (which "
            "the studio imports and checks as one)."])
+# What a card says when Make insole refused such a capture (make_insole saves refused "standing"): no insole was
+# made from it, so it is a scan to take again, never a failed attempt to make again (made again, it is refused again).
+STANDING_REFUSED = dict(
+    headline="No insole from this capture: it is marked as a sole scan, but its 3D model is a photo reconstruction, "
+             "which is never checked for a forefoot rolled onto one edge. Scan this foot again.",
+    detail="A photo reconstruction is read as a foot standing on the mat, never prepared as a sole scan, so the "
+           "studio can't look for a forefoot rolled onto one edge: if it was, the insole would have a wedge under the "
+           "raised side (posting), which a first fit never has.",
+    steps=STANDING_RESCAN["steps"])
 # a refused scan (rolled) whose kind of scan is prepared another way now: the new preparation may read it level
 REFUSED_PREPARED_SINCE = ("Make insole refused this scan: its forefoot read as rolled onto one edge. The way this kind "
                           "of scan is prepared has changed since, so make the insole again to see whether it still is.")
@@ -2286,12 +2295,16 @@ def rolled_rescan(meta: dict, why: str | None) -> dict | None:
     steps (foot_prep.rolled_forefoot_words). A refusal whose kind of scan is prepared another way since is not
     one: the new preparation may read the ball level (listed_capture offers Make insole again). An insole from a
     photo reconstruction marked as a sole scan (``why`` "standing") is scanned again too, in its own words
-    (STANDING_RESCAN): it was never checked for a rolled forefoot, and made again it makes no insole."""
+    (STANDING_RESCAN): it was never checked for a rolled forefoot, and made again it makes no insole. So is such a
+    capture Make insole refused (refused "standing", STANDING_REFUSED); listed_capture drops that marker if the
+    capture has stopped being one."""
     from .recon import foot_prep
 
     ins = meta.get("insole") or {}
     if ins.get("refused") == "rolled" and not _prepared_another_way(meta, ins):
         return foot_prep.rolled_forefoot_words(ins.get("roll_mm"))
+    if ins.get("refused") == "standing":
+        return dict(STANDING_REFUSED)
     if why == "standing":
         return dict(STANDING_RESCAN)
     if why == "rolled":
@@ -2477,7 +2490,9 @@ def make_insole(folder: Path, meta: dict, length_mm: float | None = None, shoe: 
         return dict(error=f"unknown build {build!r}: one of {', '.join(insole_mod.BUILDS)}")
     unread = sole_scan_read_as_standing(folder, meta)
     if unread:
-        return dict(error=f"no insole is made from this model: {unread}.")
+        # kept as a reason the studio reads (rolled_rescan, STANDING_REFUSED): made again, it is refused again, so
+        # the library says to scan that foot again rather than counting a failed attempt and offering Make insole
+        return dict(error=f"no insole is made from this model: {unread}.", refused="standing")
     stamp = source_stamp(insole_source(folder, meta))
     # the studio makes the designed top (a smooth standard footbed, the arch measured from the scan): the scan top
     # carried every bump of the phone's model (docs/insole.md, "The top's shape")
@@ -2936,6 +2951,9 @@ def listed_capture(folder: Path, meta: dict) -> dict:
     when they no longer match what they were made from."""
     meta = dict(meta)
     meta.pop("frames", None)
+    if (meta.get("insole") or {}).get("refused") == "standing" and not sole_scan_read_as_standing(folder, meta):
+        # refused as a photo reconstruction marked as a sole scan, and it is no longer one: a plain failed attempt
+        meta["insole"] = {k: v for k, v in meta["insole"].items() if k != "refused"}
     why = insole_stale_reason(folder, meta) if meta.get("insole") else None
     rescan = rolled_rescan(meta, why) if meta.get("insole") else None
     if why:

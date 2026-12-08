@@ -515,6 +515,41 @@ def test_an_insole_and_shoe_made_before_from_a_photo_reconstruction_marked_as_a_
     assert (status["insoles_to_scan_again"], status["insoles_out_of_date"]) == (1, 0)
 
 
+def test_make_insole_refusing_a_photo_reconstruction_marked_as_a_sole_scan_lists_it_to_scan_again_not_failed(servers):
+    """Make insole refuses a photo reconstruction marked as a sole scan (server.sole_scan_read_as_standing). The
+    refusal is kept with refused "standing", so the library and the status page count it as a scan to take again,
+    with why and how (server.STANDING_REFUSED), never as a failed attempt that Make insole would only repeat.
+    SYNTHETIC sole-up scan, imported, then the capture turned into a photo reconstruction of the same model."""
+    import shutil
+
+    op, _, data = servers
+    cid = _new_sole_capture(op, "left")
+    assert call(f"{op}/api/captures/{cid}/mesh?ext=obj&up=y", "PUT", _sole_up_obj("left"), OBJ)[0] == 200
+    folder = data / "captures" / cid
+    (folder / "recon").mkdir()
+    shutil.copy2(folder / "mesh.ply", folder / "recon" / "mesh.ply")
+    meta = json.loads((folder / "capture.json").read_text())
+    meta["method"] = "bare_skin"   # its model is footscan's reconstruction now, made from the same shape
+    (folder / "capture.json").write_text(json.dumps(meta))
+
+    made = body(call(f"{op}/api/captures/{cid}/insole", "POST", {}))
+    assert made["refused"] == "standing" and "rolled onto one edge" in made["error"], made
+    assert made["rescan"] == server.STANDING_REFUSED
+    assert not (folder / "insole").exists()
+    assert _listed(op, cid)["insole"]["rescan"] == server.STANDING_REFUSED
+    st, raw, _ = call(f"{op}/api/captures/{cid}/insole/insole.3mf")
+    assert st == 409 and json.loads(raw)["rescan"] == server.STANDING_REFUSED, raw
+    status = body(call(f"{op}/api/studio/status"))["data"]
+    assert (status["scans_to_take_again"], status["insoles_failed"], status["scans_to_make_again"]) == (1, 0, 0)
+    # no longer a photo reconstruction (its record says it was imported again): a plain failed attempt, Make insole
+    # offered again
+    meta = json.loads((folder / "capture.json").read_text())
+    meta["method"] = "imported_mesh"
+    (folder / "capture.json").write_text(json.dumps(meta))
+    listed = _listed(op, cid)["insole"]
+    assert "refused" not in listed and "rescan" not in listed and listed["error"] == made["error"]
+
+
 def test_a_photo_reconstruction_marked_as_a_sole_scan_makes_no_shoe(tmp_path):
     """The clog's footbed is the first-fit insole's: a photo reconstruction marked sole-up (only the API makes one)
     is never checked for a forefoot rolled onto one edge, so it makes no shoe either (server.sole_scan_read_as_standing).

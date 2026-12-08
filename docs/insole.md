@@ -378,7 +378,10 @@ Two more, for the sole scans:
   can't be downloaded. A capture marked as a sole scan whose model is a
   photo reconstruction (only the API makes one) makes no insole or shoe at
   all: a reconstruction is read as a foot standing on the mat, never prepared
-  as a sole scan, so the roll can't be checked (`server.sole_scan_read_as_standing`). An insole or
+  as a sole scan, so the roll can't be checked (`server.sole_scan_read_as_standing`). The refusal is
+  kept with the reason (refused "standing", `server.STANDING_REFUSED`), so
+  the library lists that capture to scan again, never as a failed attempt
+  with Make insole offered again. An insole or
   printed shoe made from such a capture before that refusal can't be
   downloaded either (409): the library lists it to scan again, not to make
   again ("standing", `server.STANDING_RESCAN`), and the shoe's page says the

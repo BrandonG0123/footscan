@@ -142,3 +142,16 @@ test("the library's and the clog page's out-of-date shoe show the studio's reaso
   assert.match(result, /if \(r\.stale_reason === "standing"\) return `<div class="callout stop"><p>\$\{esc\(r\.stale_message\)\}<\/p><\/div>`;/);
   assert.match(result, /esc\(r\.stale_message\)/);
 });
+
+test("a capture Make insole refused as a photo reconstruction marked as a sole scan is a scan to take again, not failed", () => {
+  // as server.listed_capture lists it: an error with refused "standing" and its words (server.STANDING_REFUSED)
+  const refused = { capture_id: "s", insole: { error: "no insole is made from this model: …", refused: "standing", rescan: {} } };
+  assert.ok(needsAttention(refused) && needsRescan(refused) && !remakeable(refused));
+  const sum = attentionSummary([refused, { capture_id: "f", insole: { error: "couldn't read the model" } }]);
+  assert.deepEqual(sum.rescan.map((c) => c.capture_id), ["s"]);
+  assert.deepEqual(sum.failed.map((c) => c.capture_id), ["f"]);
+  assert.equal(sum.headline, "1 insole can't be downloaded; 1 scan to take again");
+  // in the photo reconstruction's words, not the rolled forefoot's
+  assert.match(sum.lines[0], new RegExp(`^1 to scan again: ${STALE_SHORT.standing}, so it makes no insole`));
+  assert.equal(sum.lines[1], "1 failed the last time; the card says why.");
+});

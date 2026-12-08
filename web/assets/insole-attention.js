@@ -17,9 +17,10 @@ export const STALE_SHORT = {
 // here, nor counted as failed. A new scan is a new capture; the old one stays in the library. A refusal whose kind
 // of scan is prepared another way since comes stale (server.REFUSED_PREPARED_SINCE): to make again, not failed.
 // An insole from a photo reconstruction marked as a sole scan ("standing", server.sole_scan_read_as_standing) is
-// scanned again too: it was never checked for a rolled forefoot, and made again it makes no insole.
+// scanned again too: it was never checked for a rolled forefoot, and made again it makes no insole. So is such a
+// capture Make insole refused (refused "standing"): made again, it is refused again, so it isn't counted as failed.
 export const needsAttention = (c) => Boolean(c.insole?.stale || c.insole?.error);
-const standing = (c) => Boolean(c.insole?.stale) && c.insole.stale_reason === "standing";
+const standing = (c) => (Boolean(c.insole?.stale) && c.insole.stale_reason === "standing") || c.insole?.refused === "standing";
 export const needsRescan = (c) => (Boolean(c.insole?.stale) && c.insole.stale_reason === "rolled")
   || c.insole?.refused === "rolled" || standing(c);
 export const remakeable = (c) => Boolean(c.insole?.stale) && !needsRescan(c);

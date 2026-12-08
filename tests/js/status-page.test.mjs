@@ -39,7 +39,7 @@ test("insoles from rolled forefoots' scans are said apart: scan that foot again,
   st.data.insoles_to_scan_again = 1;
   const n = notes(st);
   assert.equal(n.length, 1);
-  assert.match(n[0], /^1 insole can't be downloaded: .*rolled onto one edge, so scan that foot again \(the old scan stays in the library\)/);
+  assert.match(n[0], /^1 insole can't be downloaded: .*rolled onto one edge \(or its 3D model is a photo reconstruction, which can't be checked for that\), so scan that foot again \(the old scan stays in the library\)/);
   assert.ok(!n[0].includes("made again"));
 });
 
@@ -48,7 +48,8 @@ test("sole scans Make insole refused are counted apart from insoles: to take aga
   st.data.scans_to_take_again = 1;
   let n = notes(st);
   assert.equal(n.length, 1);
-  assert.match(n[0], /^1 sole scan made no insole: .*rolled onto one edge, so scan that foot again/);
+  // the count takes a photo reconstruction marked as a sole scan too (refused "standing"): the note names both reasons
+  assert.match(n[0], /^1 sole scan made no insole: .*rolled onto one edge \(or its 3D model is a photo reconstruction, which can't be checked for that\), so scan that foot again/);
   assert.ok(!n[0].includes("insole can't be downloaded"));
   st.data.scans_to_take_again = 0;
   st.data.scans_to_make_again = 2;
