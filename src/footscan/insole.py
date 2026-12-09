@@ -181,6 +181,10 @@ class InsoleParams:
     # "designed" only: total contact across the whole width of the heel-to-ball, the outer side included (held to the
     # "scan" top there), as the owner's first print followed it; False: the inner side and the middle only
     contact_outer: bool = True
+    # "designed" only: under the ball the top follows the forefoot's sides up as they round up off the floor, under
+    # the lower envelope and to at most this above the base (the cap under the ball, forefoot_cap_mm, is raised to
+    # it); the middle, where the ball is on the floor, stays at the base. None: the forefoot flat, as before
+    forefoot_sides_mm: float | None = 9.0
     # the firm zone (_firm_zone): the inner half of the midfoot, the arch support and its wall, printed at this
     # infill (percent) while the rest keeps the print's own (bambu.TPU_INSOLE_PROCESS, 20%); 0: no zone, one
     # density everywhere. A Bambu Studio modifier over that zone (bambu.write_project), not a change to the shape
@@ -717,6 +721,20 @@ def _contact_weight(s, v, p, outer=False):
     return along * side
 
 
+FOREFOOT_SIDES_TO = (0.80, 0.88)   # the forefoot's sides are followed to this share of the foot's length, gone by
+                                   # the second: the ball (look.ZONES, 62-80%), not the toes, where the shoe is lowest
+
+
+def _forefoot_sides_weight(s, p):
+    """Where the designed top follows the forefoot's sides (InsoleParams.forefoot_sides_mm), 0 to 1: coming in as
+    total contact over the midfoot goes out (forefoot_from to forefoot_full_at), so the two add to one across the
+    ball's back edge, and gone between FOREFOOT_SIDES_TO, before the toes. Across the whole width: the middle of the
+    ball lies on the floor, so following it there leaves it at the base."""
+    come = _smooth01((s - p.forefoot_from) / max(p.forefoot_full_at - p.forefoot_from, 1e-6))
+    go = 1 - _smooth01((s - FOREFOOT_SIDES_TO[0]) / (FOREFOOT_SIDES_TO[1] - FOREFOOT_SIDES_TO[0]))
+    return come * go
+
+
 def _arch_wall(outline, in_out, in_sil, top, X, Y, x0, length, foot, p):
     """The arch wall: along the inner side of the midfoot, the insole goes on past the outline's edge, leaning out
     up the inside of the shoe, its top the designed top there (the scanned underside of the arch less the relief,
@@ -913,6 +931,18 @@ def _designed_surface(raw, fill, in_sil, in_out, d_in, X, Y, x0, length, foot, p
         contact_top = contact_w * contact + outer_w * held
     else:
         contact_top = contact_w * contact
+    if p.forefoot_sides_mm:
+        ff = _forefoot_sides_weight(s, p)
+        sides = np.clip(contact, 0.0, p.forefoot_sides_mm)
+        # held under the scan's own ceiling there, as total contact under the arch is: under the lower envelope the
+        # top stood 3.0 mm under the ball's steep sides (median), 47% of the footprint's 5 mm edge band over the
+        # ball more than 3 mm under the sole; under the scan's, 2.6 mm and 35% (right sole-up scan
+        # LIDAR_nwb_relaxed_R_20261027-151404-2349, 275 mm, standard, cloud, 9 Dec 2026; flat, 6.2 mm and 83%)
+        close = _ceiling(raw, in_sil, slope, heel=np.maximum.reduce([heel_w, contact_w + (outer_w if p.contact_outer
+                                                                    else 0.0), ff]), seen_sil=seen_sil)
+        if in_sil.any():   # carried on flat past the foot's edge to the outline's, as the outer side is
+            sides = np.where(in_sil, sides, sides[iy, ix])
+        contact_top = contact_top + ff * sides
     top = np.maximum(_soft_min(top, ceiling, SOFT_MIN_MM),   # past the outline too: the edge is sampled across it
                      _soft_min(contact_top, close, SOFT_MIN_MM))
     return np.maximum(top, 0.0), dict(arch_height_mm=round(height, 2), arch_fitted_mm=round(fitted, 2),
@@ -1171,13 +1201,17 @@ def build(foot_mesh, foot: str, params: InsoleParams | None = None) -> Insole:
     # the rise capped, over about a tenth of the foot's length, so it slopes down gently instead of stepping. Only
     # ever lowered; the arch itself, behind forefoot_from, is untouched. footwear.py's clog reads ``fill``, which
     # this leaves as it was
+    cap_ff = p.forefoot_cap_mm
+    if cap_ff is not None and p.surface == "designed" and p.forefoot_sides_mm:
+        cap_ff = max(cap_ff, p.forefoot_sides_mm)   # the forefoot's sides, followed up (_forefoot_sides_weight)
+
     def forefoot(rise, Xa=X):
-        if p.forefoot_cap_mm is None:
+        if cap_ff is None:
             return rise
         f0, f1 = x0 + p.forefoot_from * length, x0 + p.forefoot_full_at * length
         t = np.clip((Xa - f0) / max(f1 - f0, 1e-6), 0, 1)
         t = t * t * (3 - 2 * t)
-        return rise * (1 - t) + np.minimum(rise, p.forefoot_cap_mm) * t
+        return rise * (1 - t) + np.minimum(rise, cap_ff) * t
 
     above = forefoot(above)
     top = base + above
