@@ -307,6 +307,7 @@ def cmd_insole(args) -> int:
               f"{FIRM_ABOVE_PCT}% and at most 100, not {args.firm_infill}", file=sys.stderr)
         return 1
     params = with_build(replace(params, surface=args.surface, arch_wall=args.arch_wall, contact_outer=args.contact_outer,
+                                forefoot_sides_mm=params.forefoot_sides_mm if args.forefoot_sides else None,
                                 firm_infill_pct=args.firm_infill), args.build)
     try:
         mesh, units, _ = to_millimetres(load_geometry(args.mesh))
@@ -706,6 +707,9 @@ def main(argv=None) -> int:
     ins.add_argument("--no-outer-contact", dest="contact_outer", action="store_false",
                      help="designed top: leave the outer side of the midfoot low (the inner side and the middle only "
                           "follow the scan), as before 4 Dec 2026")
+    ins.add_argument("--flat-ball", dest="forefoot_sides", action="store_false",
+                     help="designed top: keep the ball flat from 72%% of the foot's length on, without following the "
+                          "ball's sides up as scanned, as before 9 Dec 2026")
     from .insole import FIRM_ABOVE_PCT
     from .insole import InsoleParams as _IP
 

@@ -1362,7 +1362,7 @@ struct SafetyAcknowledgments {
     @Test func theSkinCheckIsBothFeetWithTheTwentyMinuteRednessMarkAndWhereToLook() {
         for words in ["After every wear", "both feet", "redness that has not faded after 20 minutes", "blisters",
                       "hot spots", "calluses forming", "arch's edge", "heel cup's rim", "outer border of the midfoot",
-                      "under the ball"] {
+                      "under the ball", "along its sides"] {
             #expect(BreakIn.skinCheck.contains(words), "the skin check leaves out \(words)")
         }
     }

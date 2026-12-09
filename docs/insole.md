@@ -1057,6 +1057,56 @@ sheet said the edge was rounded (code review, 5 Dec 2026). On the designed
 top they now start on the outer side where its heel cup ends (24%; see
 the rounding below).
 
+**The ball's sides and the heel's outer rim (9 Dec 2026).** Brandon: his
+first print (28 Oct, the foot's own outline and the scan's top) was the
+most snug to his foot but didn't fit a shoe, and the later prints fit the
+shoe but "won't help the foot at all"; he asked for the medium between
+the two, and for the review thread to agree it is reached before it is
+done. Measured on the right sole-up scan
+`LIDAR_nwb_relaxed_R_20261027-151404-2349` at 275 mm, standard (the
+scanned sole placed as `sole_in_place` places it, on a 1 mm grid; cloud),
+the 6 Dec set already met the first print from the heel to the arch. The
+difference was the ball: from 72% of the foot's length the designed top
+was flat, so it stood well under the ball's sides where the unloaded sole
+rounds up off the floor. Of the footprint's 5 mm edge band over the ball
+(62-80% of the length, where it lies over the outline), 87% was more than
+3 mm under the sole (median 6.8 mm), against 25% on the first print (the
+review thread's run). Cut across at 70% of the length, the 6 Dec top stood
+2.9 mm off the table at its highest, the first print's 12.2.
+
+So the designed top now follows the ball's sides up
+(`InsoleParams.forefoot_sides_mm`, default 9 mm above the base, the first
+print's own height there; `_forefoot_sides_weight`). From 62% of the
+length, as the midfoot's total contact goes out, it follows the scanned
+sole across the whole width, under the scan's own ceiling, and is gone by
+88%, before the toes, where the shoe is lowest. The middle of the ball lies
+on the floor, so it stays at the base: the forefoot's stack (shell and
+cover, `stack`) is unchanged there, 2.52 mm off the table printed. The
+forefoot's cap (`forefoot_cap_mm`, 3 mm) is raised to the sides' cap for
+this top. Same scan: 38% of the ball's edge band more than 3 mm under the
+sole (median 2.7 mm); held under the lower envelope instead, as the outer
+midfoot is, it was 47% (3.0 mm). The interior of the ball (5 mm in from
+the footprint's edge) went from 10% to 0% more than 3 mm off; nothing
+presses in. The cut at 70% stands 8.5 mm off the table. The sides stand
+at most 7.5 mm above the base, on the inner side 181 mm from the heel, by
+the big toe's joint. Behind 62% nothing changes. This is the lip the cap
+was put in for (above): standing, the ball spreads onto the sides. So the
+sheet's *Under the ball* line gives how high they stand and where, and the
+skin check (SAFETY.md, the sheet, the iPhone app) looks along them.
+`footscan insole --flat-ball` makes the earlier forefoot.
+
+The heel cup's outer rim stood 9.5 mm at 275 mm (10.3 at 280), under the
+10 mm lab band, where the generic outline meets the heel's side low, 31-38
+mm from the heel. The hug round the heel's side (`HEEL_HUG_MM`, Brandon's
+choice of 30 Nov) goes from 2.5 to 3.0 mm: the rim is 11.9 inner, 12.0
+back and 10.0 outer (10.8 outer at 280 mm). In the heel the top now
+stands at most 2.4 mm above the scanned heel, and 1 mm or more above it
+over 3.4% of the heel (1.9 mm and 2.2% at 2.5). 3.5 mm gave a 10.5 mm rim
+but 4.8%, too close to the review's 5%. The heel's coverage (85% of the
+footprint over the insole, 92% on the first print) is the outline's: the
+generic heel at 275 mm is up to 1.4 mm narrower than the scanned heel.
+Size unchanged: 275.1 x 99.0 x 21.5 mm.
+
 The rest of this section describes the scan top and what all three share
 (caps, outline, heel cup wall, base, edges).
 
