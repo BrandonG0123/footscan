@@ -912,7 +912,9 @@ still the outline (the insole still drops into the shoe):
 - **The arch wall** (`_arch_wall`, `InsoleParams.arch_wall`,
   `footscan insole --no-arch-wall` to leave it off): along the inner side of
   the midfoot (growing in from 24% to 32% of the foot's length, full to
-  52%, gone by the ball at 62%) the top goes on past the outline's inner
+  58%, fading out under the start of the ball and gone by 72%, where the
+  ball's cap is whole; until 9 Dec 2026 full to 52% and gone by 62%) the
+  top goes on past the outline's inner
   edge, leaning out up the inside of the shoe, as a commercial arch
   support's side does. Its top is the designed top there, the scanned
   underside of the arch less the relief, never above it; its underside
@@ -1106,6 +1108,18 @@ but 4.8%, too close to the review's 5%. The heel's coverage (85% of the
 footprint over the insole, 92% on the first print) is the outline's: the
 generic heel at 275 mm is up to 1.4 mm narrower than the scanned heel.
 Size unchanged: 275.1 x 99.0 x 21.5 mm.
+
+The arch wall went on only to 52% of the length and was gone by 62%, so
+just behind the ball the inner side fell back to the outline's edge,
+where the foot's border still hangs past it: of the footprint's 5 mm edge
+band on the inner side at 54-62% of the length, 100% was more than 3 mm
+under the sole, against about 19% on the first print (the review thread's
+run). The wall now stays whole to 58% and fades out by 72%
+(`ARCH_WALL_ALONG`, gone where the ball's cap is whole): 23% at 54-62%
+(14% at 46-54%, 33% at 38-46%), the wall 5.2 mm past the outline at 62%
+and none by 66%, so it still leans out only along the inner midfoot. Fading
+from 56% to 70% instead gave 27% and 3.4 mm at 62%. The ball's edge band:
+34%. Rim and size unchanged (same scan, 275 mm, standard, cloud).
 
 The rest of this section describes the scan top and what all three share
 (caps, outline, heel cup wall, base, edges).

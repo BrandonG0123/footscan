@@ -35,7 +35,7 @@ def test_the_arch_wall_reaches_past_the_inner_edge_and_stands_the_arch_higher(ma
     length = x1 - x0
     # along the midfoot only: past the heel cup, before the ball
     assert w["from_mm"] >= insole.ARCH_WALL_ALONG[0] * length - 1.0
-    assert w["to_mm"] <= walled.params.forefoot_from * length + 1.0
+    assert w["to_mm"] <= walled.params.forefoot_full_at * length + 1.0
     assert walled.report["arch_fill"]["off_table_mm"] > plain.report["arch_fill"]["off_table_mm"] + 1.0
     # on the inner side: +y for a right foot
     S = walled.surface
@@ -57,6 +57,18 @@ def test_the_bottom_on_the_bed_is_still_the_outline(made):
     assert past.any() and V[past, 2].min() > 0.04
     o = outline.bounds
     assert walled.report["bottom_width_mm"] == pytest.approx(o[3] - o[1], abs=0.05)
+
+
+def test_the_arch_wall_stays_whole_to_just_behind_the_ball_and_is_gone_where_the_balls_cap_is_whole():
+    """Just behind the ball the foot's inner border still hangs past the outline's edge (until 9 Dec 2026 the wall
+    was gone by the ball's start, 62%, and the inner edge band there stood well under the sole), so the wall stays
+    whole to 58% and fades out under the start of the ball, gone by forefoot_full_at."""
+    p = insole.InsoleParams(surface="designed", target_length_mm=275.0)
+    along = lambda s: float(insole._arch_wall_along(np.array([s]), p)[0])
+    assert along(0.20) == 0.0
+    assert along(0.40) == pytest.approx(1.0) and along(0.58) == pytest.approx(1.0)
+    assert 0.0 < along(p.forefoot_from) < 1.0
+    assert along(p.forefoot_full_at) == 0.0 and along(0.80) == 0.0
 
 
 def test_the_arch_walls_underside_leans_out_no_flatter_than_45_degrees_so_it_prints_without_supports(made):
