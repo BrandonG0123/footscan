@@ -430,7 +430,7 @@ def contact_check(zones: dict | None, spec: dict, standing: bool = False, why_no
                  if "off" in ((zones.get(z) or {}).get("edge") or {})]
         if edges:
             found += (f". At the footprint's edge (its outer {look.EDGE_IN_MM:g} mm, over the insole's outline on the "
-                      f"bed and inside its {look.EDGE_DESIGNED_MM:g} mm bevel), more than {gap:g} mm under the sole: " + "; ".join(edges)
+                      f"bed and more than {look.EDGE_DESIGNED_MM:g} mm inside it, past its bevel), more than {gap:g} mm under the sole: " + "; ".join(edges)
                       + f". Flagged over {edge_most:.0%} of the {', '.join(label(z, z) for z in edge_zones)} edge")
         if edge_at_outline:
             found += (f". The {', '.join(label(z, z) for z in edge_at_outline)} edge not measured: the foot's edge "
@@ -865,7 +865,7 @@ def packet_markdown(p: dict) -> str:
 def _edge_cell(v: dict) -> str:
     """A zone's edge share for the packet's table (look.zones "edge")."""
     e = v.get("edge") or {}
-    return f"{e['off']:.0%}" if "off" in e else "not measured"
+    return f"{e['off']:.0%}" if "off" in e else "at the outline (shoe's limit)" if e.get("outside") else "not measured"
 
 
 def look_markdown(lk: dict) -> list[str]:

@@ -332,3 +332,62 @@ def test_a_ball_edge_not_measured_fails_unless_the_foot_stood_on_the_floor(made)
     assert not ok and "ball edge not measured" in found and "NOT CHECKED" in found
     ok, found = review.contact_check(z, SPEC, standing=True)
     assert ok and "stood on the floor" in found
+
+
+def test_a_hole_in_the_scan_at_the_balls_edge_is_not_judged_as_touching(made):
+    ins, sole = made
+    g = look.grid(ins.mesh, sole)
+    before = look.zones(g, "right")["ball"]["edge"]
+    from scipy import ndimage
+    fp = np.isfinite(g["sole"])
+    x0, x1 = np.nanmin(np.where(fp, g["X"], np.nan)), np.nanmax(np.where(fp, g["X"], np.nan))
+    ball = (g["X"] > x0 + 0.64 * (x1 - x0)) & (g["X"] < x0 + 0.78 * (x1 - x0))
+    d = ndimage.distance_transform_edt(fp)
+    hole = ball & (d >= 2) & (d <= 4)              # sole missing 2-4 mm in from the ball's edge, still inside the foot
+    g["sole"] = np.where(hole, np.nan, g["sole"])
+    g["gap"] = g["sole"] - g["top"]
+    after = look.zones(g, "right")["ball"]["edge"]
+    assert after["points"] < before["points"]       # no sole seen there: not counted, neither as off nor as touching
+
+
+def test_a_foot_wider_than_the_grid_has_its_rim_there_counted_as_at_the_outline(made):
+    ins, sole = made
+    g = look.grid(ins.mesh, sole)
+    g["sole"][[0, -1], :] = np.where(np.isfinite(g["sole"][[0, -1], :]), g["sole"][[0, -1], :], 20.0)
+    g["sole"] = np.where(np.isfinite(g["sole"]), g["sole"], 20.0)   # the foot covers the whole grid and runs past it
+    g["gap"] = g["sole"] - g["top"]
+    z = look.zones(g, "right")
+    assert z["ball"]["edge"].get("outside") is True
+    ok, found = review.contact_check(z, SPEC)
+    assert "at or past the insole's outline" in found and "ball edge not measured (" not in found
+
+
+def test_a_few_judged_points_beside_the_bevel_are_not_called_the_shoes_limit(made, monkeypatch):
+    """A ball rim mostly in the outline's bevel band but with over a quarter of it judged (and too few judged points
+    to measure) is not measured, so it fails; it must not pass as the shoe's limit."""
+    from scipy import ndimage
+    ins, sole = made
+    g = look.grid(ins.mesh, sole)
+    x0, x1 = look._span(g)
+    ball = (g["X"] >= x0 + 0.62 * (x1 - x0)) & (g["X"] < x0 + 0.80 * (x1 - x0))
+    fp = ndimage.binary_fill_holes(np.isfinite(g["sole"]))
+    rim = ball & fp & (ndimage.distance_transform_edt(np.pad(fp, 1))[1:-1, 1:-1] <= look.EDGE_IN_MM)
+    to_bed = ndimage.distance_transform_edt(np.pad(g["bed"], 1))[1:-1, 1:-1]
+    for d in np.arange(4.0, 12.0, 0.25):       # widen the band left out until 25-50% of the rim is still judged
+        judged, at_outline = int((rim & (to_bed > d)).sum()), int((rim & (to_bed <= d)).sum())
+        if 0.25 < judged / (judged + at_outline) < 0.5:
+            break
+    else:
+        pytest.fail("no band width leaves 25-50% of the ball's rim judged")
+    monkeypatch.setattr(look, "EDGE_DESIGNED_MM", float(d))
+    monkeypatch.setattr(look, "MIN_EDGE_POINTS", judged + 1)
+    z = look.zones(g, "right")
+    assert z["ball"]["edge"]["outside"] is False
+    ok, found = review.contact_check(z, SPEC)
+    assert not ok and "NOT CHECKED" in found
+
+
+def test_the_packet_table_tells_an_edge_at_the_outline_from_one_not_measured():
+    assert review._edge_cell(dict(edge=dict(points=0, outside=True))) == "at the outline (shoe's limit)"
+    assert review._edge_cell(dict(edge=dict(points=0, outside=False))) == "not measured"
+    assert review._edge_cell(dict(edge=dict(points=300, off=0.25))) == "25%"

@@ -47,6 +47,7 @@ MIN_EDGE_POINTS = 100       # a zone's edge band with fewer points (mm2) over th
 BED_MM = 0.6                # the insole's underside this low or lower is standing on the bed: its outline in the shoe
 EDGE_DESIGNED_MM = 4.0      # the generator thins the base and rounds the top this close to the outline on purpose
                             # (insole.InsoleParams edge_bevel_mm and edge_roll_mm, both 4 mm): the edge isn't judged there
+EDGE_AT_OUTLINE_SHARE = 0.75  # a zone's rim this much or more at or past the outline is the shoe's limit, not measured
 ZONES = (("heel", 0.00, 0.22, None), ("midfoot_inner", 0.22, 0.62, "inner"), ("midfoot_outer", 0.22, 0.62, "outer"),
          ("ball", 0.62, 0.80, None))
 ZONE_LABELS = dict(heel="heel", midfoot_inner="inner midfoot (arch)", midfoot_outer="outer midfoot", ball="ball")
@@ -113,7 +114,7 @@ def grid(mesh, sole=None, step: float = GRID_MM) -> dict:
     bottom = _first_hit(mesh, X, Y, lo[2] - 50.0, 1.0)
     with np.errstate(invalid="ignore"):
         bed = np.isfinite(bottom) & (bottom <= lo[2] + BED_MM)
-    return dict(X=X, Y=Y, xs=xs, ys=ys, top=top, sole=under, gap=under - top, bed=bed)
+    return dict(X=X, Y=Y, xs=xs, ys=ys, top=top, sole=under, gap=under - top, bed=bed, step=float(step))
 
 
 def _span(g: dict, along=None) -> tuple[float, float]:
@@ -139,22 +140,24 @@ def zones(g: dict, foot: str, along=None, gap_mm: float = GAP_MM) -> dict:
     the bed (``g["bed"]``) and more than EDGE_DESIGNED_MM inside it, past the bevel the generator puts there on
     purpose. ``off`` there is the share more than ``gap_mm`` under the sole. The snug 28 Oct first print comes up the
     forefoot's sides; the shoe-shaped prints are flat there (see docs/review-rejections.md for scan 2349's numbers).
-    Under MIN_EDGE_POINTS judged: ``points`` alone, plus ``outside``: True when the rim was seen but lies past the
-    insole's outline or within its designed bevel (a foot as wide as the shoe there, or wider: the shoe's limit, not
-    the insole's)."""
+    Under MIN_EDGE_POINTS judged: ``points`` alone, plus ``outside``: True when the rim was seen and at least
+    EDGE_AT_OUTLINE_SHARE of it lies past the insole's outline or within its designed bevel (a foot as wide as the
+    shoe there, or wider: the shoe's limit, not the insole's). Points of the rim with no sole seen (a filled hole in
+    the scan) aren't judged. Distances use the grid's own step (``g["step"]``)."""
     from scipy import ndimage
 
     X, Y, gap = g["X"], g["Y"], g["gap"]
+    step = float(g.get("step", GRID_MM))
     has = np.isfinite(gap)
-    rim = max(1, int(round(EDGE_IN_MM / GRID_MM)))
-    core = ndimage.binary_erosion(has, iterations=rim)
-    # a hole in the scanned sole isn't an edge of the foot; distance to the nearest point off the footprint, so the
-    # rim is EDGE_IN_MM wide whichever way the edge runs across the grid (a footprint running off the grid, past the
-    # insole's bounds, has no edge there: the grid's border isn't off the footprint)
+    core = ndimage.binary_erosion(has, iterations=max(1, int(round(EDGE_IN_MM / step))))
+    # the foot's rim: a hole in the scanned sole isn't an edge of the foot (filled); distance to the nearest point
+    # off the footprint, so the rim is EDGE_IN_MM wide whichever way the edge runs across the grid; the grid padded
+    # with a ring off the footprint, so a foot running past the insole's bounds has its rim there (past the outline)
+    pad = lambda a: np.pad(a, 1, constant_values=False)  # noqa: E731
     foot_print = ndimage.binary_fill_holes(np.isfinite(g["sole"]))
-    rim_band = foot_print & (ndimage.distance_transform_edt(foot_print) * GRID_MM <= EDGE_IN_MM)
-    bed = g.get("bed", has)
-    judged = rim_band & (ndimage.distance_transform_edt(bed) * GRID_MM > EDGE_DESIGNED_MM)
+    rim_band = foot_print & (ndimage.distance_transform_edt(pad(foot_print))[1:-1, 1:-1] * step <= EDGE_IN_MM)
+    judged = rim_band & (ndimage.distance_transform_edt(pad(g["bed"]))[1:-1, 1:-1] * step > EDGE_DESIGNED_MM)
+    seen = np.isfinite(gap)   # a filled hole in the scan is part of the rim, but with no sole seen it isn't judged
     x0, x1 = _span(g, along)
     length = x1 - x0
     # the footprint's middle at each x (column), so inner and outer split along the foot, not along y = 0
@@ -167,7 +170,7 @@ def zones(g: dict, foot: str, along=None, gap_mm: float = GAP_MM) -> dict:
     out = {}
     with np.errstate(invalid="ignore"):
         inner = (Y - mid[None, :]) * s > 0
-        apart = gap > gap_mm      # finite wherever it's judged: the sole is seen and the insole stands on the bed
+        apart = gap > gap_mm
     for name, a, b, side in ZONES:
         sel = (X >= x0 + a * length) & (X < x0 + b * length)
         if side is not None:
@@ -177,9 +180,15 @@ def zones(g: dict, foot: str, along=None, gap_mm: float = GAP_MM) -> dict:
                           far=round(float((v > max(FAR_MM, gap_mm)).mean()), 3), pressing=round(float((v <= -PRESS_MM).mean()), 3),
                           median_gap_mm=round(float(np.median(v)), 1))
                      if len(v) >= MIN_ZONE_POINTS else dict(points=int(len(v))))
-        e = apart[sel & judged]
-        out[name]["edge"] = (dict(points=int(len(e)), off=round(float(e.mean()), 3)) if len(e) >= MIN_EDGE_POINTS
-                             else dict(points=int(len(e)), outside=bool((sel & rim_band & ~judged).sum() >= MIN_EDGE_POINTS)))
+        e = apart[sel & judged & seen]
+        if len(e) >= MIN_EDGE_POINTS:
+            out[name]["edge"] = dict(points=int(len(e)), off=round(float(e.mean()), 3))
+        else:
+            # at the outline only when the rim was seen and nearly all of it (EDGE_AT_OUTLINE_SHARE) lies at or past
+            # the outline: a few judged points all off the foot beside a bevel band are not "the shoe's limit"
+            at_outline = int((sel & rim_band & ~judged).sum())
+            out[name]["edge"] = dict(points=int(len(e)), outside=bool(
+                at_outline >= MIN_EDGE_POINTS and len(e) <= (1 - EDGE_AT_OUTLINE_SHARE) * (at_outline + len(e))))
     return out
 
 
