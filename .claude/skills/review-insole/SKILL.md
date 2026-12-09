@@ -102,7 +102,9 @@ never suggest posting or any correction (the first fit has none). Every number y
      that fit the shoe but "won't help the foot". Look at the 70% cut in sections.png. Never fix it by narrowing the
      outline, and never by raising the forefoot past what the generator allows: it caps the ball's sides on purpose
      (insole.py step 5c), because the unloaded scan's ball edges spread flat under weight and a ridge there sits under
-     the big toe's joint, where SAFETY.md's skin check looks. Tell Brandon instead.
+     the big toe's joint, where SAFETY.md's skin check looks. Brandon chose (9 Dec) to let the sides come up to the
+     stock insole's 5.3 mm and no further, so the check only asks the edge to reach that ceiling
+     (`contact_edge_rise_mm`). Never suggest higher sides; tell Brandon instead.
    Generator warnings (sole barely seen, clipped fill, heel off the floor, ...) are the scan's own doubts: repeat
    them, and if one says the scan is incomplete, the fix is a new scan, not a parameter.
 

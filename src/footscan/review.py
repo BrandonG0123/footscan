@@ -63,7 +63,10 @@ DEFAULT_SPEC = dict(shoe="ASICS Gel Resolution X", size="US men's 9.5", target_l
                     # (look.zones "edge") more than contact_gap_mm off over more than contact_edge_max_share of it:
                     # Brandon 2026-12-09, the shoe-shaped prints "won't help the foot"; the first print comes up the
                     # forefoot's sides (scan 2349: 3% of the ball's edge off, the 6 Dec set 90%)
-                    contact_edge_zones=["ball"], contact_edge_max_share=0.40)
+                    contact_edge_zones=["ball"], contact_edge_max_share=0.40,
+                    # how far the edge must come up above the ball's middle: Brandon 2026-12-09 chose the stock
+                    # insole's 5.3 mm (the unloaded ball's edges spread flat standing: no ridge under the big toe)
+                    contact_edge_rise_mm={"ball": 5.3})
 
 # Questions only a look at the pictures can answer. The packet asks them; the reader answers in
 # claude-review.md. Each says what a wrong answer would look like, so it can be checked, not felt.
@@ -753,7 +756,7 @@ def _look(data_dir, capture, snap_w, mesh, foot, made, work, report, spec) -> tu
     try:
         reference = trimesh.load(ref[0], force="mesh") if ref else None
         seen = look.look(mesh, foot, sole, reference, along=report.get("base_taper_x_mm"),
-                         gap_mm=float(spec["contact_gap_mm"]))
+                         gap_mm=float(spec["contact_gap_mm"]), edge_rise_mm=spec.get("contact_edge_rise_mm"))
         for name, img in seen.pop("pictures").items():
             write_png(work / f"{name}.png", img)
     except Exception as e:  # noqa: BLE001 - the other checks and pictures still stand

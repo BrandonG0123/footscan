@@ -75,5 +75,12 @@ measured on a shoe-shaped outline, because there the arch stands past the outlin
 A ball edge at or past the outline is reported, not failed (the shoe's limit). One not seen at all fails as the zones
 do, except on a standing scan.
 
+**Brandon's choice, 9 Dec 2026: the ball's sides come up to the stock insole's 5.3 mm, no further.** The unloaded
+sole-up scan sees the ball's edges rising 8.6-9.0 mm (insole.py step 5c); standing, the ball spreads flat, and a
+ridge that high would sit under the big toe's joint. So the ball's edge counts as met once the top reaches the sole
+or 5.3 mm above the ball's middle, whichever is lower (`contact_edge_rise_mm`). With that ceiling the same run gives
+the ball's edge: first print 0%, 1 Dec and 4 Dec 100%, 6 Dec 90% (flat, so the ceiling changes nothing), and the
+shape thread's candidate C (sides following the sole up to 9 mm) 0%.
+
 The heel's coverage differs too (92% of the heel's footprint under the first print, 84% under the 6 Dec set), but
 that is the generic outline's heel at 275 mm being narrower than the scanned heel, a shoe-side limit, so it isn't held.

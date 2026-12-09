@@ -395,3 +395,27 @@ def test_the_packet_table_tells_an_edge_at_the_outline_from_one_not_measured():
     assert review._edge_cell(dict(edge=dict(points=0, outside=True))) == "at the outline (shoe's limit)"
     assert review._edge_cell(dict(edge=dict(points=0, outside=False))) == "not measured"
     assert review._edge_cell(dict(edge=dict(points=300, off=0.25))) == "25%"
+
+
+def test_the_balls_edge_only_has_to_come_up_to_the_ceiling_asked_for(made):
+    ins, sole = made
+    curving = _sides_curving_up(sole, by_mm=8.0)            # unloaded edges standing well above the ball's middle
+    g = look.grid(ins.mesh, curving)
+    assert look.zones(g, "right")["ball"]["edge"]["off"] > SPEC["contact_edge_max_share"]
+    low = look.zones(g, "right", edge_rise_mm={"ball": 2.0})["ball"]["edge"]
+    assert low["off"] <= SPEC["contact_edge_max_share"]     # a top within 3 mm of a 2 mm ceiling meets it
+    assert SPEC["contact_edge_rise_mm"] == {"ball": 5.3}   # Brandon's choice: the stock insole's thickness
+
+
+def test_look_passes_the_ceiling_on_to_the_zones(made, monkeypatch):
+    seen = {}
+    real = look.zones
+
+    def spy(*a, **k):
+        seen.update(k if "edge_rise_mm" in k else dict(edge_rise_mm=a[4] if len(a) > 4 else None))
+        return real(*a, **k)
+
+    monkeypatch.setattr(look, "zones", spy)
+    ins, sole = made
+    look.look(ins.mesh, "right", sole, edge_rise_mm=SPEC["contact_edge_rise_mm"])
+    assert seen["edge_rise_mm"] == {"ball": 5.3}

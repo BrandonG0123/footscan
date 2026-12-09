@@ -127,7 +127,7 @@ def _span(g: dict, along=None) -> tuple[float, float]:
     return float(g["X"][ok].min()), float(g["X"][ok].max())
 
 
-def zones(g: dict, foot: str, along=None, gap_mm: float = GAP_MM) -> dict:
+def zones(g: dict, foot: str, along=None, gap_mm: float = GAP_MM, edge_rise_mm: dict | None = None) -> dict:
     """Per zone (ZONES, shares of ``along``: _span): how much of it the scanned sole is over (``points``, one per
     mm2), and of that, the share where the gap is over ``gap_mm`` (``off``), over FAR_MM or ``gap_mm`` if more
     (``far``: the contact map's red), the share pressing
@@ -144,7 +144,12 @@ def zones(g: dict, foot: str, along=None, gap_mm: float = GAP_MM) -> dict:
     Under MIN_EDGE_POINTS judged: ``points`` alone, plus ``outside``: True when the rim was seen and at least
     EDGE_AT_OUTLINE_SHARE of it lies past the insole's outline or within its designed bevel (a foot as wide as the
     shoe there, or wider: the shoe's limit, not the insole's). Points of the rim with no sole seen (a filled hole in
-    the scan) aren't judged. Distances use the grid's own step (``g["step"]``)."""
+    the scan) aren't judged. Distances use the grid's own step (``g["step"]``).
+
+    ``edge_rise_mm`` (zone -> mm): in that zone the edge only has to come up this far above the top along the foot's
+    middle (the base there): a sole standing higher counts as met once the top reaches that ceiling. Brandon,
+    9 Dec 2026: the ball's sides come up no more than the stock insole's 5.3 mm, because the unloaded scan's ball
+    edges (8.6-9.0 mm on scan 2349) spread flat under weight and a ridge there would sit under the big toe's joint."""
     from scipy import ndimage
 
     X, Y, gap = g["X"], g["Y"], g["gap"]
@@ -182,6 +187,14 @@ def zones(g: dict, foot: str, along=None, gap_mm: float = GAP_MM) -> dict:
                           median_gap_mm=round(float(np.median(v)), 1))
                      if len(v) >= MIN_ZONE_POINTS else dict(points=int(len(v))))
         e = apart[sel & judged & seen]
+        rise = (edge_rise_mm or {}).get(name)
+        if rise is not None:
+            # the base: the top along the foot's middle in this zone (within 10 mm of it), where the sole is on the floor
+            middle = sel & np.isfinite(g["top"]) & (np.abs(Y - mid[None, :]) <= 10.0)
+            if middle.any():
+                ceiling = float(np.median(g["top"][middle])) + float(rise)
+                with np.errstate(invalid="ignore"):
+                    e = ((np.minimum(g["sole"], ceiling) - g["top"]) > gap_mm)[sel & judged & seen]
         if len(e) >= MIN_EDGE_POINTS:
             out[name]["edge"] = dict(points=int(len(e)), off=round(float(e.mean()), 3))
         else:
@@ -381,11 +394,12 @@ def arch(mesh, g: dict, foot: str, sole=None, reference=None, along=None,
 # ---------------------------------------------------------------------------
 # all of it
 # ---------------------------------------------------------------------------
-def look(mesh, foot: str, sole=None, reference=None, along=None, gap_mm: float = GAP_MM) -> dict:
+def look(mesh, foot: str, sole=None, reference=None, along=None, gap_mm: float = GAP_MM,
+         edge_rise_mm: dict | None = None) -> dict:
     """Every picture and measure above for one insole (``mesh``, in its own frame), the ``sole`` placed beside it
     (insole.sole_in_place; None: pictures without the foot, no zones), an optional ``reference`` insole in the same
     frame, ``along``: the foot's own length (x from, x to; insole report "base_taper_x_mm") that zones and cuts are
-    shares of, and the "not touching" limit. Returns pictures (name -> RGB), the views' captions, the zones, the
+    shares of, the "not touching" limit, and how far each zone's edge has to come up (zones). Returns pictures (name -> RGB), the views' captions, the zones, the
     cuts, where the arch cut is, and the limit and length used."""
     g = grid(mesh, sole)
     pics = {f"view-{name}": img for name, _, img in views(mesh, foot)}
@@ -396,7 +410,7 @@ def look(mesh, foot: str, sole=None, reference=None, along=None, gap_mm: float =
                gap_mm=gap_mm, along_mm=[round(float(v), 1) for v in along] if along is not None else None)
     if sole is not None:
         pics["contact"] = contact_map(g, foot, along=along, gap_mm=gap_mm)
-        out["zones"] = zones(g, foot, along, gap_mm)
+        out["zones"] = zones(g, foot, along, gap_mm, edge_rise_mm)
     return out
 
 
