@@ -35,7 +35,7 @@ def test_the_arch_wall_reaches_past_the_inner_edge_and_stands_the_arch_higher(ma
     length = x1 - x0
     # along the midfoot only: past the heel cup, before the ball
     assert w["from_mm"] >= insole.ARCH_WALL_ALONG[0] * length - 1.0
-    assert w["to_mm"] <= walled.params.forefoot_from * length + 1.0
+    assert w["to_mm"] <= walled.params.forefoot_full_at * length + 1.0
     assert walled.report["arch_fill"]["off_table_mm"] > plain.report["arch_fill"]["off_table_mm"] + 1.0
     # on the inner side: +y for a right foot
     S = walled.surface
@@ -57,6 +57,18 @@ def test_the_bottom_on_the_bed_is_still_the_outline(made):
     assert past.any() and V[past, 2].min() > 0.04
     o = outline.bounds
     assert walled.report["bottom_width_mm"] == pytest.approx(o[3] - o[1], abs=0.05)
+
+
+def test_the_arch_wall_stays_whole_to_just_behind_the_ball_and_is_gone_where_the_balls_cap_is_whole():
+    """Just behind the ball the foot's inner border still hangs past the outline's edge (until 9 Dec 2026 the wall
+    was gone by the ball's start, 62%, and the inner edge band there stood well under the sole), so the wall stays
+    whole to 58% and fades out under the start of the ball, gone by forefoot_full_at."""
+    p = insole.InsoleParams(surface="designed", target_length_mm=275.0)
+    along = lambda s: float(insole._arch_wall_along(np.array([s]), p)[0])
+    assert along(0.20) == 0.0
+    assert along(0.40) == pytest.approx(1.0) and along(0.58) == pytest.approx(1.0)
+    assert 0.0 < along(p.forefoot_from) < 1.0
+    assert along(p.forefoot_full_at) == 0.0 and along(0.80) == 0.0
 
 
 def test_the_arch_walls_underside_leans_out_no_flatter_than_45_degrees_so_it_prints_without_supports(made):
@@ -332,6 +344,26 @@ def test_the_firm_zone_is_the_inner_half_of_the_midfoot_with_the_arch_wall_and_t
     assert lz.bounds[3] < 5.0                        # a left insole's inner side is -y
     m = shapely.Polygon(insole.mirrored(walled).report["firm_zone"]["polygon"])
     assert m.equals_exact(shapely.affinity.scale(zone, 1.0, -1.0, origin=(0, 0)), 1e-6)
+
+
+def test_the_firm_zone_takes_in_the_arch_wall_past_the_balls_start_but_not_the_ball_beside_it():
+    """The arch wall may go on a little way under the start of the ball (to forefoot_full_at at most). The firm
+    zone, which the sheet says takes in the wall, takes in that part of the wall too, as one piece with the rest, but
+    not the insole inside the outline beside it: the ball itself isn't printed firmer."""
+    p = insole.InsoleParams(surface="designed", target_length_mm=275.0)
+    X, Y = np.meshgrid(np.arange(0.0, 250.01, insole.GRID_MM), np.arange(-40.0, 40.01, insole.GRID_MM))
+    outline = shapely.box(0.0, -40.0, 250.0, 40.0)
+    wall = shapely.box(70.0, 39.5, 0.66 * 250.0, 50.0)         # past the inner (+y) edge, on to 66%
+    footprint = shapely.union(outline, wall)
+    in_out = np.ones(X.shape, bool)
+    plain = insole._firm_zone(outline, in_out, X, Y, 0.0, 250.0, "right", p)
+    on = insole._firm_zone(footprint, in_out, X, Y, 0.0, 250.0, "right", p, wall=wall)
+    ff = p.forefoot_from * 250.0
+    assert plain.bounds[2] == pytest.approx(ff, abs=1.0)
+    assert on.geom_type == "Polygon" and on.bounds[2] == pytest.approx(0.66 * 250.0, abs=1.0)
+    assert on.contains(shapely.Point(0.64 * 250.0, 45.0))          # the wall past the ball's start
+    assert not on.contains(shapely.Point(0.64 * 250.0, 20.0))      # not the ball beside it, inside the outline
+    assert on.contains(shapely.Point(0.50 * 250.0, 20.0))          # the inner midfoot, as before
 
 
 def test_no_firm_zone_when_asked_for_one_infill_and_the_sheet_says_which(made, tmp_path):
