@@ -97,7 +97,7 @@ never suggest posting or any correction (the first fit has none). Every number y
      if the scan misses that part of the sole. Only for a foot scanned standing does a zone with too little sole seen pass: the floor hid it, and the top
      meets the floor there.
      It also fails as "FLAT UNDER THE FOOT'S SIDES at the ball": over more than 40% of the ball's edge (the
-     footprint's outer 5 mm, over the insole's outline on the bed) the top is more than 3 mm under the sole. That is
+     footprint's outer 5 mm, over the insole's outline on the bed, inside its 4 mm bevel) the top is more than 3 mm under the sole. That is
      the forefoot cut flat to the shoe under a foot that curves up its sides, what Brandon meant on 9 Dec by prints
      that fit the shoe but "won't help the foot". Look at the 70% cut in sections.png. The fix is in the generator's
      forefoot, never a narrower outline.

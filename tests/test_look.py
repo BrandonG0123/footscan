@@ -294,8 +294,34 @@ def test_the_edge_counts_only_where_the_foot_is_over_the_insoles_outline_on_the_
     g = look.grid(ins.mesh, sole)
     assert g["bed"].any() and not g["bed"][~np.isfinite(g["top"])].any()
     g["bed"] = np.zeros_like(g["bed"])       # as if the whole foot stood outside the shoe's outline
-    for v in look.zones(g, "right").values():
-        assert v["edge"] == dict(points=0)
+    z = look.zones(g, "right")
+    for v in z.values():
+        assert v["edge"]["points"] == 0 and "off" not in v["edge"]
+    assert z["ball"]["edge"]["outside"]       # the rim is there: the shoe's limit, reported, not failed
+    ok, found = review.contact_check(z, SPEC)
+    assert "at or past the insole's outline" in found and "FLAT UNDER" not in found
+
+
+def test_a_hole_in_the_scanned_sole_inside_the_ball_is_not_an_edge_of_the_foot(made):
+    ins, sole = made
+    g = look.grid(ins.mesh, sole)
+    before = look.zones(g, "right")["ball"]["edge"]
+    x0, x1 = np.nanmin(np.where(np.isfinite(g["sole"]), g["X"], np.nan)), np.nanmax(np.where(np.isfinite(g["sole"]), g["X"], np.nan))
+    hole = (np.abs(g["X"] - (x0 + 0.72 * (x1 - x0))) <= 2) & (np.abs(g["Y"] - np.nanmedian(g["Y"][np.isfinite(g["sole"])])) <= 2)
+    assert np.isfinite(g["sole"][hole]).all()
+    g["sole"] = np.where(hole, np.nan, g["sole"])
+    g["gap"] = g["sole"] - g["top"]
+    assert look.zones(g, "right")["ball"]["edge"] == before
+
+
+def test_the_edge_inside_the_outlines_designed_bevel_is_not_judged(made):
+    ins, sole = made
+    g = look.grid(ins.mesh, sole)
+    from scipy import ndimage
+    near = g["bed"] & (ndimage.distance_transform_edt(g["bed"]) <= look.EDGE_DESIGNED_MM)
+    a = look.zones(g, "right")["ball"]["edge"]
+    g["gap"] = np.where(near, 50.0, g["gap"])     # the bevel's band far off the foot changes nothing
+    assert look.zones(g, "right")["ball"]["edge"] == a
 
 
 def test_a_ball_edge_not_measured_fails_unless_the_foot_stood_on_the_floor(made):

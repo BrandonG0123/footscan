@@ -62,7 +62,7 @@ DEFAULT_SPEC = dict(shoe="ASICS Gel Resolution X", size="US men's 9.5", target_l
                     # and over each of contact_edge_zones, the footprint's edge band over the insole's bed outline
                     # (look.zones "edge") more than contact_gap_mm off over more than contact_edge_max_share of it:
                     # Brandon 2026-12-09, the shoe-shaped prints "won't help the foot"; the first print comes up the
-                    # forefoot's sides (scan 2349: 25% of the ball's edge off, the 6 Dec set 87%)
+                    # forefoot's sides (scan 2349: 3% of the ball's edge off, the 6 Dec set 90%)
                     contact_edge_zones=["ball"], contact_edge_max_share=0.40)
 
 # Questions only a look at the pictures can answer. The packet asks them; the reader answers in
@@ -378,8 +378,9 @@ def contact_check(zones: dict | None, spec: dict, standing: bool = False, why_no
     Over each of the spec's contact_edge_zones (the ball), the edge band (look.zones "edge": the footprint's rim,
     where the foot curves up its sides, over the insole's bed outline only) more than contact_gap_mm off must be at
     most contact_edge_max_share. A forefoot cut flat to the shoe's outline under a foot that curves up there fails
-    it: the shoe-shaped prints Brandon said "won't help the foot" (scan 2349: 87% of the ball's edge off, the snug
-    first print 25%).
+    it: the shoe-shaped prints Brandon said "won't help the foot" (scan 2349: 90% of the ball's edge off, the snug
+    first print 3%). A ball edge at or past the outline (look.zones "outside") is the shoe's limit and is reported;
+    one not seen at all is not measured, which fails as the zones do.
 
     Not measured is not a pass: no zones at all (``why_not`` says why: no sole saved, the pictures failed), or a held
     zone with too little sole seen over it (under look.MIN_ZONE_POINTS mm2), fails. Except for a foot scanned
@@ -404,7 +405,11 @@ def contact_check(zones: dict | None, spec: dict, standing: bool = False, why_no
     edge_most = float(spec.get("contact_edge_max_share", 1.0))
     edge_zones = list(spec.get("contact_edge_zones", []))
     edge_held = [z for z in edge_zones if "off" in ((zones.get(z) or {}).get("edge") or {})]
-    edge_unmeasured = [z for z in edge_zones if z not in edge_held]
+    edge_unseen = [z for z in edge_zones if z not in edge_held]
+    # the rim seen but at or past the insole's outline: the foot is as wide as the shoe there, or wider, which the
+    # insole can't change (a remake or a new scan wouldn't either), so it's reported, not failed
+    edge_at_outline = [z for z in edge_unseen if ((zones.get(z) or {}).get("edge") or {}).get("outside")]
+    edge_unmeasured = [z for z in edge_unseen if z not in edge_at_outline]
     edge_off = [z for z in edge_held if zones[z]["edge"]["off"] > edge_most]
 
     def share(z):
@@ -425,11 +430,15 @@ def contact_check(zones: dict | None, spec: dict, standing: bool = False, why_no
                  if "off" in ((zones.get(z) or {}).get("edge") or {})]
         if edges:
             found += (f". At the footprint's edge (its outer {look.EDGE_IN_MM:g} mm, over the insole's outline on the "
-                      f"bed), more than {gap:g} mm under the sole: " + "; ".join(edges)
+                      f"bed and inside its {look.EDGE_DESIGNED_MM:g} mm bevel), more than {gap:g} mm under the sole: " + "; ".join(edges)
                       + f". Flagged over {edge_most:.0%} of the {', '.join(label(z, z) for z in edge_zones)} edge")
+        if edge_at_outline:
+            found += (f". The {', '.join(label(z, z) for z in edge_at_outline)} edge not measured: the foot's edge "
+                      "there is at or past the insole's outline (the foot is as wide as the shoe there), so it isn't "
+                      "held against the insole")
         if edge_unmeasured:
             found += (f". The {', '.join(label(z, z) for z in edge_unmeasured)} edge not measured (under "
-                      f"{look.MIN_EDGE_POINTS} mm2 of the footprint's edge over the insole's outline)"
+                      f"{look.MIN_EDGE_POINTS} mm2 of the footprint's edge seen there)"
                       + (": the foot stood on the floor" if standing else ": NOT CHECKED there, so not a pass"))
     if off:
         found += f". NOT TOUCHING the foot in the {', '.join(label(z, z) for z in off)}: the flat slab"
@@ -881,8 +890,9 @@ def look_markdown(lk: dict) -> list[str]:
                  f"{v['pressing']:.0%} |" if "off" in v else f"| {look.ZONE_LABELS.get(k, k)} | not measured | | | |")
                 + f" {_edge_cell(v)} |" for k, v in z.items()]
         out += ["", f"  Edge: the footprint's outer {look.EDGE_IN_MM:g} mm, where the foot curves up its sides, counted "
-                "only over the insole's outline on the bed (not measured: the foot's edge there is outside the "
-                "outline, such as the arch past a shoe-shaped outline)."]
+                f"only over the insole's outline on the bed and more than {look.EDGE_DESIGNED_MM:g} mm inside it (its "
+                "designed bevel); not measured where the foot's edge is at or past the outline, such as the arch past "
+                "a shoe-shaped outline."]
         out += ["", "  The top is designed 1 mm (relief_mm) under the scanned sole where it follows it; the scan is the "
                 "unloaded sole, so under weight the foot sits lower and wider than drawn."]
     if lk.get("cuts"):

@@ -45,6 +45,8 @@ VIEW_MM_PER_PX = 0.3
 MIN_ZONE_POINTS = 200       # a zone with fewer grid points (mm2) under the sole than this isn't measured
 MIN_EDGE_POINTS = 100       # a zone's edge band with fewer points (mm2) over the insole's bed outline isn't measured
 BED_MM = 0.6                # the insole's underside this low or lower is standing on the bed: its outline in the shoe
+EDGE_DESIGNED_MM = 4.0      # the generator thins the base and rounds the top this close to the outline on purpose
+                            # (insole.InsoleParams edge_bevel_mm and edge_roll_mm, both 4 mm): the edge isn't judged there
 ZONES = (("heel", 0.00, 0.22, None), ("midfoot_inner", 0.22, 0.62, "inner"), ("midfoot_outer", 0.22, 0.62, "outer"),
          ("ball", 0.62, 0.80, None))
 ZONE_LABELS = dict(heel="heel", midfoot_inner="inner midfoot (arch)", midfoot_outer="outer midfoot", ball="ball")
@@ -132,20 +134,27 @@ def zones(g: dict, foot: str, along=None, gap_mm: float = GAP_MM) -> dict:
     footprint's middle at that x (each x on the grid has its own). A zone with fewer than MIN_ZONE_POINTS gets
     ``points`` alone: not measured.
 
-    Each zone also gets ``edge``: the rim left out above (the foot's footprint within EDGE_IN_MM of its edge, where
-    the foot curves up its sides), but only where it is over the insole's bed outline (``g["bed"]``), so a foot wider
-    than the shoe isn't counted against the insole. ``off`` there is the share more than ``gap_mm`` under the sole.
-    The snug 28 Oct first print comes up the forefoot's sides; the shoe-shaped prints are flat there (scan 2349:
-    25% against 88% of the ball's edge more than 3 mm off). Under MIN_EDGE_POINTS: ``points`` alone."""
+    Each zone also gets ``edge``: the rim left out above (the foot's footprint, holes in the scan filled, within
+    EDGE_IN_MM of its edge, where the foot curves up its sides), judged only where it is over the insole's outline on
+    the bed (``g["bed"]``) and more than EDGE_DESIGNED_MM inside it, past the bevel the generator puts there on
+    purpose. ``off`` there is the share more than ``gap_mm`` under the sole. The snug 28 Oct first print comes up the
+    forefoot's sides; the shoe-shaped prints are flat there (see docs/review-rejections.md for scan 2349's numbers).
+    Under MIN_EDGE_POINTS judged: ``points`` alone, plus ``outside``: True when the rim was seen but lies past the
+    insole's outline or within its designed bevel (a foot as wide as the shoe there, or wider: the shoe's limit, not
+    the insole's)."""
     from scipy import ndimage
 
     X, Y, gap = g["X"], g["Y"], g["gap"]
     has = np.isfinite(gap)
     rim = max(1, int(round(EDGE_IN_MM / GRID_MM)))
     core = ndimage.binary_erosion(has, iterations=rim)
-    foot_print = np.isfinite(g["sole"])
-    # border_value=1: a footprint running off the grid (past the insole's bounds) has no edge there
-    edge = foot_print & ~ndimage.binary_erosion(foot_print, iterations=rim, border_value=1) & g.get("bed", has)
+    # a hole in the scanned sole isn't an edge of the foot; distance to the nearest point off the footprint, so the
+    # rim is EDGE_IN_MM wide whichever way the edge runs across the grid (a footprint running off the grid, past the
+    # insole's bounds, has no edge there: the grid's border isn't off the footprint)
+    foot_print = ndimage.binary_fill_holes(np.isfinite(g["sole"]))
+    rim_band = foot_print & (ndimage.distance_transform_edt(foot_print) * GRID_MM <= EDGE_IN_MM)
+    bed = g.get("bed", has)
+    judged = rim_band & (ndimage.distance_transform_edt(bed) * GRID_MM > EDGE_DESIGNED_MM)
     x0, x1 = _span(g, along)
     length = x1 - x0
     # the footprint's middle at each x (column), so inner and outer split along the foot, not along y = 0
@@ -158,7 +167,7 @@ def zones(g: dict, foot: str, along=None, gap_mm: float = GAP_MM) -> dict:
     out = {}
     with np.errstate(invalid="ignore"):
         inner = (Y - mid[None, :]) * s > 0
-        apart = np.where(np.isfinite(gap), gap, np.inf) > gap_mm   # no top over the bed's edge counts as off
+        apart = gap > gap_mm      # finite wherever it's judged: the sole is seen and the insole stands on the bed
     for name, a, b, side in ZONES:
         sel = (X >= x0 + a * length) & (X < x0 + b * length)
         if side is not None:
@@ -168,9 +177,9 @@ def zones(g: dict, foot: str, along=None, gap_mm: float = GAP_MM) -> dict:
                           far=round(float((v > max(FAR_MM, gap_mm)).mean()), 3), pressing=round(float((v <= -PRESS_MM).mean()), 3),
                           median_gap_mm=round(float(np.median(v)), 1))
                      if len(v) >= MIN_ZONE_POINTS else dict(points=int(len(v))))
-        e = apart[sel & edge]
+        e = apart[sel & judged]
         out[name]["edge"] = (dict(points=int(len(e)), off=round(float(e.mean()), 3)) if len(e) >= MIN_EDGE_POINTS
-                             else dict(points=int(len(e))))
+                             else dict(points=int(len(e)), outside=bool((sel & rim_band & ~judged).sum() >= MIN_EDGE_POINTS)))
     return out
 
 
