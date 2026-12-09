@@ -709,3 +709,26 @@ def test_the_sheet_says_how_high_the_balls_sides_stand_and_where_to_check(ball_c
     assert "no lip where the ball spreads standing" in plain
     m = insole.mirrored(follows).report["forefoot_sides"]
     assert m["y_mm"] == -o["y_mm"] and m["side"] == o["side"]
+
+
+def test_footscan_insole_flat_ball_keeps_the_ball_flat_and_says_so_off_the_designed_top(tmp_path, capsys):
+    """--flat-ball turns off following the ball's sides (forefoot_sides_mm None: no forefoot_sides in the report);
+    without it the designed top follows them to the default cap. On another top it changes nothing, and says so."""
+    import json
+
+    from footscan import cli
+
+    foot = tmp_path / "foot.stl"
+    synth.curved_foot("right", leg=False, ball_curl=6.0).export(foot)
+    runs = {}
+    for name, extra in (("follows", []), ("flat", ["--flat-ball"])):
+        out = tmp_path / name
+        assert cli.main(["insole", str(foot), "--foot", "right", "-o", str(out), "--length", "275",
+                         "--surface", "designed", *extra]) == 0
+        runs[name] = json.loads((out / "right-insole.json").read_text())
+    assert runs["follows"]["forefoot_sides"]["cap_mm"] == insole.InsoleParams().forefoot_sides_mm == 5.3
+    assert runs["flat"]["forefoot_sides"] is None
+    capsys.readouterr()
+    assert cli.main(["insole", str(foot), "--foot", "right", "-o", str(tmp_path / "scan"), "--length", "275",
+                     "--surface", "scan", "--flat-ball"]) == 0
+    assert "--flat-ball changes only the designed top" in capsys.readouterr().err
