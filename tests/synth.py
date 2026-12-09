@@ -517,13 +517,15 @@ def curved_plan():
                                                   Point(222, 45).buffer(28, 64)]))
 
 
-def curved_sole(x, y, foot: str = "right", outer_curl: float = 0.0, curl_width: float = 25.0):
+def curved_sole(x, y, foot: str = "right", outer_curl: float = 0.0, curl_width: float = 25.0, ball_curl: float = 0.0):
     """SYNTHETIC sole height (mm) at foot coordinates x, y: flat where the heel pad and the ball
     of the foot touch the floor, a smooth arch rising toward the inner side through the midfoot
     (peak ``CURVED_ARCH_MM`` at x = 110, 12 mm in from the inner edge), and a rounded edge all
     round (rising ``CURVED_EDGE_MM`` over the last 6 mm), like a real sole. No sharp corners.
     ``outer_curl``: the outer border of the midfoot curled up off the floor by up to this much (mm) at the edge,
-    over its outer ``curl_width`` mm, as a foot scanned sole up, unloaded, holds it."""
+    over its outer ``curl_width`` mm, as a foot scanned sole up, unloaded, holds it. ``ball_curl``: the ball's sides,
+    both of them, rounded up off the floor by up to this much (mm) at the edge over its outer 20 mm (around x = 178,
+    70% of the foot's length), its middle still on the floor, as an unloaded forefoot is scanned."""
     import shapely
 
     x, y = np.asarray(x, float), np.asarray(y, float)
@@ -540,11 +542,13 @@ def curved_sole(x, y, foot: str = "right", outer_curl: float = 0.0, curl_width: 
         out_along = np.exp(-0.5 * ((x - 105.0) / 30.0) ** 2)
         out_across = np.clip(1 - d_edge / curl_width, 0, 1) ** 2 * (inside_side < 0)
         curl = outer_curl * out_along * out_across
+    if ball_curl:
+        curl = curl + ball_curl * np.exp(-0.5 * ((x - 178.0) / 18.0) ** 2) * np.clip(1 - d_edge / 20.0, 0, 1) ** 2
     return arch + edge + curl
 
 
 def curved_foot(foot: str = "right", leg: bool = True, top: float = 45.0, cell: float = 2.0, outer_curl: float = 0.0,
-                curl_width: float = 25.0):
+                curl_width: float = 25.0, ball_curl: float = 0.0):
     """SYNTHETIC foot with a realistic, smooth sole (``curved_sole``), closed, in foot coordinates
     (z up, the floor the sole rests on at z = 0). Built by extruding the plan to ``top`` mm and
     bending each point's height so the bottom follows the sole and the top stays flat:
@@ -560,7 +564,7 @@ def curved_foot(foot: str = "right", leg: bool = True, top: float = 45.0, cell: 
 
     def bend(v):
         v = np.array(v, dtype=float, copy=True)
-        s = curved_sole(v[:, 0], v[:, 1], foot, outer_curl, curl_width)
+        s = curved_sole(v[:, 0], v[:, 1], foot, outer_curl, curl_width, ball_curl)
         v[:, 2] = s + v[:, 2] * (top - s) / top
         return v
 

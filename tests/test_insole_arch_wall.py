@@ -615,3 +615,97 @@ def test_a_mirrored_insole_puts_its_raised_outer_side_on_its_own_outer_side(curl
     m = insole.mirrored(follows).report["outer_side"]
     assert m["y_mm"] == -o["y_mm"] and m["y_mm"] > 0
     assert m["off_table_mm"] == o["off_table_mm"] and m["at_mm"] == o["at_mm"]
+
+
+@pytest.fixture(scope="module")
+def ball_curled():
+    """The curved foot with the ball's sides rounded up 6 mm at the edge, its middle on the floor, as an unloaded
+    forefoot is scanned; designed, following the ball's sides (the default) and flat from the ball on (before)."""
+    foot = synth.curved_foot("right", leg=False, ball_curl=6.0)
+    follows = insole.from_scan(foot, "right", insole.InsoleParams(surface="designed", target_length_mm=275.0))
+    flat = insole.from_scan(foot, "right", insole.InsoleParams(surface="designed", target_length_mm=275.0,
+                                                               forefoot_sides_mm=None))
+    return follows, flat
+
+
+def _ball(ins):
+    """The ball's sides (inside the outline, 2-12 mm in from its edge, where the scanned sole is 2 mm or more off the
+    floor) and its middle (the scanned sole within 0.3 mm of the floor), 68-76% of the foot's length; and the gap,
+    sole less top, on the grid."""
+    S = ins.surface
+    x0, x1 = ins.report["base_taper_x_mm"]
+    X = np.broadcast_to(S["xs"][None, :], S["fill"].shape)
+    Y = np.broadcast_to(S["ys"][:, None], S["fill"].shape)
+    s = (X - x0) / (x1 - x0)
+    in_out = shapely.contains_xy(S["outline"], X, Y)
+    d = shapely.distance(S["outline"].exterior, shapely.points(X, Y))
+    zone = S["seen_sole"] & in_out & (s > 0.68) & (s < 0.76)
+    sides = zone & (d > 2.0) & (d < 12.0) & (S["sole"] > 2.0)
+    middle = zone & (S["sole"] < 0.3)
+    assert sides.sum() > 50 and middle.sum() > 200
+    return sides, middle, S["sole"] - np.nan_to_num(S["rise"])
+
+
+def test_the_designed_top_follows_the_balls_sides_up_and_leaves_its_middle_at_the_base(ball_curled):
+    """Under the ball the designed top comes up the ball's sides where the unloaded sole rounds up off the floor
+    (within the relief and a little more of it), not flat under them as before; the middle of the ball, on the
+    floor, stays at the base, and the top is never above the scanned sole there."""
+    follows, flat = ball_curled
+    sides, middle, gap = _ball(follows)
+    _, _, gap_flat = _ball(flat)
+    assert np.median(gap_flat[sides]) > 3.0                      # flat: well under the ball's sides
+    # followed under the scan's own ceiling, as total contact under the arch is (under the lower envelope, as until
+    # code review on 9 Dec 2026, they stood a median 1.5 mm under the sole here)
+    assert np.median(gap[sides]) < 1.0
+    assert np.abs(np.nan_to_num(follows.surface["rise"])[middle]).max() < 0.3   # the middle at the base
+    assert gap[sides | middle].min() > -0.5                      # never above the scanned sole
+    # nothing behind the ball changes, but for the arch wall's rim at the inner edge: the raised sides past 62% leave
+    # the wall thick enough to go on a little further there (it is measured against the top as capped), and its
+    # reach is smoothed along the foot, so its rounded rim moves a little just behind 62% too
+    S = follows.surface
+    x0, x1 = follows.report["base_taper_x_mm"]
+    X = np.broadcast_to(S["xs"][None, :], S["rise"].shape)
+    Y = np.broadcast_to(S["ys"][:, None], S["rise"].shape)
+    behind = (X < x0 + follows.params.forefoot_from * (x1 - x0)) & shapely.contains_xy(S["outline"], X, Y) & (
+        shapely.distance(S["outline"].exterior, shapely.points(X, Y)) > 4.0)
+    assert np.array_equal(np.nan_to_num(S["rise"])[behind], np.nan_to_num(flat.surface["rise"])[behind])
+    assert follows.report["arch_wall"]["from_mm"] == flat.report["arch_wall"]["from_mm"]
+
+
+def test_the_balls_sides_stand_no_higher_than_their_cap():
+    """forefoot_sides_mm caps how high the ball's sides stand above the base, however far up the scan rounds, from
+    where the cap is whole (forefoot_full_at; before it, it is blended in as the midfoot's contact goes out)."""
+    foot = synth.curved_foot("right", leg=False, ball_curl=12.0)
+    ins = insole.from_scan(foot, "right", insole.InsoleParams(surface="designed", target_length_mm=275.0,
+                                                              forefoot_sides_mm=4.0))
+    S = ins.surface
+    x0, x1 = ins.report["base_taper_x_mm"]
+    X = np.broadcast_to(S["xs"][None, :], S["fill"].shape)
+    s = (X - x0) / (x1 - x0)
+    ball = shapely.contains_xy(S["outline"], X, np.broadcast_to(S["ys"][:, None], X.shape)) & (s >= 0.72) & (s <= 0.9)
+    rise = np.nan_to_num(S["rise"])[ball]
+    assert 3.5 < rise.max() <= 4.0 + 1e-6      # up to the cap, and no higher
+    assert ins.report["forefoot_sides"]["cap_mm"] == 4.0
+
+
+def test_the_sheet_says_how_high_the_balls_sides_stand_and_where_to_check(ball_curled):
+    """The sheet's "Under the ball" line gives the sides' height, where, and the skin check along them; flat, it
+    reads as before; the break-in's skin check looks along the ball's sides."""
+    follows, flat = ball_curled
+    o = follows.report["forefoot_sides"]
+    assert o is not None and o["above_base_mm"] > 2.0 and o["cap_mm"] == follows.params.forefoot_sides_mm
+    assert flat.report["forefoot_sides"] is None
+    sheet = insole.summary_html(follows, "test", synthetic=True)
+    assert "the middle of the ball stays at the base; its sides are followed up as scanned" in sheet
+    assert f"here up to {o['above_base_mm']:g} mm above the base" in sheet
+    assert "check the sides of the ball for pressure marks" in sheet
+    assert "the arch's support fades out and may stand higher" in " ".join(sheet.split())
+    # the place the sheet names is a side of the ball, near the outline's edge, not its middle
+    S = follows.surface
+    assert shapely.distance(S["outline"].exterior, shapely.Point(o["at_mm"] + follows.report["base_taper_x_mm"][0],
+                                                                  o["y_mm"])) <= insole.FOREFOOT_SIDES_EDGE_MM + 1.0
+    assert "under the ball and along its sides" in " ".join(sheet.split())
+    plain = insole.summary_html(flat, "test", synthetic=True)
+    assert "no lip where the ball spreads standing" in plain
+    m = insole.mirrored(follows).report["forefoot_sides"]
+    assert m["y_mm"] == -o["y_mm"] and m["side"] == o["side"]
