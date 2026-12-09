@@ -77,10 +77,12 @@ do, except on a standing scan.
 
 **Brandon's choice, 9 Dec 2026: the ball's sides come up to the stock insole's 5.3 mm, no further.** The unloaded
 sole-up scan sees the ball's edges rising 8.6-9.0 mm (insole.py step 5c); standing, the ball spreads flat, and a
-ridge that high would sit under the big toe's joint. So the ball's edge counts as met once the top reaches the sole
-or 5.3 mm above the ball's middle, whichever is lower (`contact_edge_rise_mm`). With that ceiling the same run gives
-the ball's edge: first print 0%, 1 Dec and 4 Dec 100%, 6 Dec 90% (flat, so the ceiling changes nothing), and the
-shape thread's candidate C (sides following the sole up to 9 mm) 0%.
+ridge that high would sit under the big toe's joint. So at the ball the edge counts as off only where the top is more than 3 mm under the sole AND more than 1 mm
+under 5.3 mm above the ball's middle (worked out per position along the foot; `contact_edge_rise_mm`). The two
+allowances aren't added: sides held at the old 3 mm cap stand 2.3 mm under the ceiling, which is still off. With
+that ceiling the same run gives the ball's edge: first print 2%, 1 Dec and 4 Dec 100%, 6 Dec 90%, the shape
+thread's candidate C (sides up to 9 mm) 9%, and D (sides up to 5.3 mm, merged as PR #76) 4%. contact.png still
+colours the raw gap, so the unloaded edge above the ceiling shows red on purpose.
 
 The heel's coverage differs too (92% of the heel's footprint under the first print, 84% under the 6 Dec set), but
 that is the generic outline's heel at 275 mm being narrower than the scanned heel, a shoe-side limit, so it isn't held.

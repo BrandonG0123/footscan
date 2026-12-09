@@ -48,6 +48,8 @@ MIN_EDGE_POINTS = 100       # a zone's edge band with fewer points (mm2) over th
 BED_MM = 0.6                # the insole's underside this low or lower is standing on the bed: its outline in the shoe
 EDGE_DESIGNED_MM = 4.0      # the generator thins the base and rounds the top this close to the outline on purpose
                             # (insole.InsoleParams edge_bevel_mm and edge_roll_mm, both 4 mm): the edge isn't judged there
+CEILING_TOL_MM = 1.0        # with a ceiling (zones edge_rise_mm), the top within this of it counts as reaching it
+                            # (the designed top sits relief_mm, 1 mm, under what it follows)
 EDGE_AT_OUTLINE_SHARE = 0.75  # a zone's rim this much or more at or past the outline is the shoe's limit, not measured
 ZONES = (("heel", 0.00, 0.22, None), ("midfoot_inner", 0.22, 0.62, "inner"), ("midfoot_outer", 0.22, 0.62, "outer"),
          ("ball", 0.62, 0.80, None))
@@ -146,8 +148,9 @@ def zones(g: dict, foot: str, along=None, gap_mm: float = GAP_MM, edge_rise_mm: 
     shoe there, or wider: the shoe's limit, not the insole's). Points of the rim with no sole seen (a filled hole in
     the scan) aren't judged. Distances use the grid's own step (``g["step"]``).
 
-    ``edge_rise_mm`` (zone -> mm): in that zone the edge only has to come up this far above the top along the foot's
-    middle (the base there): a sole standing higher counts as met once the top reaches that ceiling. Brandon,
+    ``edge_rise_mm`` (zone -> mm, or one number for every zone): in that zone the edge only has to come up this far
+    above the top along the foot's middle (the base there, per x column): where the sole stands higher, the edge
+    counts as met once the top is within CEILING_TOL_MM of that ceiling. Brandon,
     9 Dec 2026: the ball's sides come up no more than the stock insole's 5.3 mm, because the unloaded scan's ball
     edges (8.6-9.0 mm on scan 2349) spread flat under weight and a ridge there would sit under the big toe's joint."""
     from scipy import ndimage
@@ -177,6 +180,16 @@ def zones(g: dict, foot: str, along=None, gap_mm: float = GAP_MM, edge_rise_mm: 
     with np.errstate(invalid="ignore"):
         inner = (Y - mid[None, :]) * s > 0
         apart = gap > gap_mm
+    # how far each zone's edge has to come up: a number applies to every zone, a dict per zone
+    rises = ({z[0]: float(edge_rise_mm) for z in ZONES} if isinstance(edge_rise_mm, (int, float))
+             else {k: float(v) for k, v in (edge_rise_mm or {}).items()})
+    base_col = np.full(X.shape[1], np.nan)
+    if rises:
+        near_middle = np.isfinite(g["top"]) & (np.abs(Y - mid[None, :]) <= 10.0)
+        for j in range(X.shape[1]):
+            t = g["top"][near_middle[:, j], j]
+            if len(t):
+                base_col[j] = np.median(t)
     for name, a, b, side in ZONES:
         sel = (X >= x0 + a * length) & (X < x0 + b * length)
         if side is not None:
@@ -187,14 +200,15 @@ def zones(g: dict, foot: str, along=None, gap_mm: float = GAP_MM, edge_rise_mm: 
                           median_gap_mm=round(float(np.median(v)), 1))
                      if len(v) >= MIN_ZONE_POINTS else dict(points=int(len(v))))
         e = apart[sel & judged & seen]
-        rise = (edge_rise_mm or {}).get(name)
+        rise = rises.get(name)
         if rise is not None:
-            # the base: the top along the foot's middle in this zone (within 10 mm of it), where the sole is on the floor
-            middle = sel & np.isfinite(g["top"]) & (np.abs(Y - mid[None, :]) <= 10.0)
-            if middle.any():
-                ceiling = float(np.median(g["top"][middle])) + float(rise)
-                with np.errstate(invalid="ignore"):
-                    e = ((np.minimum(g["sole"], ceiling) - g["top"]) > gap_mm)[sel & judged & seen]
+            # the base along the foot's middle, per x column (the base tapers and the arch's fill fades along the
+            # ball); the edge is off only where the sole is more than gap_mm above the top AND the top is more than
+            # CEILING_TOL_MM under the ceiling, so the gap allowance isn't stacked on the ceiling (a flat ball capped
+            # 3 mm up under a 9 mm edge must still be off)
+            ceiling = base_col[None, :] + float(rise)
+            with np.errstate(invalid="ignore"):
+                e = ((gap > gap_mm) & (ceiling - g["top"] > CEILING_TOL_MM))[sel & judged & seen]
         if len(e) >= MIN_EDGE_POINTS:
             out[name]["edge"] = dict(points=int(len(e)), off=round(float(e.mean()), 3))
         else:
@@ -407,7 +421,8 @@ def look(mesh, foot: str, sole=None, reference=None, along=None, gap_mm: float =
     pics["sections"] = sec
     pics["arch"], arch_y = arch(mesh, g, foot, sole, reference, along, gap_mm)
     out = dict(pictures=pics, captions={f"view-{n}": w for n, w, _ in VIEWS}, cuts=cuts, arch_cut_y_mm=round(arch_y, 1),
-               gap_mm=gap_mm, along_mm=[round(float(v), 1) for v in along] if along is not None else None)
+               gap_mm=gap_mm, along_mm=[round(float(v), 1) for v in along] if along is not None else None,
+               edge_rise_mm=edge_rise_mm)
     if sole is not None:
         pics["contact"] = contact_map(g, foot, along=along, gap_mm=gap_mm)
         out["zones"] = zones(g, foot, along, gap_mm, edge_rise_mm)

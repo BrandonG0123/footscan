@@ -113,9 +113,10 @@ def test_a_left_foots_arch_side_views_show_its_arch_side_too(made):
         # bigger or smaller (the extent's last bits differ); compare them over the size they share
         assert abs(r.shape[0] - l.shape[0]) <= 1 and abs(r.shape[1] - l.shape[1]) <= 1, name
         h, w = min(r.shape[0], l.shape[0]), min(r.shape[1], l.shape[1])
-        r, l = r[:h, :w], l[:h, :w]
-        assert (r == l[:, ::-1]).mean() > 0.98, name                          # the same outline, mirrored
-        assert (r != l[:, ::-1]).sum() < (r != l).sum() / 3, name             # and not the other side's
+        flipped, unflipped = l[:, ::-1][:h, :w], l[:h, :w]                   # mirrored first, then cropped: lined up
+        r = r[:h, :w]
+        assert (r == flipped).mean() > 0.98, name                             # the same outline, mirrored
+        assert (r != flipped).sum() < (r != unflipped).sum() / 3, name        # and not the other side's
 
 
 def test_the_not_touching_limit_is_the_one_asked_for(made):
@@ -286,11 +287,12 @@ def test_a_forefoot_flat_under_a_foot_that_curves_up_its_sides_is_flagged_at_the
 
 
 def test_a_top_that_follows_the_forefoots_sides_meets_more_of_the_balls_edge_than_one_capped_flat(made):
-    ins, sole = made
-    scan = insole.from_scan(synth.curved_foot("right", leg=False), "right",
-                            insole.InsoleParams(surface="scan", target_length_mm=275.0))
-    follows = _zones(scan.mesh, insole.sole_in_place(scan.sole, scan.params, scan.report))
-    assert follows["ball"]["edge"]["off"] < _zones(ins.mesh, sole)["ball"]["edge"]["off"]
+    ins, sole = made                       # the designed default: the ball's sides followed up to forefoot_sides_mm
+    flat = insole.from_scan(synth.curved_foot("right", leg=False), "right",
+                            insole.InsoleParams(surface="designed", target_length_mm=275.0, forefoot_sides_mm=None))
+    curving = _sides_curving_up(sole, by_mm=4.0)
+    assert (_zones(ins.mesh, curving)["ball"]["edge"]["off"]
+            < _zones(flat.mesh, curving)["ball"]["edge"]["off"])
 
 
 def test_the_edge_counts_only_where_the_foot_is_over_the_insoles_outline_on_the_bed(made):
@@ -397,14 +399,39 @@ def test_the_packet_table_tells_an_edge_at_the_outline_from_one_not_measured():
     assert review._edge_cell(dict(edge=dict(points=300, off=0.25))) == "25%"
 
 
+def _ball_sides_raised_to(mesh, above_middle_mm):
+    """The insole with its ball's sides (more than 12 mm from the ball's middle line) brought up to
+    ``above_middle_mm`` over the ball's middle: as if the generator built the sides to that height."""
+    m = mesh.copy()
+    v = m.vertices.copy()
+    x0, x1 = v[:, 0].min(), v[:, 0].max()
+    ball = (v[:, 0] > x0 + 0.58 * (x1 - x0)) & (v[:, 0] < x0 + 0.84 * (x1 - x0)) & (v[:, 2] > 0.5)
+    off_middle = np.abs(v[:, 1] - np.median(v[ball, 1]))
+    middle = float(np.median(v[ball & (off_middle < 10), 2]))
+    sides = ball & (off_middle > 12)
+    v[sides, 2] = np.maximum(v[sides, 2], middle + above_middle_mm)
+    m.vertices = v
+    return m
+
+
 def test_the_balls_edge_only_has_to_come_up_to_the_ceiling_asked_for(made):
+    """Sides brought up to the ball's middle + 5.3 mm under edges standing 9 mm up: off without a ceiling, met with
+    Brandon's 5.3 mm one."""
     ins, sole = made
-    curving = _sides_curving_up(sole, by_mm=8.0)            # unloaded edges standing well above the ball's middle
-    g = look.grid(ins.mesh, curving)
+    g = look.grid(_ball_sides_raised_to(ins.mesh, 5.3), _sides_curving_up(sole, by_mm=9.0))
     assert look.zones(g, "right")["ball"]["edge"]["off"] > SPEC["contact_edge_max_share"]
-    low = look.zones(g, "right", edge_rise_mm={"ball": 2.0})["ball"]["edge"]
-    assert low["off"] <= SPEC["contact_edge_max_share"]     # a top within 3 mm of a 2 mm ceiling meets it
-    assert SPEC["contact_edge_rise_mm"] == {"ball": 5.3}   # Brandon's choice: the stock insole's thickness
+    held = look.zones(g, "right", edge_rise_mm=SPEC["contact_edge_rise_mm"])["ball"]["edge"]
+    assert held["off"] <= SPEC["contact_edge_max_share"]
+    assert SPEC["contact_edge_rise_mm"] == {"ball": 5.3}                 # Brandon's choice: the stock insole's thickness
+
+
+def test_sides_held_at_the_old_3_mm_cap_still_fail_at_the_5_3_mm_ceiling(made):
+    """The ceiling isn't stacked on the 3 mm gap allowance: sides capped 3 mm up (forefoot_cap_mm, the flat ball)
+    under edges standing 9 mm up are 2.3 mm under the 5.3 mm ceiling, which is off."""
+    ins, sole = made
+    g = look.grid(_ball_sides_raised_to(ins.mesh, 3.0), _sides_curving_up(sole, by_mm=9.0))
+    z = look.zones(g, "right", edge_rise_mm=SPEC["contact_edge_rise_mm"])
+    assert z["ball"]["edge"]["off"] > SPEC["contact_edge_max_share"]
 
 
 def test_look_passes_the_ceiling_on_to_the_zones(made, monkeypatch):
@@ -419,3 +446,12 @@ def test_look_passes_the_ceiling_on_to_the_zones(made, monkeypatch):
     ins, sole = made
     look.look(ins.mesh, "right", sole, edge_rise_mm=SPEC["contact_edge_rise_mm"])
     assert seen["edge_rise_mm"] == {"ball": 5.3}
+
+
+def test_a_single_number_for_the_ceiling_applies_to_every_zone(made):
+    ins, sole = made
+    g = look.grid(ins.mesh, _sides_curving_up(sole, by_mm=8.0))
+    one = look.zones(g, "right", edge_rise_mm=2.0)
+    assert one["ball"]["edge"] == look.zones(g, "right", edge_rise_mm={"ball": 2.0})["ball"]["edge"]
+    assert one["heel"]["edge"] == look.zones(g, "right", edge_rise_mm={"heel": 2.0})["heel"]["edge"]
+

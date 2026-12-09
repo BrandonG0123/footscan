@@ -435,6 +435,13 @@ def contact_check(zones: dict | None, spec: dict, standing: bool = False, why_no
             found += (f". At the footprint's edge (its outer {look.EDGE_IN_MM:g} mm, over the insole's outline on the "
                       f"bed and more than {look.EDGE_DESIGNED_MM:g} mm inside it, past its bevel), more than {gap:g} mm under the sole: " + "; ".join(edges)
                       + f". Flagged over {edge_most:.0%} of the {', '.join(label(z, z) for z in edge_zones)} edge")
+        rise = spec.get("contact_edge_rise_mm")
+        if rise:
+            held_to = rise.items() if isinstance(rise, dict) else [(z, rise) for z in edge_zones]
+            found += "; " + "; ".join(f"the {label(z, z)} edge only has to come up {float(r):g} mm above the "
+                                      f"{label(z, z)}'s middle (Brandon's ceiling: the unloaded scan's edges spread "
+                                      "flat standing), so a sole standing higher counts as met there"
+                                      for z, r in held_to)
         if edge_at_outline:
             found += (f". The {', '.join(label(z, z) for z in edge_at_outline)} edge not measured: the foot's edge "
                       "there is at or past the insole's outline (the foot is as wide as the shoe there), so it isn't "
@@ -895,7 +902,10 @@ def look_markdown(lk: dict) -> list[str]:
         out += ["", f"  Edge: the footprint's outer {look.EDGE_IN_MM:g} mm, where the foot curves up its sides, counted "
                 f"only over the insole's outline on the bed and more than {look.EDGE_DESIGNED_MM:g} mm inside it (its "
                 "designed bevel); not measured where the foot's edge is at or past the outline, such as the arch past "
-                "a shoe-shaped outline."]
+                "a shoe-shaped outline."
+                + "".join(f" The {look.ZONE_LABELS.get(k, k)} edge is held only up to {float(r):g} mm above its middle "
+                          "(Brandon's ceiling); contact.png still colours the raw gap, so a rim drawn red above that is "
+                          "meant." for k, r in (lk.get("edge_rise_mm") or {}).items())]
         out += ["", "  The top is designed 1 mm (relief_mm) under the scanned sole where it follows it; the scan is the "
                 "unloaded sole, so under weight the foot sits lower and wider than drawn."]
     if lk.get("cuts"):
