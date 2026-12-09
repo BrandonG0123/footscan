@@ -849,7 +849,8 @@ stand as high as the scanned heel's side, 7-9 mm on scan 2349, under the
 up to 3.0 mm (`HEEL_HUG_MM`; 2.5 until 9 Dec 2026, below) above the scanned heel at the outline's edge,
 fading to none 6 mm in (`HEEL_HUG_BAND_MM`), only over sole the scan saw,
 and never under the heel's middle. It sits under the 2.5 mm soft cover,
-and the sheet says to check the heel's sides for pressure marks. For the
+which at 3.0 mm it is thicker than, and the sheet says to check the heel's
+sides for pressure marks. For the
 designed top the separate heel cup wall (step 4 below) is no longer added:
 the bowl itself reaches the cup's depth at the outline, so the rim comes
 from the outline and the cup's depth, not from the scanned heel's noisy
@@ -987,8 +988,10 @@ now printed firmer than the rest, without changing its shape:
 `InsoleParams.firm_infill_pct` (`footscan insole --firm-infill PERCENT`,
 default 100; 0 for one density everywhere) sets the infill of the inner
 half of the midfoot, from `FIRM_ZONE_FROM` (22% of the foot's length, past
-the heel cup's middle) to the ball (`forefoot_from`), from the outline's
-middle line out over the inner edge, the arch wall included (`_firm_zone`).
+the heel cup's middle) to the ball (`forefoot_from`), or on to where the
+arch wall ends where it goes a little way under the start of the ball (since
+9 Dec 2026), from the outline's middle line out over the inner edge, the
+arch wall included (`_firm_zone`).
 The insole 3MF carries that zone as a note (`footscan:firm_zone`), and
 `python -m footscan.bambu` turns it into a Bambu Studio modifier: a block
 straight up through the insole over the zone, with its own
@@ -1076,8 +1079,16 @@ footprint's 5 mm edge band on the inner side at 54-62%, 100% was more than
 thread's run). The wall now stays whole to 58% and fades out by 72%
 (`ARCH_WALL_ALONG`, `_arch_wall_along`, gone where the ball's cap is whole):
 23% at 54-62% (14% at 46-54%, 33% at 38-46%), the wall 5.2 mm past the
-outline at 62% and none by 66%, so it still leans out only along the inner
-midfoot. Fading from 56% to 70% instead gave 27% and 3.4 mm at 62%.
+outline at 62% and none by 66%. So the wall may now reach a little way under
+the start of the ball (look.py's ball zone starts at 62%); nothing but this
+fade keeps it from going further on another foot, up to 72%. There the
+forefoot's cap is blending in, so the wall's thickness is measured against
+the top as capped (`forefoot()`, ahead of step 4b), and the firm zone runs
+on to the wall's end (66% of the foot's length on this scan, 160.5 mm
+from the heel).
+Ending the wall by 62% instead, however late it starts to fade (whole to
+52, 56, 58 or 60%), left 73-100% of that band more than 3 mm under the
+sole: the wall's reach falls to nothing a few mm before its end.
 
 The heel cup's outer rim stood 9.5 mm at 275 mm (10.3 at 280), under the
 10 mm lab band, where the generic outline meets the heel's side low, 31-38

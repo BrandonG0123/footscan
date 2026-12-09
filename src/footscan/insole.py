@@ -473,9 +473,10 @@ ARCH_WALL_RIM_MM = 4.0      # the top's corner at its rim is rounded to this rad
 ARCH_WALL_BLEND_MM = 6.0    # ...blending from the outline's edge_roll_mm where the wall reaches less than this
 
 
-def _firm_zone(footprint, in_out, X, Y, x0, length, foot, p):
+def _firm_zone(footprint, in_out, X, Y, x0, length, foot, p, wall_to=None):
     """Where the insole is printed firmer (InsoleParams.firm_infill_pct): the inner half of the midfoot, from
-    FIRM_ZONE_FROM of the foot's length to the ball (forefoot_from), from the outline's middle line out over the
+    FIRM_ZONE_FROM of the foot's length to the ball (forefoot_from), or on to where the arch wall ends if it goes on
+    a little way under the start of the ball (``wall_to``, x in mm), from the outline's middle line out over the
     inner edge, the arch wall included. Its shape is unchanged; only the slicer fills it denser (a modifier in
     the Bambu project). Why: TPU at the print's own 20% infill gave under the arch: Brandon stood on the
     2026-12-04 print and felt no support at all, though its arch stood 18.4 mm off the table. A commercial arch
@@ -490,7 +491,8 @@ def _firm_zone(footprint, in_out, X, Y, x0, length, foot, p):
     xs = X[0]
     s = (xs - x0) / length
     mids = []
-    for j in np.flatnonzero((s >= FIRM_ZONE_FROM) & (s <= p.forefoot_from)):
+    to = p.forefoot_from if wall_to is None else max(p.forefoot_from, (wall_to - x0) / length)
+    for j in np.flatnonzero((s >= FIRM_ZONE_FROM) & (s <= to)):
         col = in_out[:, j]
         if col.any():
             ys_in = Y[col, j]
@@ -665,7 +667,9 @@ def _heel_hug(S, seen_sil, d_in, X, x0, length):
     runs inside the heel, the cup can only reach 10 mm by hugging the heel's side, as a deep commercial cup does. On the
     right sole-up scan LIDAR_nwb_relaxed_R_20261027-151404-2349 at 280 mm the heel's scanned side stands only 7-9 mm
     at the outline from 30 to 42 mm from the heel, and the cup's rim stood 7.9 mm there. Under the 2.5 mm soft cover
-    (BUILDS), which takes most of it. Never under the heel's middle, where the foot stands."""
+    (BUILDS), which takes up some of it; at 3.0 mm (since 9 Dec 2026) the hug is more than the cover is thick, so the
+    sheet's check of the heel's sides for pressure marks matters. Never under the heel's middle, where the foot
+    stands."""
     w = _cup_weight(X, np.full(X.shape, -1.0), x0, length) * (1 - _smooth01(d_in / HEEL_HUG_BAND_MM))
     return HEEL_HUG_MM * w * _seen_sole(S, seen_sil)
 
@@ -1139,12 +1143,34 @@ def build(foot_mesh, foot: str, params: InsoleParams | None = None) -> Insole:
         w = np.maximum(heel_weight(Xa, Ya), walled)
         return np.minimum(base, bevel) + (base - np.minimum(base, bevel)) * w
 
+    # 5c. under the ball of the foot, no lip. A scan of an unloaded foot (sole up, legs flat) sees the ball's edges
+    # rounding up off the floor, and where the outline is narrower than the foot those edges become a lip along the
+    # insole's side under the ball: on the right-foot sole-up scan LIDAR_nwb_relaxed_R_20261027-151404-2349, generic
+    # outline at 280 mm, 8.6-9.0 mm high at the inner edge from 62% to 70% of the foot's length and 7.1-8.6 mm from
+    # 70% to 78% (2026-11-25). Standing, the ball spreads wider and would land on it, by the big toe's joint:
+    # SAFETY.md's skin check looks under the met heads. So from forefoot_from the top's rise above the base is
+    # drawn down toward forefoot_cap_mm, all of the way by forefoot_full_at (a JUDGMENT: past the arch, before the
+    # ball): a smooth blend between the rise as scanned and
+    # the rise capped, over about a tenth of the foot's length, so it slopes down gently instead of stepping. Only
+    # ever lowered; the arch itself, behind forefoot_from, is untouched. footwear.py's clog reads ``fill``, which
+    # this leaves as it was. Defined here, ahead of 4b, because the arch wall (which may reach a little way under the
+    # start of the ball) is measured against the capped top
+    def forefoot(rise, Xa=X):
+        if p.forefoot_cap_mm is None:
+            return rise
+        f0, f1 = x0 + p.forefoot_from * length, x0 + p.forefoot_full_at * length
+        t = np.clip((Xa - f0) / max(f1 - f0, 1e-6), 0, 1)
+        t = t * t * (3 - 2 * t)
+        return rise * (1 - t) + np.minimum(rise, p.forefoot_cap_mm) * t
+
     # 4b. the arch wall ("designed"): past the inner edge along the midfoot, the top goes on up the inside of the shoe
     # over the scanned arch (_arch_wall); the bottom on the bed stays the outline
     arch_wall = None
     if p.surface == "designed" and p.arch_wall:
-        arch_wall = _arch_wall(outline, in_out, in_sil, base_full(X) + np.maximum(fill, wall), X, Y, x0, length,
-                               foot, p)
+        # against the top as printed under the start of the ball (5c's cap), so the wall's thickness there is the
+        # printed top's, not the uncapped one's (5d would otherwise prop a thinner wall's top up, a lip outward)
+        arch_wall = _arch_wall(outline, in_out, in_sil, base_full(X) + forefoot(np.maximum(fill, wall)), X, Y, x0,
+                               length, foot, p)
     footprint = outline if arch_wall is None else shapely.union(outline, arch_wall["polygon"])
     if footprint.geom_type != "Polygon":
         footprint = max(footprint.geoms, key=lambda g: g.area)
@@ -1174,26 +1200,7 @@ def build(foot_mesh, foot: str, params: InsoleParams | None = None) -> Insole:
     rise = np.maximum(fill, wall)
     above = np.maximum(rise - roll, 0.0)
 
-    # 5c. under the ball of the foot, no lip. A scan of an unloaded foot (sole up, legs flat) sees the ball's edges
-    # rounding up off the floor, and where the outline is narrower than the foot those edges become a lip along the
-    # insole's side under the ball: on the right-foot sole-up scan LIDAR_nwb_relaxed_R_20261027-151404-2349, generic
-    # outline at 280 mm, 8.6-9.0 mm high at the inner edge from 62% to 70% of the foot's length and 7.1-8.6 mm from
-    # 70% to 78% (2026-11-25). Standing, the ball spreads wider and would land on it, by the big toe's joint:
-    # SAFETY.md's skin check looks under the met heads. So from forefoot_from the top's rise above the base is
-    # drawn down toward forefoot_cap_mm, all of the way by forefoot_full_at (a JUDGMENT: past the arch, before the
-    # ball): a smooth blend between the rise as scanned and
-    # the rise capped, over about a tenth of the foot's length, so it slopes down gently instead of stepping. Only
-    # ever lowered; the arch itself, behind forefoot_from, is untouched. footwear.py's clog reads ``fill``, which
-    # this leaves as it was
-    def forefoot(rise, Xa=X):
-        if p.forefoot_cap_mm is None:
-            return rise
-        f0, f1 = x0 + p.forefoot_from * length, x0 + p.forefoot_full_at * length
-        t = np.clip((Xa - f0) / max(f1 - f0, 1e-6), 0, 1)
-        t = t * t * (3 - 2 * t)
-        return rise * (1 - t) + np.minimum(rise, p.forefoot_cap_mm) * t
-
-    above = forefoot(above)
+    above = forefoot(above)   # 5c (above)
     top = base + above
 
     # 5d. the arch wall's underside: off the bed past the outline's edge, rising ARCH_WALL_RISE mm per mm out (0 on
@@ -1290,7 +1297,8 @@ def build(foot_mesh, foot: str, params: InsoleParams | None = None) -> Insole:
             at = np.unravel_index(np.argmax(np.where(band, np.nan_to_num(top, nan=-1.0), -1.0)), top.shape)
             outer_report = dict(off_table_mm=round(float(top[at]), 2), at_mm=round(float(X[at] - x0), 1),
                                 y_mm=round(float(Y[at]), 1), from_share=DESIGN_CUP_TO[1])
-    firm = _firm_zone(footprint, in_out, X, Y, x0, length, foot, p)
+    firm = _firm_zone(footprint, in_out, X, Y, x0, length, foot, p,
+                      wall_to=None if arch_wall is None else float(arch_wall["xs"][arch_wall["reach"] > 0].max()))
     firm_report = None if firm is None else dict(
         infill_pct=int(p.firm_infill_pct), from_mm=round(float(firm.bounds[0] - x0), 1),
         to_mm=round(float(firm.bounds[2] - x0), 1),

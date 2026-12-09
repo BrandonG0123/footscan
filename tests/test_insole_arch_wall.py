@@ -346,6 +346,21 @@ def test_the_firm_zone_is_the_inner_half_of_the_midfoot_with_the_arch_wall_and_t
     assert m.equals_exact(shapely.affinity.scale(zone, 1.0, -1.0, origin=(0, 0)), 1e-6)
 
 
+def test_the_firm_zone_runs_on_to_the_arch_walls_end_where_the_wall_goes_past_the_balls_start():
+    """The arch wall may go on a little way under the start of the ball (to forefoot_full_at at most); the firm zone,
+    which the sheet says takes in the wall, runs on to the wall's end there, and stops at the ball where it doesn't."""
+    p = insole.InsoleParams(surface="designed", target_length_mm=275.0)
+    X, Y = np.meshgrid(np.arange(0.0, 250.01, insole.GRID_MM), np.arange(-40.0, 40.01, insole.GRID_MM))
+    footprint = shapely.box(0.0, -40.0, 250.0, 40.0)
+    in_out = np.ones(X.shape, bool)
+    plain = insole._firm_zone(footprint, in_out, X, Y, 0.0, 250.0, "right", p)
+    on = insole._firm_zone(footprint, in_out, X, Y, 0.0, 250.0, "right", p, wall_to=0.66 * 250.0)
+    assert plain.bounds[2] == pytest.approx(p.forefoot_from * 250.0, abs=1.0)
+    assert on.bounds[2] == pytest.approx(0.66 * 250.0, abs=1.0)
+    early = insole._firm_zone(footprint, in_out, X, Y, 0.0, 250.0, "right", p, wall_to=0.55 * 250.0)
+    assert early.bounds[2] == pytest.approx(p.forefoot_from * 250.0, abs=1.0)   # a wall ending before the ball
+
+
 def test_no_firm_zone_when_asked_for_one_infill_and_the_sheet_says_which(made, tmp_path):
     walled, _, _ = made
     plain = insole.from_scan(synth.curved_foot("right", leg=False), "right",

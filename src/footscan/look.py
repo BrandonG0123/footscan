@@ -40,7 +40,8 @@ SECTION_PX_PER_MM = 4.0
 VIEW_MM_PER_PX = 0.3
 
 # Zones along the foot's own length (shares from the back of the heel, as the generator's own shares are: its
-# forefoot cap starts at 62%, insole forefoot_from) and across (inner/outer half of the foot there). A shoe's or the
+# forefoot cap starts at 62%, insole forefoot_from; the arch wall may reach a little way into the ball zone, fading
+# out by forefoot_full_at, 72%) and across (inner/outer half of the foot there). A shoe's or the
 # generic outline runs past the toes, so shares of the insole's length would slide the midfoot into the forefoot
 MIN_ZONE_POINTS = 200       # a zone with fewer grid points (mm2) under the sole than this isn't measured
 ZONES = (("heel", 0.00, 0.22, None), ("midfoot_inner", 0.22, 0.62, "inner"), ("midfoot_outer", 0.22, 0.62, "outer"),
