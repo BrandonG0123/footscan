@@ -892,3 +892,14 @@ def test_the_build_before_is_drawn_over_the_new_builds_cuts(data):
     ref = json.loads((second / "review.json").read_text())["look"]["reference"]
     assert ref["made"] == earlier and ref["stl"] == str(first / "files" / "insole.stl")
     assert "dark outline" in (second / "look.html").read_text(encoding="utf-8")
+
+
+def test_a_capture_with_no_scan_kind_is_held_as_the_standing_foot_it_was_prepared_as(data):
+    _only(data, "R275")
+    folder = data / "captures" / "R275"
+    meta = json.loads((folder / "capture.json").read_text())
+    meta.pop("scan_kind")
+    server.write_json(folder / "capture.json", meta)
+    [p] = review.run_once(data, SPEC)
+    c = _check(p, "foot_contact")
+    assert c["ok"] and "stood on the floor" in c["found"], c["found"]

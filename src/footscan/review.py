@@ -78,7 +78,8 @@ LOOK_CHECKS = [
               "arch and round the heel cup and over the outer midfoot, rather than lie flat with one hump? Name any "
               "view where it looks like a flat slab."),
     ("contact", "contact.png (if present; green touching the scanned sole, yellow close, orange more than the "
-                "packet's contact limit off (contact_gap_mm, 3 mm today), red over 5 mm, purple pressing in, grey no "
+                "packet's contact limit off (contact_gap_mm, 3 mm today), red over 5 mm (or that limit, if more), purple "
+                "pressing in, grey no "
                 "foot over it): are the heel and the whole midfoot, inner "
                 "and outer half, green, with orange or red only at the very edge and the toes? A red or orange patch "
                 "across the midfoot is the flat slab Brandon rejected; any purple is the top pushing into the foot."),
@@ -370,8 +371,9 @@ def contact_check(zones: dict | None, spec: dict, standing: bool = False, why_no
     the forefoot's fill is capped by design (insole forefoot_cap_mm).
 
     Not measured is not a pass: no zones at all (``why_not`` says why: no sole saved, the pictures failed), or a held
-    zone with too little sole over it (look.MIN_ZONE_POINTS), fails. Except, for a foot scanned ``standing`` on the
-    floor, a zone with no sole seen: the floor hid what it stood on, and the insole's top meets the floor there."""
+    zone with too little sole seen over it (under look.MIN_ZONE_POINTS mm2), fails. Except for a foot scanned
+    ``standing`` on the floor: there a zone with too little sole seen is where the foot stood on the floor, which hid
+    it, and the top meets the floor and the foot alike there (a flat arch on the floor included)."""
     from . import look
 
     if zones is None:
@@ -380,8 +382,12 @@ def contact_check(zones: dict | None, spec: dict, standing: bool = False, why_no
     label = look.ZONE_LABELS.get
     held = [z for z in spec["contact_zones"] if "off" in (zones.get(z) or {})]
     unmeasured = [z for z in spec["contact_zones"] if z not in held]
-    if not held:
+    if not held and not any((zones.get(z) or {}).get("points") for z in spec["contact_zones"]):
         return False, "no zone of the insole has the scanned sole over it: the foot and the insole don't line up"
+    if not held and not standing:
+        return False, (f"not measured: under {look.MIN_ZONE_POINTS} mm2 of sole seen over each of the "
+                       f"{', '.join(label(z, z) for z in spec['contact_zones'])}. Not checked is not a pass; the scan "
+                       "should show the whole sole")
     off = [z for z in held if zones[z]["off"] > most]
     pressing = [z for z in held if zones[z]["pressing"] > press]
 
@@ -626,8 +632,9 @@ def _write_packet(data_dir, folder, meta, made, spec, work, out, read_json) -> N
         write_png(work / "pair.png", pair_view(pts[0], meta["foot"], other_pts))
 
     seen, look_note = _look(data_dir, folder.name, snap_w, mesh, meta["foot"], made, work, report, spec)
-    contact = contact_check(seen.get("zones") if seen else None, spec, standing=meta.get("scan_kind") == "foot",
-                            why_not=look_note)
+    # a capture with no scan kind is a standing foot, as everywhere else (server.py, foot_prep)
+    contact = contact_check(seen.get("zones") if seen else None, spec,
+                            standing=(meta.get("scan_kind") or "foot") == "foot", why_not=look_note)
     results = checks(snap_w, meta, report, mesh, spec, other_info, contact)
     has_pair = (work / "pair.png").is_file()
     packet = dict(
@@ -826,12 +833,13 @@ def look_markdown(lk: dict) -> list[str]:
     z = lk.get("zones")
     if z:
         gap = lk.get("gap_mm", look.GAP_MM)
+        far = max(look.FAR_MM, gap)
         out += [f"- Where the scanned sole is over the insole (leaving out a {look.EDGE_IN_MM:g} mm rim, where the foot "
                 f"curves up its sides), the share where the top is more than {gap:g} mm under it, the median "
                 "gap, and the share pressing in (the top above the sole). Zones are shares of the foot's own length"
                 + (f" ({lk['along_mm'][0]} to {lk['along_mm'][1]} mm)" if lk.get("along_mm") else
                    " (here the insole's: the foot's wasn't recorded)") + ":", "",
-                f"| zone | over {gap:g} mm off | over {look.FAR_MM:g} mm off | median gap | pressing in |",
+                f"| zone | over {gap:g} mm off | over {far:g} mm off | median gap | pressing in |",
                 "|---|---|---|---|---|"]
         out += [f"| {look.ZONE_LABELS.get(k, k)} | {v['off']:.0%} | {v['far']:.0%} | {v['median_gap_mm']} mm | "
                 f"{v['pressing']:.0%} |" if "off" in v else f"| {look.ZONE_LABELS.get(k, k)} | not measured | | | |"

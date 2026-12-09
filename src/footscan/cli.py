@@ -561,10 +561,14 @@ def cmd_look(args) -> int:
         print(f"which foot? none in {meta_path}: give --foot left or --foot right", file=sys.stderr)
         return 2
     mesh = trimesh.load(stl, force="mesh")
-    sole = None
+    sole, unread = None, ""
     if sole_path.is_file():
-        d = viewer_data.read(sole_path)
-        sole = trimesh.Trimesh(d["vertices"].astype(float), d["faces"].astype(int), process=False)
+        try:
+            d = viewer_data.read(sole_path)
+            sole = trimesh.Trimesh(d["vertices"].astype(float), d["faces"].astype(int), process=False)
+        except Exception as e:  # noqa: BLE001 - a damaged sole file: the insole alone, foot_contact not measured
+            unread = f"the scanned sole ({sole_path.name}) couldn't be read ({type(e).__name__}): the insole alone; "
+            print(unread.rstrip("; "))
     else:
         print(f"no scanned sole beside it ({sole_path}): pictures of the insole alone; foot_contact fails as not measured")
     reference = trimesh.load(args.reference, force="mesh") if args.reference else None
@@ -577,12 +581,15 @@ def cmd_look(args) -> int:
         review.write_png(out / f"{name}.png", img)
     if args.reference:
         seen["reference"] = dict(made=Path(args.reference).name, stl=str(args.reference))
-    note = (("" if sole is not None else f"no scanned sole beside this file ({sole_path.name}): the insole alone; ")
+    note = ((unread or ("" if sole is not None else f"no scanned sole beside this file ({sole_path.name}): the insole "
+                        "alone; "))
             + ("" if along else f"the foot's length isn't in {meta_path.name}: zones are shares of the insole's; ")
             + (f"{Path(args.reference).name} is drawn as a dark outline over the cuts" if args.reference
                else "no reference drawn") + ".")
-    ok, found = review.contact_check(seen.get("zones"), spec, standing=(report.get("prep") or {}).get("kind") == "foot",
-                                     why_not=note)
+    # standing: a foot scanned standing on the floor (no scan kind recorded is one too, as in the studio); a file
+    # with no insole.json beside it is held strictly
+    standing = bool(report) and ((report.get("prep") or {}).get("kind") or "foot") == "foot"
+    ok, found = review.contact_check(seen.get("zones"), spec, standing=standing, why_not=note)
     checks = [dict(name="foot_contact", ok=ok, found=found)]
     packet = dict(capture=stl.name, foot=foot, made=report.get("made") or "(not recorded)",
                   synthetic=bool(report.get("synthetic")), checks=checks,

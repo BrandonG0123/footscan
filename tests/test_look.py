@@ -236,3 +236,20 @@ def test_footscan_look_writes_the_page_and_fails_on_a_flat_slab(made, tmp_path, 
                      "--foot", "right", "--reference", str(stl)])
     assert code == 1
     assert "foot_contact: FLAG" in capsys.readouterr().out
+
+
+def test_a_sole_seen_too_little_everywhere_is_reported_as_not_measured_not_as_misplaced(made):
+    ins, sole = made
+    z = {name: dict(points=look.MIN_ZONE_POINTS // 2) for name, *_ in look.ZONES}
+    ok, found = review.contact_check(z, SPEC)
+    assert not ok and found.startswith("not measured") and "don't line up" not in found
+
+
+def test_footscan_look_on_a_damaged_sole_file_draws_the_insole_alone_and_fails_as_not_measured(made, tmp_path, capsys):
+    ins, _ = made
+    insole.write_outputs(ins, tmp_path, "right-insole", "SYNTHETIC curved foot", synthetic=True)
+    (tmp_path / "right-insole-preview-sole.bin").write_bytes(b"damaged")
+    assert cli.main(["look", str(tmp_path / "right-insole.stl")]) == 1
+    out = capsys.readouterr().out
+    assert "couldn't be read" in out and "foot_contact: FLAG" in out
+    assert (tmp_path / "right-insole-look" / "sections.png").is_file()

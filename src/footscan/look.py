@@ -119,7 +119,8 @@ def _span(g: dict, along=None) -> tuple[float, float]:
 
 def zones(g: dict, foot: str, along=None, gap_mm: float = GAP_MM) -> dict:
     """Per zone (ZONES, shares of ``along``: _span): how much of it the scanned sole is over (``points``, one per
-    mm2), and of that, the share where the gap is over ``gap_mm`` (``off``), over FAR_MM (``far``), the share pressing
+    mm2), and of that, the share where the gap is over ``gap_mm`` (``off``), over FAR_MM or ``gap_mm`` if more
+    (``far``: the contact map's red), the share pressing
     in (top PRESS_MM or more above the sole), the median gap. Only points EDGE_IN_MM or more inside the footprint
     (where the sole is over the insole) count, so the sides' natural curve doesn't. Inner/outer: which side of the
     footprint's middle at that x (each x on the grid has its own). A zone with fewer than MIN_ZONE_POINTS gets
@@ -146,7 +147,7 @@ def zones(g: dict, foot: str, along=None, gap_mm: float = GAP_MM) -> dict:
             sel &= inner if side == "inner" else ~inner
         v = gap[sel]
         out[name] = (dict(points=int(len(v)), off=round(float((v > gap_mm).mean()), 3),
-                          far=round(float((v > FAR_MM).mean()), 3), pressing=round(float((v <= -PRESS_MM).mean()), 3),
+                          far=round(float((v > max(FAR_MM, gap_mm)).mean()), 3), pressing=round(float((v <= -PRESS_MM).mean()), 3),
                           median_gap_mm=round(float(np.median(v)), 1))
                      if len(v) >= MIN_ZONE_POINTS else dict(points=int(len(v))))
     return out

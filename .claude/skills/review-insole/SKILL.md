@@ -94,7 +94,8 @@ never suggest posting or any correction (the first fit has none). Every number y
      generator, not the scan: tell Brandon, and never suggest raising the top above the scanned sole (SAFETY.md).
      It also fails when it couldn't be measured (no scanned sole saved beside the insole, an unreadable one, or a
      zone with almost no sole seen over it): not checked is not a pass. The fix is Make insole again, or a new scan
-     if the scan misses that part of the sole. Only for a foot scanned standing does a zone the floor hid pass.
+     if the scan misses that part of the sole. Only for a foot scanned standing does a zone with too little sole seen pass: the floor hid it, and the top
+     meets the floor there.
    Generator warnings (sole barely seen, clipped fill, heel off the floor, ...) are the scan's own doubts: repeat
    them, and if one says the scan is incomplete, the fix is a new scan, not a parameter.
 
