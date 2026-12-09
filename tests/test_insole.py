@@ -1589,6 +1589,14 @@ def test_the_designed_heel_cup_reaches_ten_mm_all_round_by_hugging_the_heels_sid
     assert "hold" in insole.surface_text(surfaces["designed"].params, surfaces["designed"].report)
 
 
+def test_the_heel_hug_is_enough_for_a_ten_mm_outer_rim_and_short_of_the_reviews_pressing_limit():
+    """The SYNTHETIC curved heel doesn't run past the generic outline on its outer side, so the rim test above can't
+    see this: on the right sole-up scan LIDAR_nwb_relaxed_R_20261027-151404-2349 at 275 mm (standard, cloud, 9 Dec
+    2026) a 2.5 mm hug left the outer rim 9.5 mm, 3.0 mm gave 10.0 mm with 3.4% of the heel 1 mm or more above the
+    scanned heel, and 3.5 mm 4.8%, too close to review-spec.json's 5% (contact_max_press)."""
+    assert 3.0 <= insole.HEEL_HUG_MM < 3.5
+
+
 def test_the_heel_hug_is_only_at_the_heels_edge_over_seen_sole():
     y = np.arange(-20, 20.01, insole.GRID_MM)
     X, Y = np.meshgrid(np.arange(0, 100.01, insole.GRID_MM), y)

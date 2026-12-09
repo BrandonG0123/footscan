@@ -846,7 +846,7 @@ above the sole, as with the scan top.
 the heel, where the generic outline runs inside the heel, the cup could only
 stand as high as the scanned heel's side, 7-9 mm on scan 2349, under the
 10-14 mm a lab calls a standard cup. So there the designed top may stand
-up to 2.5 mm (`HEEL_HUG_MM`) above the scanned heel at the outline's edge,
+up to 3.0 mm (`HEEL_HUG_MM`; 2.5 until 9 Dec 2026, below) above the scanned heel at the outline's edge,
 fading to none 6 mm in (`HEEL_HUG_BAND_MM`), only over sole the scan saw,
 and never under the heel's middle. It sits under the 2.5 mm soft cover,
 and the sheet says to check the heel's sides for pressure marks. For the
@@ -912,7 +912,9 @@ still the outline (the insole still drops into the shoe):
 - **The arch wall** (`_arch_wall`, `InsoleParams.arch_wall`,
   `footscan insole --no-arch-wall` to leave it off): along the inner side of
   the midfoot (growing in from 24% to 32% of the foot's length, full to
-  52%, gone by the ball at 62%) the top goes on past the outline's inner
+  58%, fading out under the start of the ball and gone by 72%, where the
+  ball's cap is whole; until 9 Dec 2026 full to 52% and gone by 62%) the
+  top goes on past the outline's inner
   edge, leaning out up the inside of the shoe, as a commercial arch
   support's side does. Its top is the designed top there, the scanned
   underside of the arch less the relief, never above it; its underside
@@ -1056,6 +1058,44 @@ started only at 30% of the length (the heel zone's end), so from 24% to
 sheet said the edge was rounded (code review, 5 Dec 2026). On the designed
 top they now start on the outer side where its heel cup ends (24%; see
 the rounding below).
+
+**The front of the arch and the heel's outer rim (9 Dec 2026).** Brandon:
+his first print (28 Oct, the foot's own outline and the scan's top) was the
+most snug to his foot but didn't fit a shoe, and the later prints fit the
+shoe but "won't help the foot at all"; he asked for the medium between the
+two, and for the review thread to agree it is reached before it is done.
+Measured on the right sole-up scan `LIDAR_nwb_relaxed_R_20261027-151404-2349`
+at 275 mm, standard (the scanned sole placed as `sole_in_place` places it,
+on a 1 mm grid; cloud), the 6 Dec set already met the first print from the
+heel to the middle of the arch. Two places fell short.
+
+Just behind the ball, the arch wall was gone by 62% of the length while the
+foot's inner border still hangs past the outline's edge there: of the
+footprint's 5 mm edge band on the inner side at 54-62%, 100% was more than
+3 mm under the sole, against about 19% on the first print (the review
+thread's run). The wall now stays whole to 58% and fades out by 72%
+(`ARCH_WALL_ALONG`, `_arch_wall_along`, gone where the ball's cap is whole):
+23% at 54-62% (14% at 46-54%, 33% at 38-46%), the wall 5.2 mm past the
+outline at 62% and none by 66%, so it still leans out only along the inner
+midfoot. Fading from 56% to 70% instead gave 27% and 3.4 mm at 62%.
+
+The heel cup's outer rim stood 9.5 mm at 275 mm (10.3 at 280), under the
+10 mm lab band, where the generic outline meets the heel's side low, 31-38
+mm from the heel. The hug round the heel's side (`HEEL_HUG_MM`, Brandon's
+choice of 30 Nov) goes from 2.5 to 3.0 mm: the rim is 11.9 inner, 12.0 back
+and 10.0 outer (10.8 outer at 280 mm). In the heel the top now stands at
+most 2.4 mm above the scanned heel, and 1 mm or more above it over 3.4% of
+the heel (1.9 mm and 2.2% at 2.5). 3.5 mm gave a 10.5 mm rim but 4.8%, too
+close to the review's 5%. The heel's coverage (85% of the footprint over
+the insole, 92% on the first print) is the outline's: the generic heel at
+275 mm is up to 1.4 mm narrower than the scanned heel. Size unchanged:
+275.1 x 99.0 x 21.5 mm.
+
+Under the ball the designed top is still flat from 72% on (87% of the
+ball's edge band more than 3 mm under the unloaded sole, 25% on the first
+print). Following the ball's sides up would bring back the lip the
+forefoot cap removes (standing, the ball spreads onto them), so that is
+Brandon's choice and is not in this change.
 
 The rest of this section describes the scan top and what all three share
 (caps, outline, heel cup wall, base, edges).

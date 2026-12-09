@@ -410,7 +410,10 @@ CEILING_SLOPE = 1.0         # past the foot's edge the ceiling rises this many m
 CEILING_SLOPE_HEEL = 4.0    # ...and this steeply round the heel, where the cup's wall stands beside the heel (the
                             # "scan" surface's wall rises 12 mm over 2.5 mm: about 5)
 EDGE_MISS_MM = 1.0          # missed rays this close to the foot's outline graze its side (_edge_misses), not a gap
-HEEL_HUG_MM = 2.5           # the designed cup may stand this far above the scanned heel's side, at the outline (_heel_hug)
+HEEL_HUG_MM = 3.0           # the designed cup may stand this far above the scanned heel's side, at the outline (_heel_hug):
+                            # 2.5 left the outer rim 9.5 mm at 275 mm (10.3 at 280), right sole-up scan
+                            # LIDAR_nwb_relaxed_R_20261027-151404-2349, standard; 3.0: 10.0, the top at most 2.4 mm above
+                            # the scanned heel and 3.4% of the heel 1 mm or more above it (2.5: 1.9 mm, 2.2%; cloud, 9 Dec 2026)
 HEEL_HUG_BAND_MM = 6.0      # ...fading to none this far in from the outline's edge
 SEEN_SPECK_MM2 = 4.0        # unseen patches of sole smaller than this (16 grid cells) are the scan's speckle: seen
 CUP_SMOOTH_MM = 4.0         # "smoothed": the heel's outline at the cup's height is rounded off over this radius
@@ -441,8 +444,13 @@ DESIGN_CONTACT_ALONG = (0.10, 0.18)  # fades in between these shares of the foot
 DESIGN_CONTACT_SIDE = (-0.4, 0.0)    # ...and across the insole between these: full from the middle to the inner edge,
                                      # none on the outer 30% of the width (v -1 to -0.4)
 # The arch wall (_arch_wall, InsoleParams.arch_wall). JUDGMENTS: where along the foot, how far out and how thin
-ARCH_WALL_ALONG = (0.24, 0.32, 0.52)  # grows in from 24% to 32% of the foot's length (past the heel cup's inner side,
-                                      # which ends by 34%), full to 52%, gone by forefoot_from (the ball)
+ARCH_WALL_ALONG = (0.24, 0.32, 0.58)  # grows in from 24% to 32% of the foot's length (past the heel cup's inner side,
+                                      # which ends by 34%), full to 58%, gone by forefoot_full_at (where the ball's
+                                      # cap is whole). Until 9 Dec 2026 full to 52% and gone by forefoot_from (62%):
+                                      # that left the inner edge band at 54-62% of the length 100% more than 3 mm
+                                      # under the sole, where the first print's was about 19%; full to 58%: 23%
+                                      # (right sole-up scan LIDAR_nwb_relaxed_R_20261027-151404-2349, 275 mm,
+                                      # standard, cloud, 9 Dec 2026), the wall 5.2 mm out at 62%, none by 66%
 ARCH_WALL_REACH_MM = 16.0   # at most this far past the outline's edge
 ARCH_WALL_RISE = 1.0        # its underside rises this many mm per mm out from the edge: 45 degrees, an overhang FDM
                             # prints without supports
@@ -717,6 +725,15 @@ def _contact_weight(s, v, p, outer=False):
     return along * side
 
 
+def _arch_wall_along(s, p):
+    """How much of its reach (0 to 1) the arch wall may have at each share ``s`` of the foot's length: growing in
+    over ARCH_WALL_ALONG's first two shares, whole to its third (or the ball's start, forefoot_from, if that comes
+    first), then fading out under the start of the ball and gone where the ball's cap is whole (forefoot_full_at)."""
+    a0, a1, b0 = ARCH_WALL_ALONG
+    b0 = min(b0, p.forefoot_from)
+    return _smooth01((s - a0) / (a1 - a0)) * (1 - _smooth01((s - b0) / max(p.forefoot_full_at - b0, 1e-6)))
+
+
 def _arch_wall(outline, in_out, in_sil, top, X, Y, x0, length, foot, p):
     """The arch wall: along the inner side of the midfoot, the insole goes on past the outline's edge, leaning out
     up the inside of the shoe, its top the designed top there (the scanned underside of the arch less the relief,
@@ -746,10 +763,7 @@ def _arch_wall(outline, in_out, in_sil, top, X, Y, x0, length, foot, p):
     xs = X[0]
     sign = 1.0 if foot == "right" else -1.0     # the inner side is the foot's left (+y) for a right foot
     s = (xs - x0) / length
-    a0, a1, b0 = ARCH_WALL_ALONG
-    b0 = min(b0, p.forefoot_from)   # gone by the ball whatever forefoot_from is
-    along = _smooth01((s - a0) / (a1 - a0)) * (1 - _smooth01((s - b0) / max(p.forefoot_from - b0, 1e-6)))
-    allowed = ARCH_WALL_REACH_MM * along
+    allowed = ARCH_WALL_REACH_MM * _arch_wall_along(s, p)
     e = np.where(in_out, 0.0, shapely.distance(outline, shapely.points(X, Y)))   # how far outside the outline
     thick = top - ARCH_WALL_RISE * e
     past_foot = ndimage.distance_transform_edt(~in_sil) * GRID_MM   # how far past the foot's scanned edge
