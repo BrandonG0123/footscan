@@ -14,5 +14,10 @@
   "bed_exclude": [[0.0, 0.0], [18.0, 0.0], [18.0, 28.0], [0.0, 28.0]],
   "stock_insole_mm": 5.3,
   "stock_insole_source": "the ASICS Gel-Resolution X's own insole, measured 5.3 mm thick by RunRepeat's lab (where on the insole not stated); the insole that replaces it should be no thicker at the forefoot or heel, cover included",
+  "contact_gap_mm": 3.0,
+  "contact_max_share": 0.2,
+  "contact_max_press": 0.05,
+  "contact_zones": ["heel", "midfoot_inner", "midfoot_outer"],
+  "contact_source": "foot_contact (look.py): a zone fails when the top is more than contact_gap_mm under the scanned sole over more than contact_max_share of it, or pressing in over more than contact_max_press. Set from Brandon's rejections (docs/review-rejections.md): the two he called flat had 49% and 74%, and 50%, of a midfoot zone over 3 mm off; the first print he called snug, and the 6 Dec print, 0-2%. contact_max_press is a judgment, not measured",
   "bed_source": "Bambu X1 Carbon: its 256 mm bed and the front-left corner it keeps for the nozzle wipe (bed_exclude_area in its printer profile); [] for a printer with no such corner"
 }

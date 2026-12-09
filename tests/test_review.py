@@ -830,3 +830,45 @@ def test_a_persons_shoe_named_without_a_size_matches_a_saved_shoe_of_that_model(
     shutil.rmtree(data / "reviews")
     [q] = review.run_once(data, dict(SPEC, people={"Sam": dict(shoe="Nike Y")}))
     assert not _check(q, "shoe")["ok"]
+
+
+def test_a_packet_shows_how_the_insole_meets_the_foot_and_checks_it_touches(data):
+    """look.py's pictures and the foot_contact check, from the sole the studio saved beside the insole."""
+    _only(data, "R275")
+    [p] = review.run_once(data, SPEC)
+    c = _check(p, "foot_contact")
+    # the block foot stands on the floor: only its raised middle is seen, so the heel isn't measured
+    assert c["ok"] and "inner midfoot (arch) 0%" in c["found"] and "Not measured in the heel" in c["found"], c["found"]
+    for name in review.LOOK_PICTURES:
+        assert (p / f"{name}.png").read_bytes().startswith(b"\x89PNG"), name
+    packet = json.loads((p / "review.json").read_text())
+    assert {c["name"] for c in packet["look_checks"]} >= {"views", "contact", "sections"}
+    assert packet["look"]["zones"]["midfoot_inner"]["points"] > 0
+    assert "no earlier build" in packet["look"]["note"]
+    assert "How it meets the foot" in (p / "packet.md").read_text()
+    page = (p / "look.html").read_text(encoding="utf-8")
+    assert "NOT A MEDICAL DEVICE" in page and "contact.png" in page and "noindex" in page
+
+
+def test_an_insole_with_no_sole_saved_beside_it_gets_its_pictures_but_no_contact_check(data):
+    _only(data, "R275")
+    (data / "captures" / "R275" / "insole" / "insole-preview-sole.bin").unlink()
+    [p] = review.run_once(data, SPEC)
+    packet = json.loads((p / "review.json").read_text())
+    assert "foot_contact" not in [c["name"] for c in packet["checks"]]
+    assert "contact" not in [c["name"] for c in packet["look_checks"]]
+    assert not (p / "contact.png").exists() and (p / "sections.png").is_file()
+    assert "isn't checked" in packet["look"]["note"]
+
+
+def test_the_build_before_is_drawn_over_the_new_builds_cuts(data):
+    _only(data, "R275")
+    [first] = review.run_once(data, SPEC)
+    folder = data / "captures" / "R275"
+    meta = json.loads((folder / "capture.json").read_text())
+    earlier = meta["insole"]["made"]
+    server.write_json(folder / "capture.json", dict(meta, insole=dict(meta["insole"], made="2099-01-01T00:00:00")))
+    [second] = review.run_once(data, SPEC)
+    ref = json.loads((second / "review.json").read_text())["look"]["reference"]
+    assert ref["made"] == earlier and ref["stl"] == str(first / "files" / "insole.stl")
+    assert "dark outline" in (second / "look.html").read_text(encoding="utf-8")

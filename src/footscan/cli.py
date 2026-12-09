@@ -5,6 +5,7 @@
         [--target ahi=0.02 --device-condition swb] [--scans-per-device 3]
     footscan serve [--host 0.0.0.0 --https] [--review]
     footscan review [--list | --watch]                    (checks + pictures for each new insole)
+    footscan look reports/<set>/build/right-insole.stl [--reference other.stl]   (how it looks with the foot)
     footscan service [--system macos|linux|windows]       (start-at-boot file for an always-on computer)
     footscan calib-object -o calibration-object.stl
     footscan reconstruct data/captures/<id> [--calibration-object] [--calipers calipers.json]
@@ -542,6 +543,58 @@ def cmd_review(args) -> int:
     return 0
 
 
+def cmd_look(args) -> int:
+    """How an insole file looks with the foot (look.py), outside the studio: an STL the generator wrote, with its
+    <name>.json and <name>-preview-sole.bin beside it (footscan insole writes both). Pictures, look.html and
+    look.json go to --out (default: <name>-look/ beside the file)."""
+    import trimesh
+
+    from . import look, review
+    from .recon import viewer_data
+
+    stl = Path(args.insole)
+    stem = stl.with_suffix("")
+    meta_path, sole_path = Path(f"{stem}.json"), Path(args.sole) if args.sole else Path(f"{stem}-preview-sole.bin")
+    report = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.is_file() else {}
+    foot = args.foot or report.get("foot")
+    if foot not in ("left", "right"):
+        print(f"which foot? none in {meta_path}: give --foot left or --foot right", file=sys.stderr)
+        return 2
+    mesh = trimesh.load(stl, force="mesh")
+    sole = None
+    if sole_path.is_file():
+        d = viewer_data.read(sole_path)
+        sole = trimesh.Trimesh(d["vertices"].astype(float), d["faces"].astype(int), process=False)
+    else:
+        print(f"no scanned sole beside it ({sole_path}): pictures of the insole alone, no contact check")
+    reference = trimesh.load(args.reference, force="mesh") if args.reference else None
+    seen = look.look(mesh, foot, sole, reference)
+    out = Path(args.out) if args.out else Path(f"{stem}-look")
+    out.mkdir(parents=True, exist_ok=True)
+    for name, img in seen.pop("pictures").items():
+        review.write_png(out / f"{name}.png", img)
+    spec = review.load_spec(Path(args.spec) if args.spec else None)
+    checks = [dict(name="foot_contact", **dict(zip(("ok", "found"), review.contact_check(seen["zones"], spec))))] \
+        if seen.get("zones") else []
+    if args.reference:
+        seen["reference"] = dict(made=Path(args.reference).name, stl=str(args.reference))
+    note = (("" if sole is not None else "no scanned sole beside this file: the insole alone; ")
+            + (f"{Path(args.reference).name} is drawn as a dark outline over the cuts" if args.reference
+               else "no reference drawn") + ".")
+    packet = dict(capture=stl.name, foot=foot, made=report.get("made") or "(not recorded)",
+                  synthetic=bool(report.get("synthetic")), checks=checks,
+                  insole=dict(length_mm=round(float(mesh.extents[0]), 1), width_mm=round(float(mesh.extents[1]), 1),
+                              height_mm=round(float(mesh.extents[2]), 1)),
+                  look=dict(zones=seen.get("zones"), cuts=seen["cuts"], arch_cut_y_mm=seen["arch_cut_y_mm"],
+                            captions=seen["captions"], reference=seen.get("reference"), note=note))
+    (out / "look.html").write_text(review.look_page(packet), encoding="utf-8")
+    (out / "look.json").write_text(json.dumps(packet, indent=2), encoding="utf-8")
+    for c in checks:
+        print(f"{c['name']}: {'PASS' if c['ok'] else 'FLAG'}: {c['found']}")
+    print(f"pictures and look.html: {out}")
+    return 0 if all(c["ok"] for c in checks) else 1
+
+
 def cmd_service(args) -> int:
     from . import service
     from .server import DATA_DIR
@@ -769,6 +822,16 @@ def main(argv=None) -> int:
     rv.add_argument("--interval", type=float, default=20.0, help="seconds between looks (--watch)")
     rv.add_argument("--exec", help="command to run once for each packet waiting for a review; {packet} is its folder")
     rv.set_defaults(func=cmd_review)
+
+    lk = sub.add_parser("look", help="how an insole file looks with the foot drawn in: views turned round it, a "
+                                     "contact map and cuts with the scanned sole (look.py), and the foot_contact check")
+    lk.add_argument("insole", help="the insole's STL, with <name>.json and <name>-preview-sole.bin beside it")
+    lk.add_argument("--sole", help="the scanned sole in place (a -preview-sole.bin), if not beside the STL")
+    lk.add_argument("--reference", help="another STL of the same scan's insole, drawn over the cuts")
+    lk.add_argument("--foot", choices=["left", "right"], help="default: from <name>.json")
+    lk.add_argument("--spec", help="the limits to check against (default: review-spec.json)")
+    lk.add_argument("--out", help="folder for the pictures (default: <name>-look/ beside the STL)")
+    lk.set_defaults(func=cmd_look)
 
     sc = sub.add_parser("service", help="print the start-at-boot file for an always-on computer (installs nothing)")
     sc.add_argument("--system", choices=["macos", "linux", "windows"], help="default: this computer's")

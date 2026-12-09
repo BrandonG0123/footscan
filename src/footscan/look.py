@@ -1,0 +1,335 @@
+"""How an insole looks: its shape drawn and measured the way a person judges it in the slicer, with the foot drawn in.
+
+The review packet's first pictures (review.py: a top view shaded by height and a side outline) could not show what
+Brandon saw at a glance when he turned a model round in Bambu Studio: the 2 Dec print was "a flat slab" and the
+4 Dec firm set "completely flat other than the hump under the arch", and both had passed the review. A reader who
+can't turn the model needs the turning done for them, and the foot beside the insole, because "flat" means "flat
+where the foot isn't". So this module draws, for every insole:
+
+- ``views``: shaded pictures from fixed angles round it (from above on the inner and the outer side, from behind
+  the heel, low along the inner side, from the toes), lit the same way each time, at 1:1, with a dark height line
+  every 2 mm (1, 3, 5 ... mm above the bed), so a slope shows as lines crowding and a flat top as no lines at all.
+- ``contact``: the insole from above, each point coloured by how far the scanned sole is above the insole's top
+  there (the *gap*): touching (as designed, ``relief_mm`` under the sole) to far off, and where the top would stand
+  higher than the sole (pressing in). Measured per zone too (``zones``), so a flat midfoot is a number, not a
+  feeling: the share of each zone where the gap is over ``GAP_MM``.
+- ``sections``: the insole cut straight across at five places along it, with the sole's line drawn over each cut,
+  seen from behind the heel; and ``arch``: cut lengthwise along the inner half of the foot, under the arch, with the
+  sole's line along it. A reference insole (another build for the same scan, e.g. the one before) is drawn as a
+  dark outline over both, so what changed shows.
+
+Nothing here changes the insole: pictures and numbers only. The sole is the scan as the generator read it, placed as
+the studio's 3-D preview places it (insole.sole_in_place): an unloaded sole-up scan, so under the foot's weight the
+real sole sits lower and wider; the gap is how far the top is from the *scanned* sole, the shape it was made from.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+
+GRID_MM = 1.0               # the contact map's grid
+GAP_MM = 3.0                # a gap over this is "not touching": the top is designed relief_mm (1 mm) under the sole,
+                            # so 3 mm is 2 mm further off than designed (a judgment; see docs/review-rejections.md)
+PRESS_MM = 1.0              # the top this much or more above the scanned sole is "pressing in"
+EDGE_IN_MM = 5.0            # zones leave out the rim of the footprint this wide: there the foot curves up its sides
+                            # and the insole's edge rounds down, so a big gap is the shape of both, not a flat top
+LINE_EVERY_MM = 2.0         # the views' height lines
+SECTION_SHARES = (0.15, 0.30, 0.40, 0.50, 0.70)   # where the cross-sections cut, as shares of the insole's length
+SECTION_PX_PER_MM = 4.0
+VIEW_MM_PER_PX = 0.3
+
+# Zones along the insole's length (shares from the heel end) and across (inner/outer half of the foot there)
+ZONES = (("heel", 0.00, 0.22, None), ("midfoot_inner", 0.22, 0.62, "inner"), ("midfoot_outer", 0.22, 0.62, "outer"),
+         ("ball", 0.62, 0.80, None))
+ZONE_LABELS = dict(heel="heel", midfoot_inner="inner midfoot (arch)", midfoot_outer="outer midfoot", ball="ball")
+
+# (name, the direction from the insole to the camera in the insole's frame: x forward, y the foot's left, z up)
+VIEWS = (
+    ("above_inner", "from above, on the inner (arch) side, from behind", (-0.35, 0.75, 0.60)),
+    ("above_outer", "from above, on the outer side, from behind", (-0.35, -0.75, 0.60)),
+    ("heel", "from behind the heel, a little above", (-1.0, 0.0, 0.30)),
+    ("inner_low", "low along the inner (arch) side, square to it", (0.0, 1.0, 0.10)),
+    ("toes", "from in front of the toes, above", (1.0, 0.0, 0.40)),
+)
+
+INSOLE_RGB = np.array([0.95, 0.62, 0.35])
+LINE_RGB = np.array([0.45, 0.22, 0.08])
+SOLE_RGB = (30, 90, 200)
+REF_RGB = (40, 40, 40)
+GAP_COLOURS = (  # (gap up to this many mm, colour): contact map
+    (-PRESS_MM, (150, 60, 190)),     # pressing in: purple
+    (2.0, (60, 170, 80)),            # touching (relief_mm 1 mm, give or take): green
+    (GAP_MM, (200, 210, 70)),        # close: yellow-green
+    (5.0, (240, 170, 40)),           # not touching: orange
+    (np.inf, (210, 50, 40)),         # far off: red
+)
+NO_FOOT_RGB = (205, 205, 205)        # insole with no scanned sole over it (round the edge, past the toes)
+
+
+def inner_sign(foot: str) -> float:
+    """+1 where the inner (big-toe, arch) side is toward +y in the insole's frame (y the foot's left): a right foot."""
+    return 1.0 if foot == "right" else -1.0
+
+
+# ---------------------------------------------------------------------------
+# heights on a grid
+# ---------------------------------------------------------------------------
+def _first_hit(mesh, X, Y, from_z: float, dz: float) -> np.ndarray:
+    """The z where a vertical ray from ``from_z`` going ``dz`` (+1 up, -1 down) first meets ``mesh``, per grid point
+    (nan where it misses)."""
+    o = np.c_[X.ravel(), Y.ravel(), np.full(X.size, from_z)]
+    d = np.tile([0.0, 0.0, dz], (X.size, 1))
+    loc, ray, _ = mesh.ray.intersects_location(o, d, multiple_hits=False)
+    z = np.full(X.size, np.nan)
+    z[ray] = loc[:, 2]
+    return z.reshape(X.shape)
+
+
+def grid(mesh, sole=None, step: float = GRID_MM) -> dict:
+    """The insole's top (looking down) and the sole's underside (looking up) on one grid over the insole: X, Y,
+    top, sole, gap = sole - top (nan where either is missing)."""
+    lo, hi = mesh.bounds
+    xs = np.arange(np.floor(lo[0]), hi[0] + step, step)
+    ys = np.arange(np.floor(lo[1]), hi[1] + step, step)
+    X, Y = np.meshgrid(xs, ys)
+    top = _first_hit(mesh, X, Y, hi[2] + 50.0, -1.0)
+    under = _first_hit(sole, X, Y, -50.0, 1.0) if sole is not None else np.full(X.shape, np.nan)
+    return dict(X=X, Y=Y, xs=xs, ys=ys, top=top, sole=under, gap=under - top)
+
+
+def zones(g: dict, foot: str) -> dict:
+    """Per zone (ZONES): how much of it the scanned sole is over, and of that, the share where the gap is over
+    GAP_MM (``off``), the share pressing in (top PRESS_MM or more above the sole), the median gap. Only points
+    EDGE_IN_MM or more inside the footprint (where the sole is over the insole) count, so the sides' natural
+    curve doesn't. Inner/outer: which side of the footprint's middle at that x (each x on the grid has its own)."""
+    from scipy import ndimage
+
+    X, Y, gap = g["X"], g["Y"], g["gap"]
+    has = np.isfinite(gap)
+    core = ndimage.binary_erosion(has, iterations=max(1, int(round(EDGE_IN_MM / GRID_MM))))
+    x0, x1 = np.nanmin(X[np.isfinite(g["top"])]), np.nanmax(X[np.isfinite(g["top"])])
+    length = x1 - x0
+    # the footprint's middle at each x (column), so inner and outer split along the foot, not along y = 0
+    mid = np.full(X.shape[1], np.nan)
+    for j in range(X.shape[1]):
+        ys = Y[has[:, j], j]
+        if len(ys):
+            mid[j] = 0.5 * (ys.min() + ys.max())
+    s = inner_sign(foot)
+    out = {}
+    for name, a, b, side in ZONES:
+        sel = core & (X >= x0 + a * length) & (X < x0 + b * length)
+        if side is not None:
+            inner = (Y - mid[None, :]) * s > 0
+            sel &= inner if side == "inner" else ~inner
+        v = gap[sel]
+        out[name] = (dict(points=int(len(v)), off=round(float((v > GAP_MM).mean()), 3),
+                          far=round(float((v > 5.0).mean()), 3), pressing=round(float((v <= -PRESS_MM).mean()), 3),
+                          median_gap_mm=round(float(np.median(v)), 1))
+                     if len(v) else dict(points=0))
+    return out
+
+
+# ---------------------------------------------------------------------------
+# pictures
+# ---------------------------------------------------------------------------
+def _camera(toward):
+    t = np.asarray(toward, float)
+    t /= np.linalg.norm(t)
+    r = np.cross([0.0, 0.0, 1.0], t)   # the picture's right: z stays up in every view
+    return t, r / np.linalg.norm(r)
+
+
+def views(mesh) -> list[tuple[str, str, np.ndarray]]:
+    """(name, where from, RGB) for each of VIEWS: the insole lit from one lamp, 1:1, a dark line every
+    LINE_EVERY_MM of height (1, 3, 5 ... mm above the bed)."""
+    from .pictures import shaded_view, surface_points
+
+    P, N = surface_points(mesh, per_mm2=30.0)
+    z = P[:, 2] - P[:, 2].min()
+    # lines at 1, 3, 5 ... mm (LINE_EVERY_MM apart, half a step up), not on a nearly level patch: a level top
+    # standing right at a line's height (the toes' 2 mm base) would be painted dark all over, which says nothing
+    off = z - LINE_EVERY_MM / 2
+    on_line = (np.abs(off - LINE_EVERY_MM * np.round(off / LINE_EVERY_MM)) < 0.12) & (np.abs(N[:, 2]) < 0.995)
+    colours = np.where(on_line[:, None], LINE_RGB, INSOLE_RGB)
+    out = []
+    for name, where, toward in VIEWS:
+        t, r = _camera(toward)
+        out.append((name, where, shaded_view(P, N, t, r, VIEW_MM_PER_PX, tuple(INSOLE_RGB), colours=colours)))
+    return out
+
+
+def contact_map(g: dict, foot: str, px_per_mm: float = 2.0) -> np.ndarray:
+    """The insole from above (heel at the left, the foot's left at the top, as top.png), each grid point coloured by
+    its gap (GAP_COLOURS); grey where no sole is over the insole. Thin black lines across mark the zones' ends
+    (ZONES), and a dotted one the footprint's middle line between inner and outer."""
+    X, top, gap = g["X"], g["top"], g["gap"]
+    k = int(round(px_per_mm * GRID_MM))
+    rgb = np.full(top.shape + (3,), 255, np.uint8)
+    rgb[np.isfinite(top)] = NO_FOOT_RGB
+    lo = -np.inf
+    for hi, col in GAP_COLOURS:
+        rgb[np.isfinite(gap) & (gap > lo) & (gap <= hi)] = col
+        lo = hi
+    x0, x1 = np.nanmin(X[np.isfinite(top)]), np.nanmax(X[np.isfinite(top)])
+    for share in sorted({a for _, a, _, _ in ZONES} | {b for _, _, b, _ in ZONES}):
+        j = int(np.argmin(np.abs(g["xs"] - (x0 + share * (x1 - x0)))))
+        rgb[np.isfinite(top[:, j]), j] = 0
+    has = np.isfinite(gap)
+    for j in range(X.shape[1]):
+        rows = np.flatnonzero(has[:, j])
+        if len(rows) and j % 3 == 0:
+            rgb[(rows.min() + rows.max()) // 2, j] = 0
+    rgb = rgb[::-1]                                   # y up: the foot's left at the top
+    return np.repeat(np.repeat(rgb, k, 0), k, 1)
+
+
+def _segments(mesh, origin, normal):
+    from trimesh import intersections
+
+    return intersections.mesh_plane(mesh, plane_normal=normal, plane_origin=origin)
+
+
+def _cut(mesh, at: float, axis: int):
+    """The insole cut by the plane square to ``axis`` (0: across, at x = at; 1: lengthwise, at y = at), as one
+    shapely shape in (along the cut, z): the cut's closed loops, holes kept (trimesh's own section)."""
+    import shapely
+
+    normal = np.eye(3)[axis]
+    path = mesh.section(plane_origin=normal * at, plane_normal=normal)
+    if path is None:
+        return None
+    other = 1 - axis
+    to_2d = np.zeros((4, 4))
+    to_2d[0, other] = to_2d[1, 2] = to_2d[2, axis] = to_2d[3, 3] = 1.0
+    to_2d[2, 3] = -at
+    flat, _ = path.to_2D(to_2D=to_2d, check=False)
+    polys = list(flat.polygons_full)
+    return shapely.union_all(polys) if polys else None
+
+
+def _sole_line(sole, at: float, axis: int, u: np.ndarray) -> np.ndarray:
+    """The sole's underside along the cut: at each of ``u`` (along the cut), the lowest z of the sole there."""
+    if sole is None:
+        return np.full(len(u), np.nan)
+    normal = np.eye(3)[axis]
+    seg = _segments(sole, normal * at, normal)
+    other = 1 - axis
+    z = np.full(len(u), np.inf)
+    step = float(u[1] - u[0]) if len(u) > 1 else 1.0
+    for a, b in seg:
+        n = max(2, int(abs(b[other] - a[other]) / step * 2) + 2)
+        t = np.linspace(0, 1, n)
+        pu, pz = a[other] + t * (b[other] - a[other]), a[2] + t * (b[2] - a[2])
+        idx = np.clip(np.round((pu - u[0]) / step).astype(int), 0, len(u) - 1)
+        ok = (pu >= u[0] - step) & (pu <= u[-1] + step)
+        np.minimum.at(z, idx[ok], pz[ok])
+    return np.where(np.isfinite(z), z, np.nan)
+
+
+def _draw_cut(mesh, sole, at, axis, u_lo, u_hi, z_hi, flip: bool, reference=None, px: float = SECTION_PX_PER_MM):
+    """One cut as a picture: the insole filled, the gap over GAP_MM between its top and the sole shaded red, the
+    sole's line in blue, the reference's outline (if any) in dark grey, a light grid every 10 mm. ``flip`` mirrors
+    it left to right (cross-sections are seen from behind the heel: the foot's left on the left)."""
+    import shapely
+
+    u = np.arange(u_lo, u_hi, 1.0 / px)
+    zz = np.arange(-1.0, z_hi, 1.0 / px)[::-1]
+    U, Z = np.meshgrid(u, zz)
+    rgb = np.full(U.shape + (3,), 255, np.uint8)
+    for k in range(int(np.ceil(u_lo / 10)), int(u_hi / 10) + 1):    # grid every 10 mm
+        rgb[:, np.argmin(np.abs(u - 10 * k))] = 232
+    for k in range(0, int(z_hi / 10) + 1):
+        rgb[np.argmin(np.abs(zz - 10 * k)), :] = 232
+    rgb[np.argmin(np.abs(zz)), :] = 120                              # the bed
+    poly = _cut(mesh, at, axis)
+    inside = shapely.contains_xy(poly, U, Z) if poly is not None else np.zeros(U.shape, bool)
+    rgb[inside] = (INSOLE_RGB * 255).astype(np.uint8)
+    top = np.where(inside.any(0), zz[np.argmax(inside, 0)], np.nan)  # the insole's top in each column
+    line = _sole_line(sole, at, axis, u)
+    gapcol = np.isfinite(line) & np.isfinite(top) & (line - top > GAP_MM)
+    shade = (Z < line[None, :]) & (Z > top[None, :]) & gapcol[None, :]
+    rgb[shade] = (245, 190, 180)
+    if reference is not None:
+        rp = _cut(reference, at, axis)
+        if rp is not None:
+            edge = shapely.contains_xy(rp.boundary.buffer(0.45 / px * 2), U, Z)
+            rgb[edge] = REF_RGB
+    cols = np.flatnonzero(np.isfinite(line))
+    rows = np.clip(np.round((zz[0] - line[cols]) * px).astype(int), 0, len(zz) - 1)
+    for d in (-1, 0, 1):
+        rgb[np.clip(rows + d, 0, len(zz) - 1), cols] = SOLE_RGB
+    return rgb[:, ::-1] if flip else rgb
+
+
+def sections(mesh, sole=None, reference=None) -> tuple[np.ndarray, list[dict]]:
+    """The insole cut straight across at SECTION_SHARES of its length, stacked heel cut at the top, each seen from
+    behind the heel (the foot's left on the left), 1:1, all at one scale and over one width. With the numbers each
+    cut shows: where, the insole's top at its highest, and the sole's lowest and highest over the insole."""
+    lo, hi = mesh.bounds
+    length = hi[0] - lo[0]
+    zmax = max(hi[2], (sole.bounds[1][2] if sole is not None else 0)) + 4.0
+    zmax = min(zmax, hi[2] + 25.0)
+    rows, info = [], []
+    for share in SECTION_SHARES:
+        at = lo[0] + share * length
+        img = _draw_cut(mesh, sole, at, 0, lo[1] - 4, hi[1] + 4, zmax, flip=True, reference=reference)
+        rows += [img, np.full((6, img.shape[1], 3), 255, np.uint8), np.zeros((2, img.shape[1], 3), np.uint8),
+                 np.full((6, img.shape[1], 3), 255, np.uint8)]
+        poly = _cut(mesh, at, 0)
+        info.append(dict(share=share, at_mm=round(float(at - lo[0]), 1),
+                         top_mm=round(float(poly.bounds[3]), 1) if poly is not None else None))
+    return np.vstack(rows[:-3]), info
+
+
+def arch_line_y(g: dict, foot: str) -> float:
+    """Where to cut lengthwise: a straight line along the inner half of the foot, halfway between the footprint's
+    middle and its inner edge over the midfoot (the median of that halfway point over 22-62% of the length), so it
+    runs under the arch where the foot is, not along the rim of the arch wall outside it. The footprint is where
+    the sole is over the insole; with no sole, the insole's own top."""
+    X, Y = g["X"], g["Y"]
+    ok = np.isfinite(g["top"])
+    foot_there = np.isfinite(g["gap"]) if np.isfinite(g["gap"]).any() else ok
+    x0, x1 = X[ok].min(), X[ok].max()
+    s = inner_sign(foot)
+    half = []
+    for j in range(X.shape[1]):
+        x = g["xs"][j]
+        ys = Y[foot_there[:, j], j]
+        if len(ys) and x0 + 0.22 * (x1 - x0) <= x <= x0 + 0.62 * (x1 - x0):
+            mid, edge = 0.5 * (ys.min() + ys.max()), (ys.max() if s > 0 else ys.min())
+            half.append(0.5 * (mid + edge))
+    return float(np.median(half)) if half else float(np.median(Y[ok]))
+
+
+def arch(mesh, g: dict, foot: str, sole=None, reference=None) -> tuple[np.ndarray, float]:
+    """The insole cut lengthwise along the inner half of the foot (arch_line_y), heel at the left, 1:1, with the
+    sole's line: the arch support's rise and fall along the foot."""
+    lo, hi = mesh.bounds
+    y = arch_line_y(g, foot)
+    zmax = min(max(hi[2], (sole.bounds[1][2] if sole is not None else 0)) + 4.0, hi[2] + 25.0)
+    return _draw_cut(mesh, sole, y, 1, lo[0] - 4, hi[0] + 4, zmax, flip=False, reference=reference), y
+
+
+# ---------------------------------------------------------------------------
+# all of it
+# ---------------------------------------------------------------------------
+def look(mesh, foot: str, sole=None, reference=None) -> dict:
+    """Every picture and measure above for one insole (``mesh``, in its own frame), the ``sole`` placed beside it
+    (insole.sole_in_place; None: pictures without the foot, no zones) and an optional ``reference`` insole in the
+    same frame. Returns pictures (name -> RGB), the views' captions, the zones, the cuts and where the arch cut is."""
+    g = grid(mesh, sole)
+    pics = {f"view-{name}": img for name, _, img in views(mesh)}
+    sec, cuts = sections(mesh, sole, reference)
+    pics["sections"] = sec
+    pics["arch"], arch_y = arch(mesh, g, foot, sole, reference)
+    out = dict(pictures=pics, captions={f"view-{n}": w for n, w, _ in VIEWS}, cuts=cuts, arch_cut_y_mm=round(arch_y, 1))
+    if sole is not None:
+        pics["contact"] = contact_map(g, foot)
+        out["zones"] = zones(g, foot)
+    return out
+
+
+def zone_text(z: dict) -> str:
+    """One line: each zone's share not touching."""
+    return "; ".join(f"{ZONE_LABELS[k]} {v['off']:.0%}" for k, v in z.items() if v.get("points"))

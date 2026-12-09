@@ -14,7 +14,14 @@ What you end up with:
   insole*, the server writes `data/reviews/<capture>/<made>/`: a copy of the
   insole's files, its numbers, the plain checks below (PASS or FLAG), and
   pictures drawn from the STL (`top.png`, `side.png`, and `pair.png` once both
-  feet have one).
+  feet have one). It also shows how the insole meets the foot (`footscan/look.py`):
+  the insole turned round with a line every 2 mm of height (`view-*.png`), a
+  contact map of how far the scanned sole is above the top (`contact.png`), cuts
+  across and along it with the sole's line (`sections.png`, `arch.png`), the
+  build before drawn over the cuts, and all of it on one page, `look.html`. The
+  `foot_contact` check flags a heel or midfoot that doesn't touch the foot: the
+  "flat slab" ([review-rejections.md](review-rejections.md)). For a print set
+  made outside the studio: `footscan look <set>/build/right-insole.stl`.
 - **A Claude Code session in the same folder reviews it** (`/review-insole`)
   and writes `claude-review.md` beside the packet: READY TO SLICE, REBUILD, or
   ASK BRANDON.
