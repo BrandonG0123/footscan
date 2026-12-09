@@ -346,19 +346,24 @@ def test_the_firm_zone_is_the_inner_half_of_the_midfoot_with_the_arch_wall_and_t
     assert m.equals_exact(shapely.affinity.scale(zone, 1.0, -1.0, origin=(0, 0)), 1e-6)
 
 
-def test_the_firm_zone_runs_on_to_the_arch_walls_end_where_the_wall_goes_past_the_balls_start():
-    """The arch wall may go on a little way under the start of the ball (to forefoot_full_at at most); the firm zone,
-    which the sheet says takes in the wall, runs on to the wall's end there, and stops at the ball where it doesn't."""
+def test_the_firm_zone_takes_in_the_arch_wall_past_the_balls_start_but_not_the_ball_beside_it():
+    """The arch wall may go on a little way under the start of the ball (to forefoot_full_at at most). The firm
+    zone, which the sheet says takes in the wall, takes in that part of the wall too, as one piece with the rest, but
+    not the insole inside the outline beside it: the ball itself isn't printed firmer."""
     p = insole.InsoleParams(surface="designed", target_length_mm=275.0)
     X, Y = np.meshgrid(np.arange(0.0, 250.01, insole.GRID_MM), np.arange(-40.0, 40.01, insole.GRID_MM))
-    footprint = shapely.box(0.0, -40.0, 250.0, 40.0)
+    outline = shapely.box(0.0, -40.0, 250.0, 40.0)
+    wall = shapely.box(70.0, 39.5, 0.66 * 250.0, 50.0)         # past the inner (+y) edge, on to 66%
+    footprint = shapely.union(outline, wall)
     in_out = np.ones(X.shape, bool)
-    plain = insole._firm_zone(footprint, in_out, X, Y, 0.0, 250.0, "right", p)
-    on = insole._firm_zone(footprint, in_out, X, Y, 0.0, 250.0, "right", p, wall_to=0.66 * 250.0)
-    assert plain.bounds[2] == pytest.approx(p.forefoot_from * 250.0, abs=1.0)
-    assert on.bounds[2] == pytest.approx(0.66 * 250.0, abs=1.0)
-    early = insole._firm_zone(footprint, in_out, X, Y, 0.0, 250.0, "right", p, wall_to=0.55 * 250.0)
-    assert early.bounds[2] == pytest.approx(p.forefoot_from * 250.0, abs=1.0)   # a wall ending before the ball
+    plain = insole._firm_zone(outline, in_out, X, Y, 0.0, 250.0, "right", p)
+    on = insole._firm_zone(footprint, in_out, X, Y, 0.0, 250.0, "right", p, wall=wall)
+    ff = p.forefoot_from * 250.0
+    assert plain.bounds[2] == pytest.approx(ff, abs=1.0)
+    assert on.geom_type == "Polygon" and on.bounds[2] == pytest.approx(0.66 * 250.0, abs=1.0)
+    assert on.contains(shapely.Point(0.64 * 250.0, 45.0))          # the wall past the ball's start
+    assert not on.contains(shapely.Point(0.64 * 250.0, 20.0))      # not the ball beside it, inside the outline
+    assert on.contains(shapely.Point(0.50 * 250.0, 20.0))          # the inner midfoot, as before
 
 
 def test_no_firm_zone_when_asked_for_one_infill_and_the_sheet_says_which(made, tmp_path):

@@ -988,10 +988,11 @@ now printed firmer than the rest, without changing its shape:
 `InsoleParams.firm_infill_pct` (`footscan insole --firm-infill PERCENT`,
 default 100; 0 for one density everywhere) sets the infill of the inner
 half of the midfoot, from `FIRM_ZONE_FROM` (22% of the foot's length, past
-the heel cup's middle) to the ball (`forefoot_from`), or on to where the
-arch wall ends where it goes a little way under the start of the ball (since
-9 Dec 2026), from the outline's middle line out over the inner edge, the
-arch wall included (`_firm_zone`).
+the heel cup's middle) to the ball (`forefoot_from`), from the outline's
+middle line out over the inner edge, the arch wall included (`_firm_zone`;
+where the wall goes on a little way under the start of the ball, since
+9 Dec 2026, the zone takes in that part of the wall alone, so the ball
+itself isn't printed firmer).
 The insole 3MF carries that zone as a note (`footscan:firm_zone`), and
 `python -m footscan.bambu` turns it into a Bambu Studio modifier: a block
 straight up through the insole over the zone, with its own
@@ -1083,9 +1084,9 @@ outline at 62% and none by 66%. So the wall may now reach a little way under
 the start of the ball (look.py's ball zone starts at 62%); nothing but this
 fade keeps it from going further on another foot, up to 72%. There the
 forefoot's cap is blending in, so the wall's thickness is measured against
-the top as capped (`forefoot()`, ahead of step 4b), and the firm zone runs
-on to the wall's end (66% of the foot's length on this scan, 160.5 mm
-from the heel).
+the top as capped (`forefoot()`, ahead of step 4b), and the firm zone takes
+in the wall's part there (to 66% of the foot's length on this scan, 160.5
+mm from the heel) but not the ball beside it.
 Ending the wall by 62% instead, however late it starts to fade (whole to
 52, 56, 58 or 60%), left 73-100% of that band more than 3 mm under the
 sole: the wall's reach falls to nothing a few mm before its end.

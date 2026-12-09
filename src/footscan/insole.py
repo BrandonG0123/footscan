@@ -473,11 +473,12 @@ ARCH_WALL_RIM_MM = 4.0      # the top's corner at its rim is rounded to this rad
 ARCH_WALL_BLEND_MM = 6.0    # ...blending from the outline's edge_roll_mm where the wall reaches less than this
 
 
-def _firm_zone(footprint, in_out, X, Y, x0, length, foot, p, wall_to=None):
+def _firm_zone(footprint, in_out, X, Y, x0, length, foot, p, wall=None):
     """Where the insole is printed firmer (InsoleParams.firm_infill_pct): the inner half of the midfoot, from
-    FIRM_ZONE_FROM of the foot's length to the ball (forefoot_from), or on to where the arch wall ends if it goes on
-    a little way under the start of the ball (``wall_to``, x in mm), from the outline's middle line out over the
-    inner edge, the arch wall included. Its shape is unchanged; only the slicer fills it denser (a modifier in
+    FIRM_ZONE_FROM of the foot's length to the ball (forefoot_from), from the outline's middle line out over the
+    inner edge, the arch wall included: where the wall (``wall``, its plan past the outline) goes on a little way
+    under the start of the ball, the zone takes in that part of the wall alone, not the insole inside the outline
+    beside it, so the ball itself isn't printed firmer. Its shape is unchanged; only the slicer fills it denser (a modifier in
     the Bambu project). Why: TPU at the print's own 20% infill gave under the arch: Brandon stood on the
     2026-12-04 print and felt no support at all, though its arch stood 18.4 mm off the table. A commercial arch
     support is a firm shell under a soft cover. -> a Polygon (mm, the insole's own frame), or None."""
@@ -491,8 +492,7 @@ def _firm_zone(footprint, in_out, X, Y, x0, length, foot, p, wall_to=None):
     xs = X[0]
     s = (xs - x0) / length
     mids = []
-    to = p.forefoot_from if wall_to is None else max(p.forefoot_from, (wall_to - x0) / length)
-    for j in np.flatnonzero((s >= FIRM_ZONE_FROM) & (s <= to)):
+    for j in np.flatnonzero((s >= FIRM_ZONE_FROM) & (s <= p.forefoot_from)):
         col = in_out[:, j]
         if col.any():
             ys_in = Y[col, j]
@@ -505,6 +505,11 @@ def _firm_zone(footprint, in_out, X, Y, x0, length, foot, p, wall_to=None):
     zone = half.intersection(footprint.buffer(1.0))
     if zone.is_empty:
         return None
+    if wall is not None:   # the wall's part past the ball's start (from just behind it, so the two join)
+        ff = x0 + p.forefoot_from * length
+        ahead = wall.intersection(shapely.box(ff - 1.0, -1e4, 1e4, 1e4))
+        if not ahead.is_empty:
+            zone = shapely.union(zone, ahead.buffer(0.5))
     if zone.geom_type != "Polygon":
         zone = max(zone.geoms, key=lambda g: g.area)
     return zone.simplify(0.25)
@@ -1298,7 +1303,7 @@ def build(foot_mesh, foot: str, params: InsoleParams | None = None) -> Insole:
             outer_report = dict(off_table_mm=round(float(top[at]), 2), at_mm=round(float(X[at] - x0), 1),
                                 y_mm=round(float(Y[at]), 1), from_share=DESIGN_CUP_TO[1])
     firm = _firm_zone(footprint, in_out, X, Y, x0, length, foot, p,
-                      wall_to=None if arch_wall is None else float(arch_wall["xs"][arch_wall["reach"] > 0].max()))
+                      wall=None if arch_wall is None else arch_wall["polygon"])
     firm_report = None if firm is None else dict(
         infill_pct=int(p.firm_infill_pct), from_mm=round(float(firm.bounds[0] - x0), 1),
         to_mm=round(float(firm.bounds[2] - x0), 1),
