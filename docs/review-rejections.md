@@ -25,6 +25,7 @@ When he rejects a model:
 |---|---|---|---|
 | 2026-12-03 | 1 Dec set, 280 mm (`earlier-prints/print-2026-12-01/`), printed 2 Dec | "a flat slab"; the first print (28 Oct) was much more snug | `foot_contact`: inner midfoot 47%, outer midfoot 91% not touching |
 | 2026-12-04 | 4 Dec firm set, 280 mm (`earlier-prints/print-2026-12-04-firm/`) | "completely flat other than the hump under the arch" | `foot_contact`: outer midfoot 60% not touching |
+| 2026-12-09 | every shoe-shaped print since the first (6 Dec 275 mm set included) | "the first print is the most snug to the foot, but it wouldn't fit in a shoe. And then the next prints would fit in a shoe, but they won't help the foot at all" | `foot_contact`'s edge part: the ball's edge 87% more than 3 mm off on the 6 Dec set (first print 25%) |
 
 ## The numbers behind `foot_contact`
 
@@ -50,3 +51,28 @@ stands into the scanned sole over 3% of it (the limit is 5%).
 
 The scan is the unloaded sole. Under weight the foot sits lower and wider than drawn, so a top that touches the
 scanned sole everywhere is total contact with the foot at rest, not a measure of pressure.
+
+## The edge part of `foot_contact` (added 9 Dec 2026)
+
+`foot_contact` passed the 6 Dec 275 mm set, yet Brandon counts it among the prints that "won't help the foot". The
+zones above leave out the footprint's 5 mm rim, and that rim is where the two kinds of print differ. The same run on
+scan 2349 measured the rim (the footprint within 5 mm of its edge, where the foot curves up its sides), counting it only
+where it is over the insole's outline on the bed, so a foot wider than the shoe isn't held against the insole. It is
+the share more than 3 mm under the sole:
+
+| Model | Heel edge | Outer midfoot edge | Ball edge (held) |
+|---|---|---|---|
+| 28 Oct first print | 32% | 50% | 25% |
+| 1 Dec set | 28% | 100% | 100% |
+| 4 Dec firm set | 28% | 100% | 100% |
+| 6 Dec 275 mm set | 28% | 26% | 87% |
+
+The first print comes up the forefoot's sides, and the shoe-shaped prints are flat there (a median 6.8 mm under the
+ball's edge on the 6 Dec set). The ball's edge is held at 40% (`contact_edge_zones`, `contact_edge_max_share`), a
+judgment between 25% and 87%. The heel's and the outer midfoot's edges aren't held: the first print, the one he liked,
+is no better there. The inner midfoot's edge is not measured on a shoe-shaped outline, because there the arch stands
+past the outline and the arch wall meets it instead. A ball edge that can't be measured fails, as the zones do, except
+on a standing scan.
+
+The heel's coverage differs too (92% of the heel's footprint under the first print, 84% under the 6 Dec set), but
+that is the generic outline's heel at 275 mm being narrower than the scanned heel, a shoe-side limit, so it isn't held.

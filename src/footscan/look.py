@@ -43,6 +43,8 @@ VIEW_MM_PER_PX = 0.3
 # forefoot cap starts at 62%, insole forefoot_from) and across (inner/outer half of the foot there). A shoe's or the
 # generic outline runs past the toes, so shares of the insole's length would slide the midfoot into the forefoot
 MIN_ZONE_POINTS = 200       # a zone with fewer grid points (mm2) under the sole than this isn't measured
+MIN_EDGE_POINTS = 100       # a zone's edge band with fewer points (mm2) over the insole's bed outline isn't measured
+BED_MM = 0.6                # the insole's underside this low or lower is standing on the bed: its outline in the shoe
 ZONES = (("heel", 0.00, 0.22, None), ("midfoot_inner", 0.22, 0.62, "inner"), ("midfoot_outer", 0.22, 0.62, "outer"),
          ("ball", 0.62, 0.80, None))
 ZONE_LABELS = dict(heel="heel", midfoot_inner="inner midfoot (arch)", midfoot_outer="outer midfoot", ball="ball")
@@ -98,14 +100,18 @@ def _first_hit(mesh, X, Y, from_z: float, dz: float) -> np.ndarray:
 
 def grid(mesh, sole=None, step: float = GRID_MM) -> dict:
     """The insole's top (looking down) and the sole's underside (looking up) on one grid over the insole: X, Y,
-    top, sole, gap = sole - top (nan where either is missing)."""
+    top, sole, gap = sole - top (nan where either is missing), and bed: where the insole's underside stands on the
+    printer bed (within BED_MM of it), which is its outline in the shoe (the arch wall leans out past it higher up)."""
     lo, hi = mesh.bounds
     xs = np.arange(np.floor(lo[0]), hi[0] + step, step)
     ys = np.arange(np.floor(lo[1]), hi[1] + step, step)
     X, Y = np.meshgrid(xs, ys)
     top = _first_hit(mesh, X, Y, hi[2] + 50.0, -1.0)
     under = _first_hit(sole, X, Y, -50.0, 1.0) if sole is not None else np.full(X.shape, np.nan)
-    return dict(X=X, Y=Y, xs=xs, ys=ys, top=top, sole=under, gap=under - top)
+    bottom = _first_hit(mesh, X, Y, lo[2] - 50.0, 1.0)
+    with np.errstate(invalid="ignore"):
+        bed = np.isfinite(bottom) & (bottom <= lo[2] + BED_MM)
+    return dict(X=X, Y=Y, xs=xs, ys=ys, top=top, sole=under, gap=under - top, bed=bed)
 
 
 def _span(g: dict, along=None) -> tuple[float, float]:
@@ -124,12 +130,22 @@ def zones(g: dict, foot: str, along=None, gap_mm: float = GAP_MM) -> dict:
     in (top PRESS_MM or more above the sole), the median gap. Only points EDGE_IN_MM or more inside the footprint
     (where the sole is over the insole) count, so the sides' natural curve doesn't. Inner/outer: which side of the
     footprint's middle at that x (each x on the grid has its own). A zone with fewer than MIN_ZONE_POINTS gets
-    ``points`` alone: not measured."""
+    ``points`` alone: not measured.
+
+    Each zone also gets ``edge``: the rim left out above (the foot's footprint within EDGE_IN_MM of its edge, where
+    the foot curves up its sides), but only where it is over the insole's bed outline (``g["bed"]``), so a foot wider
+    than the shoe isn't counted against the insole. ``off`` there is the share more than ``gap_mm`` under the sole.
+    The snug 28 Oct first print comes up the forefoot's sides; the shoe-shaped prints are flat there (scan 2349:
+    25% against 88% of the ball's edge more than 3 mm off). Under MIN_EDGE_POINTS: ``points`` alone."""
     from scipy import ndimage
 
     X, Y, gap = g["X"], g["Y"], g["gap"]
     has = np.isfinite(gap)
-    core = ndimage.binary_erosion(has, iterations=max(1, int(round(EDGE_IN_MM / GRID_MM))))
+    rim = max(1, int(round(EDGE_IN_MM / GRID_MM)))
+    core = ndimage.binary_erosion(has, iterations=rim)
+    foot_print = np.isfinite(g["sole"])
+    # border_value=1: a footprint running off the grid (past the insole's bounds) has no edge there
+    edge = foot_print & ~ndimage.binary_erosion(foot_print, iterations=rim, border_value=1) & g.get("bed", has)
     x0, x1 = _span(g, along)
     length = x1 - x0
     # the footprint's middle at each x (column), so inner and outer split along the foot, not along y = 0
@@ -140,16 +156,21 @@ def zones(g: dict, foot: str, along=None, gap_mm: float = GAP_MM) -> dict:
             mid[j] = 0.5 * (ys.min() + ys.max())
     s = inner_sign(foot)
     out = {}
+    with np.errstate(invalid="ignore"):
+        inner = (Y - mid[None, :]) * s > 0
+        apart = np.where(np.isfinite(gap), gap, np.inf) > gap_mm   # no top over the bed's edge counts as off
     for name, a, b, side in ZONES:
-        sel = core & (X >= x0 + a * length) & (X < x0 + b * length)
+        sel = (X >= x0 + a * length) & (X < x0 + b * length)
         if side is not None:
-            inner = (Y - mid[None, :]) * s > 0
             sel &= inner if side == "inner" else ~inner
-        v = gap[sel]
+        v = gap[sel & core]
         out[name] = (dict(points=int(len(v)), off=round(float((v > gap_mm).mean()), 3),
                           far=round(float((v > max(FAR_MM, gap_mm)).mean()), 3), pressing=round(float((v <= -PRESS_MM).mean()), 3),
                           median_gap_mm=round(float(np.median(v)), 1))
                      if len(v) >= MIN_ZONE_POINTS else dict(points=int(len(v))))
+        e = apart[sel & edge]
+        out[name]["edge"] = (dict(points=int(len(e)), off=round(float(e.mean()), 3)) if len(e) >= MIN_EDGE_POINTS
+                             else dict(points=int(len(e))))
     return out
 
 

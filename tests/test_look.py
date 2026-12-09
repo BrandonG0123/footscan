@@ -253,3 +253,56 @@ def test_footscan_look_on_a_damaged_sole_file_draws_the_insole_alone_and_fails_a
     out = capsys.readouterr().out
     assert "couldn't be read" in out and "foot_contact: FLAG" in out
     assert (tmp_path / "right-insole-look" / "sections.png").is_file()
+
+
+def _sides_curving_up(sole, by_mm=4.0):
+    """The sole with its forefoot's sides (60-85% of its length, the outer 12 mm each side) curving up ``by_mm`` more
+    toward the edge, as scan 2349's do (its 6 Dec insole sits a median 6.8 mm under the ball's edge)."""
+    s = sole.copy()
+    v = s.vertices.copy()
+    x0, x1 = v[:, 0].min(), v[:, 0].max()
+    fore = (v[:, 0] > x0 + 0.60 * (x1 - x0)) & (v[:, 0] < x0 + 0.85 * (x1 - x0))
+    for k in np.unique(np.round(v[fore, 0])):
+        row = fore & (np.round(v[:, 0]) == k)
+        lo, hi = v[row, 1].min(), v[row, 1].max()
+        in_from = np.minimum(v[row, 1] - lo, hi - v[row, 1])
+        v[np.flatnonzero(row), 2] += by_mm * np.clip(1.0 - in_from / 12.0, 0.0, 1.0)
+    s.vertices = v
+    return s
+
+
+def test_a_forefoot_flat_under_a_foot_that_curves_up_its_sides_is_flagged_at_the_balls_edge(made):
+    ins, sole = made
+    assert _zones(ins.mesh, sole)["ball"]["edge"]["off"] <= SPEC["contact_edge_max_share"]
+    z = _zones(ins.mesh, _sides_curving_up(sole))
+    assert z["ball"]["edge"]["off"] > SPEC["contact_edge_max_share"]
+    ok, found = review.contact_check(z, SPEC)
+    assert not ok
+    assert "FLAT UNDER THE FOOT'S SIDES at the ball" in found and "NOT TOUCHING" not in found
+
+
+def test_a_top_that_follows_the_forefoots_sides_meets_more_of_the_balls_edge_than_one_capped_flat(made):
+    ins, sole = made
+    scan = insole.from_scan(synth.curved_foot("right", leg=False), "right",
+                            insole.InsoleParams(surface="scan", target_length_mm=275.0))
+    follows = _zones(scan.mesh, insole.sole_in_place(scan.sole, scan.params, scan.report))
+    assert follows["ball"]["edge"]["off"] < _zones(ins.mesh, sole)["ball"]["edge"]["off"]
+
+
+def test_the_edge_counts_only_where_the_foot_is_over_the_insoles_outline_on_the_bed(made):
+    ins, sole = made
+    g = look.grid(ins.mesh, sole)
+    assert g["bed"].any() and not g["bed"][~np.isfinite(g["top"])].any()
+    g["bed"] = np.zeros_like(g["bed"])       # as if the whole foot stood outside the shoe's outline
+    for v in look.zones(g, "right").values():
+        assert v["edge"] == dict(points=0)
+
+
+def test_a_ball_edge_not_measured_fails_unless_the_foot_stood_on_the_floor(made):
+    ins, sole = made
+    z = _zones(ins.mesh, sole)
+    z["ball"]["edge"] = dict(points=10)
+    ok, found = review.contact_check(z, SPEC)
+    assert not ok and "ball edge not measured" in found and "NOT CHECKED" in found
+    ok, found = review.contact_check(z, SPEC, standing=True)
+    assert ok and "stood on the floor" in found
