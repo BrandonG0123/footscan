@@ -109,7 +109,11 @@ def test_a_left_foots_arch_side_views_show_its_arch_side_too(made):
     left_views = {n: i for n, _, i in look.views(left, "left")}
     for name in ("above_inner", "inner_low", "above_outer"):
         r, l = right_views[name].min(-1) < 250, left_views[name].min(-1) < 250   # where the insole is drawn
-        assert r.shape == l.shape, name
+        # the picture's size is its extent rounded up to whole pixels, so a mirror image can come out a pixel
+        # bigger or smaller (the extent's last bits differ); compare them over the size they share
+        assert abs(r.shape[0] - l.shape[0]) <= 1 and abs(r.shape[1] - l.shape[1]) <= 1, name
+        h, w = min(r.shape[0], l.shape[0]), min(r.shape[1], l.shape[1])
+        r, l = r[:h, :w], l[:h, :w]
         assert (r == l[:, ::-1]).mean() > 0.98, name                          # the same outline, mirrored
         assert (r != l[:, ::-1]).sum() < (r != l).sum() / 3, name             # and not the other side's
 
