@@ -59,7 +59,9 @@ Default schedule. A clinician may replace it; nobody else may shorten it.
 **Skin check — after every wear session, both feet:**
 look for redness that has not faded after 20 minutes, blisters, hot spots,
 calluses forming, or pressure marks at the arch edge, heel cup rim, the outer
-border of the midfoot, and under the met heads. Log it (Phase 5 comfort log).
+border of the midfoot, under the met heads, and along the sides of the ball
+(by the big toe's and little toe's joints, where the designed top follows the
+ball's sides up). Log it (Phase 5 comfort log).
 
 **Stop rule — explicit:**
 Stop wearing the device immediately and do not resume until reviewed if any

@@ -23,7 +23,7 @@ enum BreakIn {
     /// SAFETY.md's last row: day 15 on, sport only once a clinician has signed.
     static let sportAfter = "Day 15 on: sport only after a clinician has signed the summary sheet and ticked training or match play, starting with a short, low-intensity session. Not signed: walking only, however long it has been."
 
-    static let skinCheck = "After every wear, check the skin of both feet for redness that has not faded after 20 minutes, blisters, hot spots, calluses forming, or pressure marks at the arch's edge, the heel cup's rim, the outer border of the midfoot and under the ball. Note what you find."
+    static let skinCheck = "After every wear, check the skin of both feet for redness that has not faded after 20 minutes, blisters, hot spots, calluses forming, or pressure marks at the arch's edge, the heel cup's rim, the outer border of the midfoot, under the ball and along its sides. Note what you find."
 
     static let stopIf = "Stop wearing it at once if:"
     /// SAFETY.md's stop rule, every sign of it.

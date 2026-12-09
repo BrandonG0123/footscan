@@ -1103,11 +1103,30 @@ the insole, 92% on the first print) is the outline's: the generic heel at
 275 mm is up to 1.4 mm narrower than the scanned heel. Size unchanged:
 275.1 x 99.0 x 21.5 mm.
 
-Under the ball the designed top is still flat from 72% on (87% of the
-ball's edge band more than 3 mm under the unloaded sole, 25% on the first
-print). Following the ball's sides up would bring back the lip the
-forefoot cap removes (standing, the ball spreads onto them), so that is
-Brandon's choice and is not in this change.
+**The ball's sides (9 Dec 2026, Brandon's choice).** With the ball flat
+from 72% on, 87% of the footprint's 5 mm edge band over the ball stood more
+than 3 mm under the unloaded sole (25% on the first print). Following the
+ball's sides up all the way, as the first print did, brings back the lip
+the forefoot cap removes (standing, the ball spreads onto them, by the big
+toe's joint). Brandon chose the middle: follow them, but to at most the
+stock insole's 5.3 mm above the base (`InsoleParams.forefoot_sides_mm`,
+review-spec.json's `stock_insole_mm`; `_forefoot_sides_weight`). From 62%
+of the length, as the midfoot's total contact goes out, the top follows the
+scanned sole across the whole width, under the scan's own ceiling, and is
+gone by 88%, before the toes, where the shoe is lowest. The middle of the
+ball lies on the floor, so it stays at the base (2.54 mm off the table
+printed, unchanged). The forefoot's cap (`forefoot_cap_mm`, 3 mm) is raised
+to 5.3 mm for this top. Same scan, 275 mm, standard: the sides stand at
+most 5.3 mm above the base from 72% (5.4 while the cap blends in at
+67-72%; 3.9 at 80-84%), highest on the inner side 189.5 mm from the heel;
+the cut at 70% stands 7.6 mm off the table (2.9 flat, 12.2 on the first
+print); the interior of the ball went from 10% to 0% more than 3 mm off,
+and nothing presses in. Behind 62% nothing changes on this scan; on another, the raised sides
+can leave the arch wall thick enough to go on a little further (it is measured against the top as capped). The sheet's *Under the
+ball* line gives how high the sides stand and where, and the skin check
+(SAFETY.md, the sheet, the iPhone app) looks along them. A 9 mm cap (the
+first print's height) was tried: sides to 7.5 mm, the edge band 34-38%.
+`footscan insole --flat-ball` makes the flat forefoot.
 
 The rest of this section describes the scan top and what all three share
 (caps, outline, heel cup wall, base, edges).
