@@ -2339,6 +2339,31 @@ def fill_colour(height_above_base_mm: np.ndarray) -> np.ndarray:
     return np.stack([np.interp(t, stops, cols[:, k]) for k in range(3)], axis=1).round().astype(np.uint8)
 
 
+def base_under(p: InsoleParams, report: dict, xs: np.ndarray, insole_xs: np.ndarray | None = None) -> np.ndarray:
+    """The base's thickness at each of ``xs``, as build() lays it: ``base_mm`` under the heel, tapering to
+    ``toe_base_mm`` at the toes, along the foot's own length (report "base_taper_x_mm"), which the outline (a
+    shoe's, or lengthened) can overrun; an insole made before that was recorded falls back to its own length
+    (``insole_xs``: the insole's x values, else ``xs``)."""
+    xs = np.asarray(xs, float)
+    ref = xs if insole_xs is None else np.asarray(insole_xs, float)
+    x0, x1 = report.get("base_taper_x_mm") or (ref.min(), ref.max())
+    t = np.clip((xs - (x0 + p.taper_from * (x1 - x0))) / ((1 - p.taper_from) * (x1 - x0)), 0, 1)
+    return p.base_mm + (p.toe_base_mm - p.base_mm) * t
+
+
+def sole_in_place(sole, p: InsoleParams, report: dict, insole_xs: np.ndarray | None = None):
+    """The scanned sole as the 3-D preview draws it beside the insole: its underside and lower sides (below 35 mm,
+    as the generator read it), raised by the base under it, so it sits where the insole's top meets it:
+    ``relief_mm`` above the printed top wherever the top follows the sole (the soft cover, when there is one, goes
+    on top of the print, so the foot really sits that much higher everywhere). A copy; ``sole`` is unchanged."""
+    s = sole.copy()
+    keep = (s.triangles_center[:, 2] < 35.0) & (s.face_normals[:, 2] < 0.3)
+    s.update_faces(keep)
+    s.remove_unreferenced_vertices()
+    s.vertices[:, 2] += base_under(p, report, s.vertices[:, 0], insole_xs)
+    return s
+
+
 def write_preview(insole: Insole, out_dir: Path, name: str = "insole") -> dict:
     """<name>-preview.bin and <name>-preview-sole.bin (the studio viewer's format), in the insole's frame.
 
@@ -2356,18 +2381,8 @@ def write_preview(insole: Insole, out_dir: Path, name: str = "insole") -> dict:
 
     out = Path(out_dir)
     m = insole.mesh.copy()
-    p = insole.params
     z = m.vertices[:, 2]
-    x = m.vertices[:, 0]
-    # as build(): along the foot's own length, which the outline (a shoe's, or lengthened) can overrun;
-    # an insole made before that was recorded falls back to its own length
-    x0, x1 = insole.report.get("base_taper_x_mm") or (x.min(), x.max())
-
-    def base_at(xs):  # as build(): base_mm under the heel, tapering to toe_base_mm at the toes
-        t = np.clip((xs - (x0 + p.taper_from * (x1 - x0))) / ((1 - p.taper_from) * (x1 - x0)), 0, 1)
-        return p.base_mm + (p.toe_base_mm - p.base_mm) * t
-
-    base = base_at(x)
+    base = base_under(insole.params, insole.report, m.vertices[:, 0])
     # the bottom reads as no fill: the bed, and under the arch wall (if any) its underside, leaning out over the
     # outline's edge (build() step 5d)
     under = np.zeros(len(z))
@@ -2380,11 +2395,7 @@ def write_preview(insole: Insole, out_dir: Path, name: str = "insole") -> dict:
     files = dict(insole=out / f"{name}-preview.bin", sole=out / f"{name}-preview-sole.bin")
     viewer_data.write(m, files["insole"])
     if insole.sole is not None:
-        sole = insole.sole.copy()
-        keep = (sole.triangles_center[:, 2] < 35.0) & (sole.face_normals[:, 2] < 0.3)
-        sole.update_faces(keep)
-        sole.remove_unreferenced_vertices()
-        sole.vertices[:, 2] += base_at(sole.vertices[:, 0])
+        sole = sole_in_place(insole.sole, insole.params, insole.report, m.vertices[:, 0])
         sole.visual = trimesh.visual.ColorVisuals(sole, vertex_colors=np.tile(SOLE_COLOUR, (len(sole.vertices), 1)))
         viewer_data.write(sole, files["sole"])
     return {k: str(v) for k, v in files.items() if v.exists()}

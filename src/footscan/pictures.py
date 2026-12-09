@@ -36,10 +36,11 @@ def nearest_per_pixel(pixel: np.ndarray, depth: np.ndarray, size: int) -> np.nda
 
 
 def shaded_view(P: np.ndarray, N: np.ndarray, toward: np.ndarray, right: np.ndarray, mm_per_px: float,
-                colour=(0.80, 0.84, 0.86), pad: int = 24) -> np.ndarray:
+                colour=(0.80, 0.84, 0.86), pad: int = 24, colours: np.ndarray | None = None) -> np.ndarray:
     """One shaded picture (RGB) of surface points ``P`` with outward directions ``N``, seen from far off along
     ``toward`` (the direction from the surface to the camera, unit length), with ``right`` along the picture's
-    width (unit length, square to ``toward``), at ``mm_per_px``.
+    width (unit length, square to ``toward``), at ``mm_per_px``. ``colours`` (one RGB row per point, 0-1), if
+    given, paints each point its own colour instead of ``colour`` (look.py draws height lines that way).
 
     The camera's view of each point is worked out, and each pixel keeps the nearest point that faces the
     camera. Its brightness is how squarely that point's surface faces a lamp up and to the left (Lambert's
@@ -75,7 +76,21 @@ def shaded_view(P: np.ndarray, N: np.ndarray, toward: np.ndarray, right: np.ndar
         deep = np.where(fill, sum(np.where(n, d, 0.0) for n, _, d in nearer) / np.maximum(around, 1), deep)
         hit = hit | fill
     img = np.ones((h, w, 3))
-    img[hit] = grey[hit][:, None] * np.array(colour)
+    if colours is None:
+        img[hit] = grey[hit][:, None] * np.array(colour)
+    else:
+        # each pixel takes its nearest point's colour; a filled pinhole takes the colour of the pixel beside it
+        # that was drawn (or the plain colour, if none was): close enough for a gap a pixel wide
+        C = np.asarray(colours, float)[keep]
+        own = np.where((nearest >= 0)[..., None], C[np.clip(nearest, 0, None)] if len(C) else 0.0, np.nan)
+        for _ in range(2):
+            pad_c = np.pad(own, ((1, 1), (1, 1), (0, 0)), constant_values=np.nan)
+            around = np.stack([pad_c[1 + a:h + 1 + a, 1 + b:w + 1 + b] for a in (-1, 0, 1) for b in (-1, 0, 1) if a or b])
+            count = np.isfinite(around).sum(0)
+            near = np.where(count > 0, np.nansum(around, 0) / np.maximum(count, 1), np.nan)
+            own = np.where(np.isnan(own), near, own)
+        own = np.where(np.isnan(own), np.array(colour), own)
+        img[hit] = grey[hit][:, None] * own[hit]
     return (np.clip(img, 0, 1) * 255).astype(np.uint8)
 
 

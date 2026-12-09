@@ -36,9 +36,23 @@ never suggest posting or any correction (the first fit has none). Every number y
    edge, up the inside of the shoe, following the scanned arch. That is meant (its width with the wall is a little
    over the bottom's); the bottom on the bed is still the outline, and the length check is unchanged.
 
-3. Look at `top.png`, `side.png` and, if present, `pair.png` with the Read tool. Answer every question under
-   "Look at the pictures" with what you actually see, one line each, yes or no plus the reason. If a picture is
-   unclear, say so: "can't tell" is an answer.
+3. Look at `top.png`, `side.png` and, if present, `pair.png` with the Read tool, then at the pictures that show
+   the insole the way Brandon sees it, turned round in the slicer, with his foot drawn in (look.py; the packet's
+   "How it meets the foot" section says what each is):
+   - `view-above_inner.png`, `view-above_outer.png`, `view-heel.png`, `view-inner_low.png`, `view-toes.png`: the
+     insole from five fixed angles, 1:1, a dark line every 2 mm of height. Lines crowd where the top rises. A top
+     with no lines over the midfoot is flat there.
+   - `contact.png`: from above (heel left, the foot's left at the top). Green means the top touches the scanned
+     sole, yellow is close, orange is 3-5 mm off, red is over 5 mm off, purple is pressing into the foot, and grey
+     has no foot over it.
+   - `sections.png` (cuts across, heel cut at the top, seen from behind the heel) and `arch.png` (cut lengthwise
+     under the arch, heel at the left): orange is the insole, blue is the scanned sole, pink is a gap over 3 mm, and
+     a dark outline is the build before.
+
+   Answer every question under "Look at the pictures" with what you actually see, one line each, yes or no plus the
+   reason. If a picture is unclear, say so: "can't tell" is an answer. Judge the shape against Brandon's own
+   rejections in docs/review-rejections.md: a model that looks like one of those is not READY TO SLICE, whatever
+   the numbers say.
 
 4. Read `files/summary.html` (the clinician sheet) as text. Check it names the right foot, shows the not-a-medical-device
    notice and the signature and break-in sections, and that its length matches `review.json`.
@@ -73,6 +87,15 @@ never suggest posting or any correction (the first fit has none). Every number y
      outline is about as narrow as the heel there and leaves no room for the wall outside it. Not a reason to stop
      on its own: say which side and how high, and check side.png. The fix is an outline with room round the heel
      (the shoe's own, saved), never a narrower heel cup or a scaled file. Tell Brandon if the heel looks unheld.
+   - `foot_contact`: over more than a fifth of the heel or of one half of the midfoot, the printed top is more than
+     3 mm under the scanned sole (the flat slab Brandon rejected twice, docs/review-rejections.md), or the top stands
+     above the sole and would press into the foot. Don't print it. Say which zone and its share from the line, and
+     look at contact.png and sections.png to say where. A designed insole that doesn't touch the foot points at the
+     generator, not the scan: tell Brandon, and never suggest raising the top above the scanned sole (SAFETY.md).
+     It also fails when it couldn't be measured (no scanned sole saved beside the insole, an unreadable one, or a
+     zone with almost no sole seen over it): not checked is not a pass. The fix is Make insole again, or a new scan
+     if the scan misses that part of the sole. Only for a foot scanned standing does a zone with too little sole seen pass: the floor hid it, and the top
+     meets the floor there.
    Generator warnings (sole barely seen, clipped fill, heel off the floor, ...) are the scan's own doubts: repeat
    them, and if one says the scan is incomplete, the fix is a new scan, not a parameter.
 
@@ -85,7 +108,7 @@ never suggest posting or any correction (the first fit has none). Every number y
    ## Plain checks
    <each FLAG and what to do; or "all passed">
    ## What the pictures show
-   <one line per look check>
+   <one line per look check, including views, contact and sections>
    ## Notes
    <generator warnings, anything odd, any parameter you would change and why (Brandon decides)>
    Not a medical device: walking-only break-in; no sport until a clinician signs the summary sheet.
@@ -94,5 +117,10 @@ never suggest posting or any correction (the first fit has none). Every number y
    READY TO SLICE only when every plain check passes and every look check is a clear yes. Anything you can't
    explain is ASK BRANDON.
 
-7. Tell Brandon the verdict per file, each file's length in mm, and the path of `claude-review.md`. When a fit is
-   reported back after wearing, add it to `docs/fit-log.md` only with Brandon's own words and numbers.
+7. Tell Brandon the verdict per file, each file's length in mm, and the path of `claude-review.md` and of
+   `look.html` (the same pictures on one page for him). When a fit is reported back after wearing, add it to
+   `docs/fit-log.md` only with Brandon's own words and numbers.
+
+8. If Brandon rejects a model this review let through, the review missed something he can see. Follow
+   docs/review-rejections.md: record his words, find the measure that shows it (`footscan look` on the file), and
+   add a check that fails on it and passes on a model he accepted, before the next pair reaches him.

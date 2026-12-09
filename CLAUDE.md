@@ -89,6 +89,10 @@ cd ios/FootscanCapture && xcodebuild test -project FootscanCapture.xcodeproj -sc
 - `src/footscan/recon/shoe.py`: a shoe's own insole scan → outline, handedness, fit round the foot.
 - `src/footscan/recon/compare.py`: two scans of one foot → how much they agree (repeatability).
 - `src/footscan/server.py`, `web/`: the studio (`footscan serve`). `src/footscan/cli.py`: the `footscan` command.
+- `src/footscan/look.py`: how an insole looks with the foot drawn in (views turned round it with height lines, a
+  contact map, cuts with the scanned sole's line) and the zones behind review's `foot_contact` check; `footscan look`
+  runs it on any print set. Every model Brandon rejects goes in docs/review-rejections.md with a check that fails on
+  it. Tests: `tests/test_look.py`.
 - `src/footscan/review.py`: a review packet per new insole (plain checks against `review-spec.json`, pictures);
   `.claude/skills/review-insole` is how a Claude Code session answers it. `src/footscan/service.py`: start-at-boot
   files for an always-on computer. Both in docs/ALWAYS-ON.md.

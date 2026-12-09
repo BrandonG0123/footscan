@@ -830,3 +830,76 @@ def test_a_persons_shoe_named_without_a_size_matches_a_saved_shoe_of_that_model(
     shutil.rmtree(data / "reviews")
     [q] = review.run_once(data, dict(SPEC, people={"Sam": dict(shoe="Nike Y")}))
     assert not _check(q, "shoe")["ok"]
+
+
+def test_a_packet_shows_how_the_insole_meets_the_foot_and_checks_it_touches(data):
+    """look.py's pictures and the foot_contact check, from the sole the studio saved beside the insole."""
+    _only(data, "R275")
+    [p] = review.run_once(data, SPEC)
+    c = _check(p, "foot_contact")
+    # the block foot stands on the floor: only its raised middle is seen, so the heel isn't measured
+    assert c["ok"] and "inner midfoot (arch) 0%" in c["found"] and "Not measured in the heel" in c["found"], c["found"]
+    for name in review.LOOK_PICTURES:
+        assert (p / f"{name}.png").read_bytes().startswith(b"\x89PNG"), name
+    packet = json.loads((p / "review.json").read_text())
+    assert {c["name"] for c in packet["look_checks"]} >= {"views", "contact", "sections"}
+    assert packet["look"]["zones"]["midfoot_inner"]["points"] > 0
+    assert "no earlier build" in packet["look"]["note"]
+    assert "How it meets the foot" in (p / "packet.md").read_text()
+    page = (p / "look.html").read_text(encoding="utf-8")
+    assert "NOT A MEDICAL DEVICE" in page and "contact.png" in page and "noindex" in page
+
+
+def test_an_insole_with_no_sole_saved_beside_it_gets_its_pictures_and_fails_foot_contact_as_not_measured(data):
+    _only(data, "R275")
+    (data / "captures" / "R275" / "insole" / "insole-preview-sole.bin").unlink()
+    [p] = review.run_once(data, SPEC)
+    packet = json.loads((p / "review.json").read_text())
+    c = _check(p, "foot_contact")
+    assert not c["ok"] and "couldn't be measured" in c["found"] and "foot_contact" in packet["flags"]
+    assert "contact" not in [c["name"] for c in packet["look_checks"]]
+    assert not (p / "contact.png").exists() and (p / "sections.png").is_file()
+
+
+def test_a_damaged_sole_file_costs_the_pictures_of_the_foot_not_the_packet(data):
+    _only(data, "R275")
+    (data / "captures" / "R275" / "insole" / "insole-preview-sole.bin").write_bytes(b"not a viewer file")
+    [p] = review.run_once(data, SPEC)
+    c = _check(p, "foot_contact")
+    assert not c["ok"] and "couldn't be read" in c["found"]
+    assert (p / "top.png").is_file() and (p / "sections.png").is_file() and not (p / "contact.png").exists()
+
+
+def test_the_packet_measures_against_the_specs_contact_limit(data):
+    _only(data, "R275")
+    [p] = review.run_once(data, dict(SPEC, contact_gap_mm=0.25))
+    packet = json.loads((p / "review.json").read_text())
+    assert packet["look"]["gap_mm"] == 0.25
+    assert "more than 0.25 mm under" in _check(p, "foot_contact")["found"]
+    assert "over 0.25 mm off" in (p / "packet.md").read_text()
+    # the block foot's raised middle is 1 mm (relief_mm) under the top, so at 0.25 mm hardly any of it touches
+    assert packet["look"]["zones"]["midfoot_inner"]["off"] > 0.5
+
+
+def test_the_build_before_is_drawn_over_the_new_builds_cuts(data):
+    _only(data, "R275")
+    [first] = review.run_once(data, SPEC)
+    folder = data / "captures" / "R275"
+    meta = json.loads((folder / "capture.json").read_text())
+    earlier = meta["insole"]["made"]
+    server.write_json(folder / "capture.json", dict(meta, insole=dict(meta["insole"], made="2099-01-01T00:00:00")))
+    [second] = review.run_once(data, SPEC)
+    ref = json.loads((second / "review.json").read_text())["look"]["reference"]
+    assert ref["made"] == earlier and ref["stl"] == str(first / "files" / "insole.stl")
+    assert "dark outline" in (second / "look.html").read_text(encoding="utf-8")
+
+
+def test_a_capture_with_no_scan_kind_is_held_as_the_standing_foot_it_was_prepared_as(data):
+    _only(data, "R275")
+    folder = data / "captures" / "R275"
+    meta = json.loads((folder / "capture.json").read_text())
+    meta.pop("scan_kind")
+    server.write_json(folder / "capture.json", meta)
+    [p] = review.run_once(data, SPEC)
+    c = _check(p, "foot_contact")
+    assert c["ok"] and "stood on the floor" in c["found"], c["found"]
