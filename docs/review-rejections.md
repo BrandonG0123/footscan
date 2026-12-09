@@ -23,28 +23,30 @@ When he rejects a model:
 
 | Date | Model | His words | Caught by |
 |---|---|---|---|
-| 2026-12-03 | 1 Dec set, 280 mm (`earlier-prints/print-2026-12-01/`), printed 2 Dec | "a flat slab"; the first print (28 Oct) was much more snug | `foot_contact`: inner midfoot 48%, outer midfoot 74% not touching |
-| 2026-12-04 | 4 Dec firm set, 280 mm (`earlier-prints/print-2026-12-04-firm/`) | "completely flat other than the hump under the arch" | `foot_contact`: outer midfoot 50% not touching |
+| 2026-12-03 | 1 Dec set, 280 mm (`earlier-prints/print-2026-12-01/`), printed 2 Dec | "a flat slab"; the first print (28 Oct) was much more snug | `foot_contact`: inner midfoot 47%, outer midfoot 91% not touching |
+| 2026-12-04 | 4 Dec firm set, 280 mm (`earlier-prints/print-2026-12-04-firm/`) | "completely flat other than the hump under the arch" | `foot_contact`: outer midfoot 60% not touching |
 
 ## The numbers behind `foot_contact`
 
 A real run on 9 Dec 2026 (cloud session) used scan `LIDAR_nwb_relaxed_R_20261027-151404-2349` (right foot, sole up,
 read by the current code and placed as the studio's 3-D preview places it). It measured how much of each zone has the
-printed top more than 3 mm under the scanned sole. It leaves out the 5 mm rim of the footprint, where the foot curves
-up its sides.
+printed top more than 3 mm under the scanned sole. The zones are shares of the foot's own length (the scan reads it
+from -3.0 to 240.5 mm along the insole's frame), so a longer outline doesn't move them. It leaves out the 5 mm rim of
+the footprint, where the foot curves up its sides.
 
 | Model | Brandon's verdict | Heel | Inner midfoot | Outer midfoot | Ball (not held) |
 |---|---|---|---|---|---|
-| 28 Oct first print (foot outline) | liked: "much more snug" | 1% | 0% | 0% | 6% |
-| 1 Dec set | rejected: "a flat slab" | 8% | 48% | 74% | 21% |
-| 4 Dec firm set | rejected: "completely flat other than the hump" | 7% | 2% | 50% | 21% |
-| 6 Dec 275 mm set (firm100) | printed 8 Dec, not yet judged | 0% | 2% | 0% | 21% |
+| 28 Oct first print (foot outline) | liked: "much more snug" | 1% | 0% | 0% | 0% |
+| 1 Dec set | rejected: "a flat slab" | 2% | 47% | 91% | 20% |
+| 4 Dec firm set | rejected: "completely flat other than the hump" | 2% | 0% | 60% | 12% |
+| 6 Dec 275 mm set (firm100) | printed 8 Dec, not yet judged | 0% | 0% | 0% | 10% |
 
 The limit, 20% of a zone (`contact_max_share`), sits between the two groups. It is a judgment set from his verdicts,
 not a clinical figure. The 28 Oct and 1 Dec prints were made by older code, and the sole placed against them comes
 from today's reading of the scan, so their numbers are close, not exact. The ball isn't held to the limit because the
 generator caps the forefoot's fill on purpose (`forefoot_cap_mm`), but its share is reported. On this scan the current
-set leaves 21% of the ball off the foot against 6% for the first print.
+set leaves 10% of the ball off the foot against 0% for the first print. The first print's heel also
+stands into the scanned sole over 3% of it (the limit is 5%).
 
 The scan is the unloaded sole. Under weight the foot sits lower and wider than drawn, so a top that touches the
 scanned sole everywhere is total contact with the foot at rest, not a measure of pressure.

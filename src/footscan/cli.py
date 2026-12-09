@@ -566,33 +566,37 @@ def cmd_look(args) -> int:
         d = viewer_data.read(sole_path)
         sole = trimesh.Trimesh(d["vertices"].astype(float), d["faces"].astype(int), process=False)
     else:
-        print(f"no scanned sole beside it ({sole_path}): pictures of the insole alone, no contact check")
+        print(f"no scanned sole beside it ({sole_path}): pictures of the insole alone; foot_contact fails as not measured")
     reference = trimesh.load(args.reference, force="mesh") if args.reference else None
-    seen = look.look(mesh, foot, sole, reference)
+    spec = review.load_spec(Path(args.spec) if args.spec else None)
+    along = report.get("base_taper_x_mm")
+    seen = look.look(mesh, foot, sole, reference, along=along, gap_mm=float(spec["contact_gap_mm"]))
     out = Path(args.out) if args.out else Path(f"{stem}-look")
     out.mkdir(parents=True, exist_ok=True)
     for name, img in seen.pop("pictures").items():
         review.write_png(out / f"{name}.png", img)
-    spec = review.load_spec(Path(args.spec) if args.spec else None)
-    checks = [dict(name="foot_contact", **dict(zip(("ok", "found"), review.contact_check(seen["zones"], spec))))] \
-        if seen.get("zones") else []
     if args.reference:
         seen["reference"] = dict(made=Path(args.reference).name, stl=str(args.reference))
-    note = (("" if sole is not None else "no scanned sole beside this file: the insole alone; ")
+    note = (("" if sole is not None else f"no scanned sole beside this file ({sole_path.name}): the insole alone; ")
+            + ("" if along else f"the foot's length isn't in {meta_path.name}: zones are shares of the insole's; ")
             + (f"{Path(args.reference).name} is drawn as a dark outline over the cuts" if args.reference
                else "no reference drawn") + ".")
+    ok, found = review.contact_check(seen.get("zones"), spec, standing=(report.get("prep") or {}).get("kind") == "foot",
+                                     why_not=note)
+    checks = [dict(name="foot_contact", ok=ok, found=found)]
     packet = dict(capture=stl.name, foot=foot, made=report.get("made") or "(not recorded)",
                   synthetic=bool(report.get("synthetic")), checks=checks,
                   insole=dict(length_mm=round(float(mesh.extents[0]), 1), width_mm=round(float(mesh.extents[1]), 1),
                               height_mm=round(float(mesh.extents[2]), 1)),
                   look=dict(zones=seen.get("zones"), cuts=seen["cuts"], arch_cut_y_mm=seen["arch_cut_y_mm"],
-                            captions=seen["captions"], reference=seen.get("reference"), note=note))
+                            captions=seen["captions"], reference=seen.get("reference"), note=note,
+                            gap_mm=seen["gap_mm"], along_mm=seen["along_mm"]))
     (out / "look.html").write_text(review.look_page(packet), encoding="utf-8")
     (out / "look.json").write_text(json.dumps(packet, indent=2), encoding="utf-8")
     for c in checks:
         print(f"{c['name']}: {'PASS' if c['ok'] else 'FLAG'}: {c['found']}")
     print(f"pictures and look.html: {out}")
-    return 0 if all(c["ok"] for c in checks) else 1
+    return 0 if ok else 1
 
 
 def cmd_service(args) -> int:

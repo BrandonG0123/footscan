@@ -850,15 +850,35 @@ def test_a_packet_shows_how_the_insole_meets_the_foot_and_checks_it_touches(data
     assert "NOT A MEDICAL DEVICE" in page and "contact.png" in page and "noindex" in page
 
 
-def test_an_insole_with_no_sole_saved_beside_it_gets_its_pictures_but_no_contact_check(data):
+def test_an_insole_with_no_sole_saved_beside_it_gets_its_pictures_and_fails_foot_contact_as_not_measured(data):
     _only(data, "R275")
     (data / "captures" / "R275" / "insole" / "insole-preview-sole.bin").unlink()
     [p] = review.run_once(data, SPEC)
     packet = json.loads((p / "review.json").read_text())
-    assert "foot_contact" not in [c["name"] for c in packet["checks"]]
+    c = _check(p, "foot_contact")
+    assert not c["ok"] and "couldn't be measured" in c["found"] and "foot_contact" in packet["flags"]
     assert "contact" not in [c["name"] for c in packet["look_checks"]]
     assert not (p / "contact.png").exists() and (p / "sections.png").is_file()
-    assert "isn't checked" in packet["look"]["note"]
+
+
+def test_a_damaged_sole_file_costs_the_pictures_of_the_foot_not_the_packet(data):
+    _only(data, "R275")
+    (data / "captures" / "R275" / "insole" / "insole-preview-sole.bin").write_bytes(b"not a viewer file")
+    [p] = review.run_once(data, SPEC)
+    c = _check(p, "foot_contact")
+    assert not c["ok"] and "couldn't be read" in c["found"]
+    assert (p / "top.png").is_file() and (p / "sections.png").is_file() and not (p / "contact.png").exists()
+
+
+def test_the_packet_measures_against_the_specs_contact_limit(data):
+    _only(data, "R275")
+    [p] = review.run_once(data, dict(SPEC, contact_gap_mm=0.25))
+    packet = json.loads((p / "review.json").read_text())
+    assert packet["look"]["gap_mm"] == 0.25
+    assert "more than 0.25 mm under" in _check(p, "foot_contact")["found"]
+    assert "over 0.25 mm off" in (p / "packet.md").read_text()
+    # the block foot's raised middle is 1 mm (relief_mm) under the top, so at 0.25 mm hardly any of it touches
+    assert packet["look"]["zones"]["midfoot_inner"]["off"] > 0.5
 
 
 def test_the_build_before_is_drawn_over_the_new_builds_cuts(data):

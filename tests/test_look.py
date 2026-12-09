@@ -101,6 +101,56 @@ def test_a_zone_with_no_foot_over_it_fails_rather_than_passing_empty(made):
     assert not ok and "don't line up" in found
 
 
+def test_a_left_foots_arch_side_views_show_its_arch_side_too(made):
+    """A left insole is the right one mirrored (y turned over): its inner-side views are the right's, mirrored."""
+    ins, _ = made
+    left = ins.mesh.copy().apply_transform(np.diag([1.0, -1.0, 1.0, 1.0]))
+    right_views = {n: i for n, _, i in look.views(ins.mesh, "right")}
+    left_views = {n: i for n, _, i in look.views(left, "left")}
+    for name in ("above_inner", "inner_low", "above_outer"):
+        r, l = right_views[name].min(-1) < 250, left_views[name].min(-1) < 250   # where the insole is drawn
+        assert r.shape == l.shape, name
+        assert (r == l[:, ::-1]).mean() > 0.98, name                          # the same outline, mirrored
+        assert (r != l[:, ::-1]).sum() < (r != l).sum() / 3, name             # and not the other side's
+
+
+def test_the_not_touching_limit_is_the_one_asked_for(made):
+    ins, sole = made
+    g = look.grid(_flattened(ins.mesh), sole)
+    strict, usual = look.zones(g, "right", gap_mm=1.5), look.zones(g, "right")
+    assert strict["midfoot_inner"]["off"] > usual["midfoot_inner"]["off"] + 0.05
+    loose = dict(SPEC, contact_gap_mm=1.5)
+    ok, found = review.contact_check(strict, loose)
+    assert not ok and "more than 1.5 mm under" in found
+
+
+def test_zones_are_shares_of_the_foots_length_so_a_longer_outline_doesnt_move_them(made):
+    """The same foot on a 300 mm outline: the shape under the foot is the same, so its zones read the same when
+    they are cut along the foot (report base_taper_x_mm), not along the longer insole."""
+    ins, sole = made
+    long = insole.from_scan(synth.curved_foot("right", leg=False), "right",
+                            insole.InsoleParams(surface="designed", target_length_mm=300.0))
+    long_sole = insole.sole_in_place(long.sole, long.params, long.report)
+    assert long.report["base_taper_x_mm"] == ins.report["base_taper_x_mm"]
+    a = look.zones(look.grid(ins.mesh, sole), "right", along=ins.report["base_taper_x_mm"])
+    b = look.zones(look.grid(long.mesh, long_sole), "right", along=long.report["base_taper_x_mm"])
+    for name in ("heel", "midfoot_inner", "midfoot_outer"):
+        assert abs(a[name]["points"] - b[name]["points"]) <= 0.05 * a[name]["points"], name
+    c = look.zones(look.grid(long.mesh, long_sole), "right")   # cut along the 300 mm insole instead: they move
+    assert abs(c["midfoot_outer"]["points"] - a["midfoot_outer"]["points"]) > 0.05 * a["midfoot_outer"]["points"]
+
+
+def test_a_held_zone_with_too_little_sole_over_it_is_not_a_pass_unless_the_foot_stood_on_the_floor(made):
+    ins, sole = made
+    z = _zones(ins.mesh, sole)
+    z["heel"] = dict(points=look.MIN_ZONE_POINTS - 1)
+    ok, found = review.contact_check(z, SPEC)
+    assert not ok and "NOT CHECKED" in found and "heel" in found
+    ok, found = review.contact_check(z, SPEC, standing=True)
+    assert ok and "stood on the floor" in found
+    assert review.contact_check(None, SPEC, why_not="no sole saved")[0] is False
+
+
 def _count(img, rgb, tol=10):
     return int((np.abs(img.astype(int) - np.array(rgb)).max(-1) <= tol).sum())
 
@@ -154,7 +204,7 @@ def test_height_lines_crowd_on_a_slope_and_a_flat_top_has_none():
     line = tuple((look.LINE_RGB * 255).astype(int))
 
     def lines_on_top(mesh):
-        img = dict((n, i) for n, _, i in look.views(mesh))["above_inner"]
+        img = dict((n, i) for n, _, i in look.views(mesh, "right"))["above_inner"]
         return _count(img, line, 40)
 
     # the flat box's only lines are on its sides (1, 3, 5 mm); the wedge's top crosses 7 of them more

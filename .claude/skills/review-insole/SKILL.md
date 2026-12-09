@@ -92,7 +92,9 @@ never suggest posting or any correction (the first fit has none). Every number y
      above the sole and would press into the foot. Don't print it. Say which zone and its share from the line, and
      look at contact.png and sections.png to say where. A designed insole that doesn't touch the foot points at the
      generator, not the scan: tell Brandon, and never suggest raising the top above the scanned sole (SAFETY.md).
-     If the line says a zone wasn't measured (no sole seen there), say so; that is not a pass for that zone.
+     It also fails when it couldn't be measured (no scanned sole saved beside the insole, an unreadable one, or a
+     zone with almost no sole seen over it): not checked is not a pass. The fix is Make insole again, or a new scan
+     if the scan misses that part of the sole. Only for a foot scanned standing does a zone the floor hid pass.
    Generator warnings (sole barely seen, clipped fill, heel off the floor, ...) are the scan's own doubts: repeat
    them, and if one says the scan is incomplete, the fix is a new scan, not a parameter.
 
