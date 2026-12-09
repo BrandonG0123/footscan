@@ -1116,12 +1116,19 @@ scanned sole across the whole width, under the scan's own ceiling, and is
 gone by 88%, before the toes, where the shoe is lowest. The middle of the
 ball lies on the floor, so it stays at the base (2.54 mm off the table
 printed, unchanged). The forefoot's cap (`forefoot_cap_mm`, 3 mm) is raised
-to 5.3 mm for this top. Same scan, 275 mm, standard: the sides stand at
-most 5.3 mm above the base from 72% (5.4 while the cap blends in at
-67-72%; 3.9 at 80-84%), highest on the inner side 189.5 mm from the heel;
-the cut at 70% stands 7.6 mm off the table (2.9 flat, 12.2 on the first
-print); the interior of the ball went from 10% to 0% more than 3 mm off,
-and nothing presses in. Behind 62% nothing changes on this scan; on another, the raised sides
+to 5.3 mm for this top, only along the stretch where the sides are followed
+(back to 3 mm by 88%). The 5.3 mm is above the base, as the 3 mm cap and
+the first print's 9 mm Brandon chose between are: off the table it would
+be 2.8 mm above the base, under the flat cap. The sides are worked out
+under the scan's own ceiling, as total contact under the arch is. Same
+scan, 275 mm, standard: the sides stand at most 5.3 mm above the base
+(7.6 mm off the table) from 67% to 80% (3.9 at 80-84%), highest on the
+inner side 189.5 mm from the heel, never above the scanned sole; the cut at
+70% stands 7.4 mm off the table (2.9 flat, 12.2 on the first print); 36%
+of the ball's edge band more than 3 mm under the unloaded sole by this
+document's measure (the review thread counts the band as met at the 5.3 mm
+ceiling: 0% on its run of this top before the code-review fixes); the interior of the ball went from 10% to 0% more than 3 mm
+off, and nothing presses in. Behind 62% nothing changes on this scan; on another, the raised sides
 can leave the arch wall thick enough to go on a little further (it is measured against the top as capped). The sheet's *Under the
 ball* line gives how high the sides stand and where, and the skin check
 (SAFETY.md, the sheet, the iPhone app) looks along them. A 9 mm cap (the

@@ -654,7 +654,9 @@ def test_the_designed_top_follows_the_balls_sides_up_and_leaves_its_middle_at_th
     sides, middle, gap = _ball(follows)
     _, _, gap_flat = _ball(flat)
     assert np.median(gap_flat[sides]) > 3.0                      # flat: well under the ball's sides
-    assert np.median(gap[sides]) < 2.0                           # followed: about the relief under them
+    # followed under the scan's own ceiling, as total contact under the arch is (under the lower envelope, as until
+    # code review on 9 Dec 2026, they stood a median 1.5 mm under the sole here)
+    assert np.median(gap[sides]) < 1.0
     assert np.abs(np.nan_to_num(follows.surface["rise"])[middle]).max() < 0.3   # the middle at the base
     assert gap[sides | middle].min() > -0.5                      # never above the scanned sole
     # nothing behind the ball changes, but for the arch wall's rim at the inner edge: the raised sides past 62% leave
@@ -697,6 +699,11 @@ def test_the_sheet_says_how_high_the_balls_sides_stand_and_where_to_check(ball_c
     assert "the middle of the ball stays at the base; its sides are followed up as scanned" in sheet
     assert f"here up to {o['above_base_mm']:g} mm above the base" in sheet
     assert "check the sides of the ball for pressure marks" in sheet
+    assert "the arch's support fades out and may stand higher" in " ".join(sheet.split())
+    # the place the sheet names is a side of the ball, near the outline's edge, not its middle
+    S = follows.surface
+    assert shapely.distance(S["outline"].exterior, shapely.Point(o["at_mm"] + follows.report["base_taper_x_mm"][0],
+                                                                  o["y_mm"])) <= insole.FOREFOOT_SIDES_EDGE_MM + 1.0
     assert "under the ball and along its sides" in " ".join(sheet.split())
     plain = insole.summary_html(flat, "test", synthetic=True)
     assert "no lip where the ball spreads standing" in plain

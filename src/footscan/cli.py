@@ -306,6 +306,9 @@ def cmd_insole(args) -> int:
         print(f"footscan insole: --firm-infill is 0 (one infill everywhere) or a percentage above the print's own "
               f"{FIRM_ABOVE_PCT}% and at most 100, not {args.firm_infill}", file=sys.stderr)
         return 1
+    if not args.forefoot_sides and args.surface != "designed":
+        print(f"footscan insole: --flat-ball changes only the designed top; the {args.surface} top's ball is capped "
+              "flat already", file=sys.stderr)
     params = with_build(replace(params, surface=args.surface, arch_wall=args.arch_wall, contact_outer=args.contact_outer,
                                 forefoot_sides_mm=params.forefoot_sides_mm if args.forefoot_sides else None,
                                 firm_infill_pct=args.firm_infill), args.build)

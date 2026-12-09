@@ -749,6 +749,7 @@ def _arch_wall_along(s, p):
     return _smooth01((s - a0) / (a1 - a0)) * (1 - _smooth01((s - b0) / max(p.forefoot_full_at - b0, 1e-6)))
 
 
+FOREFOOT_SIDES_EDGE_MM = 20.0     # the report's "sides": within this of the outline's edge (the ball's middle further in)
 FOREFOOT_SIDES_TO = (0.80, 0.88)   # the forefoot's sides are followed to this share of the foot's length, gone by
                                    # the second: the ball (look.ZONES, 62-80%), not the toes, where the shoe is lowest
 
@@ -957,17 +958,16 @@ def _designed_surface(raw, fill, in_sil, in_out, d_in, X, Y, x0, length, foot, p
         contact_top = contact_w * contact + outer_w * held
     else:
         contact_top = contact_w * contact
-    if p.forefoot_sides_mm:
+    if p.forefoot_sides_mm and in_sil.any():
         ff = _forefoot_sides_weight(s, p)
-        sides = np.clip(contact, 0.0, p.forefoot_sides_mm)
-        # held under the scan's own ceiling there, as total contact under the arch is: under the lower envelope the
-        # top stood 3.0 mm under the ball's steep sides (median), 47% of the footprint's 5 mm edge band over the
-        # ball more than 3 mm under the sole; under the scan's, 2.6 mm and 35% (right sole-up scan
-        # LIDAR_nwb_relaxed_R_20261027-151404-2349, 275 mm, standard, cloud, 9 Dec 2026; flat, 6.2 mm and 83%)
+        # held under the scan's own ceiling there, as total contact under the arch is (the ceiling built with the
+        # sides' weight as its heel weight, and the sides worked out under it, not under the lower envelope that
+        # ``contact`` was held to under the ball)
         close = _ceiling(raw, in_sil, slope, heel=np.maximum.reduce([heel_w, contact_w + (outer_w if p.contact_outer
                                                                     else 0.0), ff]), seen_sil=seen_sil)
-        if in_sil.any():   # carried on flat past the foot's edge to the outline's, as the outer side is
-            sides = np.where(in_sil, sides, sides[iy, ix])
+        sides = np.clip(np.minimum(close, scan), 0.0, p.forefoot_sides_mm)
+        # carried on flat past the foot's edge to the outline's, as the outer side is
+        sides = np.where(in_sil, sides, sides[iy, ix])
         contact_top = contact_top + ff * sides
     top = np.maximum(_soft_min(top, ceiling, SOFT_MIN_MM),   # past the outline too: the edge is sampled across it
                      _soft_min(contact_top, close, SOFT_MIN_MM))
@@ -1200,17 +1200,23 @@ def build(foot_mesh, foot: str, params: InsoleParams | None = None) -> Insole:
     # The lip is still the risk, so the owner chose a cap at the stock insole's 5.3 mm (review-spec.json's
     # stock_insole_mm): the sheet's "Under the ball" line gives how high the sides stand and where, and the skin check
     # looks along them
-    cap_ff = p.forefoot_cap_mm
-    if cap_ff is not None and p.surface == "designed" and p.forefoot_sides_mm:
-        cap_ff = max(cap_ff, p.forefoot_sides_mm)   # the forefoot's sides, followed up (_forefoot_sides_weight)
+    # the 5.3 mm is above the base, as forefoot_cap_mm's 3 mm and the first print's 9 mm the owner chose between are
+    # (2.54 mm off the table at the ball's middle, standard build, so 7.8 mm off the table at most): off the table it
+    # would be 2.8 mm above the base, under the flat cap, and no different from keeping the ball flat. Raised only
+    # along the stretch where the sides are followed (_forefoot_sides_weight): back to forefoot_cap_mm by 88%
+    sides_cap = (p.forefoot_cap_mm is not None and p.surface == "designed" and p.forefoot_sides_mm
+                 and p.forefoot_sides_mm > p.forefoot_cap_mm)
 
     def forefoot(rise, Xa=X):
-        if cap_ff is None:
+        if p.forefoot_cap_mm is None:
             return rise
         f0, f1 = x0 + p.forefoot_from * length, x0 + p.forefoot_full_at * length
         t = np.clip((Xa - f0) / max(f1 - f0, 1e-6), 0, 1)
         t = t * t * (3 - 2 * t)
-        return rise * (1 - t) + np.minimum(rise, cap_ff) * t
+        cap = p.forefoot_cap_mm
+        if sides_cap:
+            cap = cap + (p.forefoot_sides_mm - cap) * _forefoot_sides_weight((Xa - x0) / length, p)
+        return rise * (1 - t) + np.minimum(rise, cap) * t
 
     # 4b. the arch wall ("designed"): past the inner edge along the midfoot, the top goes on up the inside of the shoe
     # over the scanned arch (_arch_wall); the bottom on the bed stays the outline
@@ -1353,7 +1359,10 @@ def build(foot_mesh, foot: str, params: InsoleParams | None = None) -> Insole:
         # from where the ball's cap is whole (forefoot_full_at): before it the arch's own tail is still blending out
         # (8.5 mm above the base at 62% on the right sole-up scan LIDAR_nwb_relaxed_R_20261027-151404-2349 at 275 mm,
         # with or without the sides), which isn't the ball's sides
-        band = in_out & (X >= x0 + p.forefoot_full_at * length) & (X <= x0 + FOREFOOT_SIDES_TO[1] * length)
+        # and along the sides only (within FOREFOOT_SIDES_EDGE_MM of the outline's edge), so the place the sheet sends
+        # the skin check to is a side of the ball, not its middle
+        band = (in_out & (X >= x0 + p.forefoot_full_at * length) & (X <= x0 + FOREFOOT_SIDES_TO[1] * length)
+                & (d_in <= FOREFOOT_SIDES_EDGE_MM))
         if band.any():
             lift = np.where(band, np.nan_to_num(top - base, nan=-1.0), -1.0)
             at = np.unravel_index(np.argmax(lift), lift.shape)
@@ -2296,13 +2305,17 @@ def ball_row(r: dict, p: InsoleParams) -> str:
     if p.surface == "designed" and p.forefoot_sides_mm and o:
         joint = "big toe's" if o["side"] == "inner" else "little toe's"
         return (f"the middle of the ball stays at the base; its sides are followed up as scanned (unloaded), to at most "
-                f"{p.forefoot_sides_mm:g} mm above the base, from {p.forefoot_from:.0%} of the foot's length to "
-                f"{FOREFOOT_SIDES_TO[1]:.0%}: here up to {o['above_base_mm']:g} mm above the base on the {o['side']} "
-                f"side, {o['at_mm']:.0f} mm from the heel, by the {joint} joint. Standing, the ball spreads onto them: "
-                "check the sides of the ball for pressure marks")
+                f"{p.forefoot_sides_mm:g} mm above the base from {p.forefoot_full_at:.0%} of the foot's length to "
+                f"{FOREFOOT_SIDES_TO[1]:.0%} (from {p.forefoot_from:.0%} to {p.forefoot_full_at:.0%} the arch's support "
+                f"fades out and may stand higher): here up to {o['above_base_mm']:g} mm above the base on the "
+                f"{o['side']} side, {o['at_mm']:.0f} mm from the heel, by the {joint} joint. Standing, the ball spreads "
+                "onto them: check the sides of the ball for pressure marks")
     if p.forefoot_cap_mm is None:
         return ""
-    return (f"the top no more than {p.forefoot_cap_mm:g} mm above the base from {p.forefoot_full_at:.0%} of the foot's "
+    cap = p.forefoot_cap_mm
+    if p.surface == "designed" and p.forefoot_sides_mm:   # as build() caps it, where no side was found to report
+        cap = max(cap, p.forefoot_sides_mm)
+    return (f"the top no more than {cap:g} mm above the base from {p.forefoot_full_at:.0%} of the foot's "
             f"length (drawn down to it from {p.forefoot_from:.0%}): no lip where the ball spreads standing")
 
 
