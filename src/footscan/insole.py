@@ -414,7 +414,10 @@ CEILING_SLOPE = 1.0         # past the foot's edge the ceiling rises this many m
 CEILING_SLOPE_HEEL = 4.0    # ...and this steeply round the heel, where the cup's wall stands beside the heel (the
                             # "scan" surface's wall rises 12 mm over 2.5 mm: about 5)
 EDGE_MISS_MM = 1.0          # missed rays this close to the foot's outline graze its side (_edge_misses), not a gap
-HEEL_HUG_MM = 2.5           # the designed cup may stand this far above the scanned heel's side, at the outline (_heel_hug)
+HEEL_HUG_MM = 3.0           # the designed cup may stand this far above the scanned heel's side, at the outline (_heel_hug):
+                            # 2.5 left the outer rim 9.5 mm at 275 mm (10.3 at 280), right sole-up scan
+                            # LIDAR_nwb_relaxed_R_20261027-151404-2349, standard; 3.0: 10.0, the top at most 2.4 mm above
+                            # the scanned heel and 3.4% of the heel 1 mm or more above it (2.5: 1.9 mm, 2.2%; cloud, 9 Dec 2026)
 HEEL_HUG_BAND_MM = 6.0      # ...fading to none this far in from the outline's edge
 SEEN_SPECK_MM2 = 4.0        # unseen patches of sole smaller than this (16 grid cells) are the scan's speckle: seen
 CUP_SMOOTH_MM = 4.0         # "smoothed": the heel's outline at the cup's height is rounded off over this radius
