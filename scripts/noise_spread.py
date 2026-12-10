@@ -75,9 +75,11 @@ def roughness(foot_mesh, foot: str) -> float:
     return round(float(np.std((H - smooth)[deep])), 3)
 
 
-def to_capture(foot_mesh, yaw_deg: float):
-    """A foot-frame mesh back as the iPhone app hands a sole-up scan over (synth.sole_up_capture)."""
-    return synth.sole_up_capture(foot_mesh, yaw_deg=yaw_deg)
+def to_capture(foot_mesh, foot: str, yaw_deg: float):
+    """A foot-frame mesh (plantar.run's: y toward the inner side) back as the iPhone app hands a sole-up scan over
+    (synth.sole_up_capture, whose shapes have y toward the foot's own left: a left foot is mirrored first, or it
+    came back as a right foot's shape and its arch support was looked for on its outer side)."""
+    return synth.sole_up_capture(insole.output_frame(foot_mesh, foot), yaw_deg=yaw_deg)
 
 
 def make(geometry, foot: str, up: str, kind: str, length: float):
@@ -139,7 +141,7 @@ def main(argv=None) -> int:
 
     if a.synthetic:
         foot, up, kind, label = "right", "y", "sole_up", "SYNTHETIC curved foot"
-        geometry = to_capture(synth.curved_foot("right"), 63.0)
+        geometry = synth.sole_up_capture(synth.curved_foot("right"), yaw_deg=63.0)
     elif a.scan:
         s = rep.scan_from(a.scan, a.foot, a.kind, a.up)
         foot, up, kind, label = s.foot, s.up, s.kind, s.label
@@ -153,7 +155,7 @@ def main(argv=None) -> int:
     # the scan's own foot, prepared once, handed over again as a sole-up scan: the copies below start from it, so
     # the base insole is made the same way they are
     fine = synth.refined(fm)
-    base = make(to_capture(fine, 63.0), foot, "y", "sole_up", a.length)
+    base = make(to_capture(fine, foot, 63.0), foot, "y", "sole_up", a.length)
     result = dict(scan=label, foot=foot, length_mm=a.length, roughness_mm=dict(scan=roughness(fm, foot)),
                   base=dict(arch_mm=(base.report.get("arch_fill") or {}).get("max_mm"),
                             rims_mm=base.report.get("heel_cup_rim_mm")), rows=[])
@@ -162,13 +164,16 @@ def main(argv=None) -> int:
     if DETAIL:
         result["base"]["detail"] = detail(base)
         print(f"    {result['base']['detail']}", flush=True)
+    # the base against the insole made from the scan file as it is (Make insole's): what handing the prepared foot
+    # over again changes by itself
+    result["rows"].append(row("the scan file itself (not a copy)", base, make(geometry, foot, up, kind, a.length)))
     for t in (a.turns if "turn" in only else []):
-        result["rows"].append(row(f"turned {t:g} deg", base, make(to_capture(fine, 63.0 + t), foot, "y", "sole_up",
+        result["rows"].append(row(f"turned {t:g} deg", base, make(to_capture(fine, foot, 63.0 + t), foot, "y", "sole_up",
                                                                  a.length)))
     L = float(fine.vertices[:, 0].max())
     for c in (a.cut if "front" in only else []):
         cut = fine.slice_plane([L - c, 0.0, 0.0], [-1.0, 0.0, 0.0], cap=True)   # closed flat, as synth.cut_ends
-        result["rows"].append(row(f"front cut {c:g} mm", base, make(to_capture(cut, 63.0), foot, "y", "sole_up",
+        result["rows"].append(row(f"front cut {c:g} mm", base, make(to_capture(cut, foot, 63.0), foot, "y", "sole_up",
                                                                     a.length)))
     for sg in (a.sigma if "noise" in only else []):
         noisy0 = synth.speckle(fine, sg, grain_mm=a.grain, seed=0)
@@ -178,7 +183,7 @@ def main(argv=None) -> int:
         for seed in range(a.seeds):
             noisy = noisy0 if seed == 0 else synth.speckle(fine, sg, grain_mm=a.grain, seed=seed)
             result["rows"].append(row(f"noise {sg:g} mm seed {seed}", base,
-                                      make(to_capture(noisy, 63.0 + 17 * seed), foot, "y", "sole_up", a.length)))
+                                      make(to_capture(noisy, foot, 63.0 + 17 * seed), foot, "y", "sole_up", a.length)))
     n = len(result["rows"])
     k = sum(r["within_target"] for r in result["rows"])
     print(f"{k} of {n} copies within the {rep.TARGET_MM:g} mm target (all SYNTHETIC changes to {label}).")
