@@ -33,25 +33,37 @@ def test_a_scan_turned_on_the_mat_is_within_the_target_and_the_result_says_it_is
     assert r["roughness_mm"]["scan"] < 0.5
 
 
-def test_a_copy_that_cant_be_made_is_reported_and_the_run_goes_on(tmp_path, monkeypatch, capsys):
-    from footscan.insole import InsoleError
+def _turned_copy_raises(monkeypatch, err):
+    """make() raises ``err`` for the turned copy only (picked by its mesh, not by the order of the calls)."""
+    from footscan import insole_repeat
 
-    real, calls = ns.make, []
+    real_make, real_moved, turned = ns.make, insole_repeat.moved, []
 
-    def make(*a, **k):
-        calls.append(1)
-        if len(calls) == 3:   # the base and the scan file itself are made; the first turned copy is refused
-            raise InsoleError("refused like a real scan")
-        return real(*a, **k)
+    def moved(*a, **k):
+        m = real_moved(*a, **k)
+        turned.append(m)
+        return m
 
+    def make(geometry, *a, **k):
+        if any(geometry is m for m in turned):
+            raise err
+        return real_make(geometry, *a, **k)
+
+    monkeypatch.setattr(insole_repeat, "moved", moved)
     monkeypatch.setattr(ns, "make", make)
+
+
+def test_a_copy_the_studio_would_refuse_is_reported_and_the_run_goes_on(tmp_path, monkeypatch, capsys):
+    from footscan.recon.plantar import PlantarError
+
+    _turned_copy_raises(monkeypatch, PlantarError("almost no surface near the floor"))
     out = tmp_path / "spread.json"
-    assert ns.main(["--synthetic", "--only", "turn", "--turns", "40", "-25", "--json", str(out)]) == 0
+    assert ns.main(["--synthetic", "--only", "turn", "--turns", "40", "--json", str(out)]) == 0
     rows = json.loads(out.read_text())["rows"]
-    assert rows[1] == dict(change="turned 40 deg", within_target=None, error="InsoleError: refused like a real scan")
-    assert rows[2]["within_target"] is True
+    assert rows[1] == dict(change="turned 40 deg", within_target=None,
+                           error="PlantarError: almost no surface near the floor")
     # the scan file itself is a baseline, not a copy
-    assert "1 of 2 copies within the 1 mm target, 1 not measured" in capsys.readouterr().out
+    assert "0 of 1 copies within the 1 mm target, 1 not measured" in capsys.readouterr().out
 
 
 def test_synthetic_takes_no_scan_or_foot(capsys):
@@ -65,14 +77,6 @@ def test_synthetic_takes_no_scan_or_foot(capsys):
 def test_a_fault_in_the_code_is_raised_not_reported_as_a_refused_copy(monkeypatch):
     import pytest
 
-    real, calls = ns.make, []
-
-    def make(*a, **k):
-        calls.append(1)
-        if len(calls) == 3:
-            raise ValueError("operands could not be broadcast")
-        return real(*a, **k)
-
-    monkeypatch.setattr(ns, "make", make)
+    _turned_copy_raises(monkeypatch, ValueError("operands could not be broadcast"))
     with pytest.raises(ValueError, match="broadcast"):
         ns.main(["--synthetic", "--only", "turn", "--turns", "40"])

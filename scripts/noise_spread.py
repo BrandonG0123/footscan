@@ -72,7 +72,7 @@ def roughness(foot_mesh, foot: str) -> float:
     seen = inside & (S == 1) & np.isfinite(H)
     deep = seen & (ndimage.distance_transform_edt(inside) * g >= ROUGH_IN_MM)
     if deep.sum() < 100:
-        return float("nan")
+        return None   # too little sole seen deep inside to say (None, not NaN: the JSON stays strict)
     Hs = np.where(seen, H, 0.0)
     w = ndimage.gaussian_filter(seen.astype(float), ROUGH_SIGMA_MM / g)
     smooth = ndimage.gaussian_filter(Hs, ROUGH_SIGMA_MM / g) / np.maximum(w, 1e-6)
@@ -99,13 +99,15 @@ BASELINES = ("the scan file itself (not a copy)", "handed over again (the front 
 
 
 def refused(err: Exception) -> bool:
-    """A copy the studio would refuse (InsoleError, foot_prep's FootPrepError and RolledForefootError), or two insoles
-    too far apart to line up (insole_repeat.compare): what a changed copy may meet. Anything else is a fault in the
-    code and is raised, not reported as a copy that couldn't be made."""
+    """A copy the studio would refuse (the insole's, the preparation's, the foot frame's and the sole's own refusals,
+    the scale's), or two insoles too far apart to line up (insole_repeat.TooFarApart): what a changed copy may meet.
+    Anything else is a fault in the code and is raised, not reported as a copy that couldn't be made."""
+    from footscan.frame import FrameError
     from footscan.insole import InsoleError
+    from footscan.recon.scale import ScaleError
 
-    return (isinstance(err, (InsoleError, foot_prep.FootPrepError))
-            or (type(err) is ValueError and str(err).startswith("the two insoles hardly overlap")))
+    return isinstance(err, (InsoleError, foot_prep.FootPrepError, plantar.PlantarError, FrameError, ScaleError,
+                            rep.TooFarApart))
 
 
 def attempt(label: str, base, build) -> dict:
@@ -231,14 +233,20 @@ def main(argv=None) -> int:
 
         result["rows"].append(attempt(BASELINES[1], base, handed_over))
         again = made.get("again")
-        if again is None:
-            print("  front cuts: left out (the foot handed over again made no insole)", flush=True)
         L = float(fm.vertices[:, 0].max())
-        for c in (a.cut if again is not None else []):
+        for c in a.cut:
+            label_c = f"front cut {c:g} mm (against handed over again)"
+            why = ("the foot handed over again made no insole" if again is None
+                   else f"more than a third of the foot's {L:.0f} mm" if not 0 < c < L / 3 else None)
+            if why:
+                print(f"  {label_c}: not measured ({why})", flush=True)
+                result["rows"].append(dict(change=label_c, within_target=None, error=why))
+                continue
+
             def cut_copy(c=c):
                 cut = synth.refined(fm.slice_plane([L - c, 0.0, 0.0], [-1.0, 0.0, 0.0], cap=True))
                 return make(to_capture(cut, foot, 63.0), foot, "y", "sole_up", a.length)
-            result["rows"].append(attempt(f"front cut {c:g} mm (against handed over again)", again, cut_copy))
+            result["rows"].append(attempt(label_c, again, cut_copy))
     copies = [r for r in result["rows"] if r["change"] not in BASELINES]
     k = sum(r["within_target"] is True for r in copies)
     lost = sum(r["within_target"] is None for r in copies)
@@ -249,7 +257,10 @@ def main(argv=None) -> int:
         print(f"No copies were made of {label}.")
     for r in result["rows"]:
         if r["change"] in BASELINES and r["within_target"] is not True:
-            print(f"BASELINE NOT WITHIN THE TARGET: {r['change']}: the rows measured against it say less.")
+            state = "NOT MEASURED" if r["within_target"] is None else "NOT WITHIN THE TARGET"
+            then = (": the front cuts are measured against it and say less" if r["change"] == BASELINES[1]
+                    else ": the scan's triangles, split for the noise, changed its insole by themselves")
+            print(f"BASELINE {state}: {r['change']}{then}.")
     if a.json:
         Path(a.json).parent.mkdir(parents=True, exist_ok=True)
         Path(a.json).write_text(json.dumps(result, indent=2), encoding="utf-8")
