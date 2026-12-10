@@ -778,7 +778,7 @@ Measured 10 Dec 2026 on main 9c9c057 (the 9 Dec "medium" shape, PR #75 and
 
 - Right sole-up scan `LIDAR_nwb_relaxed_R_20261027-151404-2349` (rims 11.9
   inner / 12.0 back / 10.0 outer, arch support 9.93 mm above the base):
-  turned 25 and 40 degrees, nothing moved. Front cut 5, 10 and 16 mm short:
+  turned -25 and 40 degrees, nothing moved. Front cut 5, 10 and 16 mm short:
   within 1 mm (arch 0.04 mm at most, outer rim 0.4 mm); the top 95% within
   0.31-0.85 mm, largest 1.7, 3.0 and 4.4 mm. What is placed at a share of the
   scanned length (the arch wall's end, the ball's raised sides from 62%) moves

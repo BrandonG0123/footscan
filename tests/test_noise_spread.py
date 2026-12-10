@@ -25,7 +25,37 @@ def test_a_scan_turned_on_the_mat_is_within_the_target_and_the_result_says_it_is
     assert ns.main(["--synthetic", "--only", "turn", "--turns", "40", "--json", str(out)]) == 0
     r = json.loads(out.read_text())
     assert [row["change"] for row in r["rows"]] == ["the scan file itself (not a copy)", "turned 40 deg"]
+    text = capsys.readouterr().out
+    assert "Every change below is SYNTHETIC" in text
+    assert "1 of 1 copies within the 1 mm target (all SYNTHETIC changes to SYNTHETIC curved foot)" in text
     assert all(row["within_target"] for row in r["rows"])
     assert r["roughness_mm"]["scan"] < 0.5
-    text = capsys.readouterr().out
-    assert "Every change below is SYNTHETIC" in text and "(all SYNTHETIC changes to SYNTHETIC curved foot)" in text
+
+
+def test_a_copy_that_cant_be_made_is_reported_and_the_run_goes_on(tmp_path, monkeypatch, capsys):
+    from footscan.insole import InsoleError
+
+    real, calls = ns.make, []
+
+    def make(*a, **k):
+        calls.append(1)
+        if len(calls) == 3:   # the base and the scan file itself are made; the first turned copy is refused
+            raise InsoleError("refused like a real scan")
+        return real(*a, **k)
+
+    monkeypatch.setattr(ns, "make", make)
+    out = tmp_path / "spread.json"
+    assert ns.main(["--synthetic", "--only", "turn", "--turns", "40", "-25", "--json", str(out)]) == 0
+    rows = json.loads(out.read_text())["rows"]
+    assert rows[1] == dict(change="turned 40 deg", within_target=None, error="InsoleError: refused like a real scan")
+    assert rows[2]["within_target"] is True
+    # the scan file itself is a baseline, not a copy
+    assert "1 of 2 copies within the 1 mm target, 1 not measured" in capsys.readouterr().out
+
+
+def test_synthetic_takes_no_scan_or_foot(capsys):
+    import pytest
+
+    with pytest.raises(SystemExit):
+        ns.main(["--synthetic", "--foot", "left"])
+    assert "--synthetic makes its own right sole-up foot" in capsys.readouterr().err

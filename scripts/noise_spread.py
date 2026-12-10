@@ -10,10 +10,12 @@ the same question of one scan and copies of it changed in known ways:
   to ``--grain`` mm across, scaled to ``--sigma`` mm), ``--seeds`` times;
 - ``turn``: the same model turned on the mat (insole_repeat.moved), no change to its shape: what the processing
   adds by itself;
-- ``front``: the prepared foot's front end cut off ``--cut`` mm and closed flat, as when the phone misses the toe
-  tips (synth.cut_ends), then handed over again as a sole-up scan: the insole is sized by the shoe, so only the
-  zones measured along the foot can move. Handing a prepared foot over again can change it by itself (a flawed
-  scan more than a good one), so these are compared with the uncut foot handed over again, and that row is shown.
+- ``front`` (sole-up scans only): the prepared foot's front end cut off ``--cut`` mm by a plane across the foot
+  (trimesh's slice_plane, its cut capped flat where the mesh around it is closed), as when the phone misses the
+  toe tips, then handed over again as a sole-up scan: the insole is sized by the shoe, so only the zones measured
+  along the foot can move. Handing a prepared foot over again can change it by itself (a flawed scan more than a
+  good one), so these are compared with the uncut foot handed over again, and that row is shown. Another kind of
+  scan would come back through the sole-up preparation instead of its own, so its front isn't cut.
 
 It also says how rough the scan's own sole is (``roughness``): the scanned sole's height less the same smoothed over
 ROUGH_SIGMA_MM, over the sole the scan saw 5 mm or more in from the foot's edge (standard deviation, mm), and the
@@ -93,6 +95,21 @@ def make(geometry, foot: str, up: str, kind: str, length: float):
     return ins
 
 
+BASELINES = ("the scan file itself (not a copy)", "handed over again (the front cuts' base)")   # not counted as copies
+
+
+def attempt(label: str, base, build) -> dict:
+    """``row`` for the insole ``build()`` makes, or, where that copy can't be made or compared (refused like a real
+    scan would be, or too far off to line up), a row that says so, and the run goes on."""
+    from footscan.insole import InsoleError
+
+    try:
+        return row(label, base, build())
+    except (InsoleError, ValueError, RuntimeError) as err:   # FootPrepError and RolledForefootError are ValueErrors
+        print(f"  {label}: not measured ({type(err).__name__}: {err})", flush=True)
+        return dict(change=label, within_target=None, error=f"{type(err).__name__}: {err}")
+
+
 def row(label: str, base, other) -> dict:
     c = rep.compare(base, other)
     out = dict(change=label, within_target=c["within_target"], arch_support_mm=c["arch_support_mm"]["difference"],
@@ -142,6 +159,8 @@ def main(argv=None) -> int:
     only = set(a.only or ["turn", "front", "noise"])
 
     if a.synthetic:
+        if a.scan or a.foot or a.kind or a.up:
+            ap.error("--synthetic makes its own right sole-up foot: give no scan, --foot, --kind or --up with it")
         foot, up, kind, label = "right", "y", "sole_up", "SYNTHETIC curved foot"
         geometry = synth.sole_up_capture(synth.curved_foot("right"), yaw_deg=63.0)
     elif a.scan:
@@ -170,10 +189,10 @@ def main(argv=None) -> int:
         print(f"    {result['base']['detail']}", flush=True)
     # the base against the insole made from the scan file as it is (Make insole's): splitting the triangles should
     # change nothing
-    result["rows"].append(row("the scan file itself (not a copy)", base, make(geometry, foot, up, kind, a.length)))
+    result["rows"].append(attempt(BASELINES[0], base, lambda: make(geometry, foot, up, kind, a.length)))
     for t in (a.turns if "turn" in only else []):
-        result["rows"].append(row(f"turned {t:g} deg", base, make(rep.moved(fine, turn_deg=t, up=up), foot, up, kind,
-                                                                 a.length)))
+        result["rows"].append(attempt(f"turned {t:g} deg", base,
+                                      lambda: make(rep.moved(fine, turn_deg=t, up=up), foot, up, kind, a.length)))
     for sg in (a.sigma if "noise" in only else []):
         for seed in range(a.seeds):
             noisy = synth.speckle(fine, sg, grain_mm=a.grain, seed=seed)
@@ -181,21 +200,27 @@ def main(argv=None) -> int:
                 result["roughness_mm"][f"sigma {sg:g}"] = roughness(foot_frame(noisy, foot, up, kind), foot)
                 print(f"  roughness with SYNTHETIC noise sigma {sg:g} mm: "
                       f"{result['roughness_mm'][f'sigma {sg:g}']} mm", flush=True)
-            result["rows"].append(row(f"noise {sg:g} mm seed {seed}", base, make(noisy, foot, up, kind, a.length)))
-    if "front" in only and a.cut:
+            result["rows"].append(attempt(f"noise {sg:g} mm seed {seed}", base,
+                                          lambda: make(noisy, foot, up, kind, a.length)))
+    if "front" in only and a.cut and kind != "sole_up":
+        print(f"  front cuts: left out (a {kind} scan would come back through the sole-up preparation)", flush=True)
+    elif "front" in only and a.cut:
         # the front is cut in the foot's own frame (x from heel to toes), so the prepared foot is handed over again as
         # a sole-up scan; the cut copies are compared with that, not with the base (handing over again can change a
         # scan by itself: its own row says how much)
         again = make(to_capture(fm, foot, 63.0), foot, "y", "sole_up", a.length)
-        result["rows"].append(row("handed over again (the front cuts' base)", base, again))
+        result["rows"].append(row(BASELINES[1], base, again))
         L = float(fm.vertices[:, 0].max())
         for c in a.cut:
-            cut = synth.refined(fm.slice_plane([L - c, 0.0, 0.0], [-1.0, 0.0, 0.0], cap=True))   # closed flat
-            result["rows"].append(row(f"front cut {c:g} mm (against handed over again)", again,
-                                      make(to_capture(cut, foot, 63.0), foot, "y", "sole_up", a.length)))
-    n = len(result["rows"])
-    k = sum(r["within_target"] for r in result["rows"])
-    print(f"{k} of {n} copies within the {rep.TARGET_MM:g} mm target (all SYNTHETIC changes to {label}).")
+            def cut_copy(c=c):
+                cut = synth.refined(fm.slice_plane([L - c, 0.0, 0.0], [-1.0, 0.0, 0.0], cap=True))
+                return make(to_capture(cut, foot, 63.0), foot, "y", "sole_up", a.length)
+            result["rows"].append(attempt(f"front cut {c:g} mm (against handed over again)", again, cut_copy))
+    copies = [r for r in result["rows"] if r["change"] not in BASELINES]
+    k = sum(r["within_target"] is True for r in copies)
+    lost = sum(r["within_target"] is None for r in copies)
+    print(f"{k} of {len(copies)} copies within the {rep.TARGET_MM:g} mm target"
+          + (f", {lost} not measured" if lost else "") + f" (all SYNTHETIC changes to {label}).")
     if a.json:
         Path(a.json).parent.mkdir(parents=True, exist_ok=True)
         Path(a.json).write_text(json.dumps(result, indent=2), encoding="utf-8")
