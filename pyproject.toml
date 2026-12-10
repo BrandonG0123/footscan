@@ -7,8 +7,10 @@ dependencies = ["numpy", "scipy", "trimesh"]
 
 [project.optional-dependencies]
 # Phase 2 reconstruction: COLMAP (structure from motion), MeshLab (surface
-# operations), Manifold (exact CSG for the calibration object), OpenCV.
-recon = ["opencv-python-headless", "pycolmap", "pymeshlab", "manifold3d", "rtree", "shapely"]
+# operations), Manifold (exact CSG: the calibration object, the insole and clog solids), OpenCV.
+# manifold3d below 4: 4.0.0 (9 Dec 2026) dropped CrossSection's FillRule, which the insole, clog, Bambu project
+# and scan preparation build their solids with, so a fresh install made no insole at all
+recon = ["opencv-python-headless", "pycolmap", "pymeshlab", "manifold3d<4", "rtree", "shapely"]
 dev = ["pytest", "opencv-python-headless", "pymupdf", "embreex"]  # embreex: ray casting for synthetic test scenes
 second-look = ["anthropic"]  # scripts/second_look_eval.py: does a Claude look at a scan catch what the checks miss?
 

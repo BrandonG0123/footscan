@@ -57,6 +57,10 @@ GRID_MM = 1.0
 DEFAULT_LENGTH_MM = 275.0
 
 
+class TooFarApart(ValueError):
+    """compare: the two insoles hardly overlap once lined up, so there is nothing to compare."""
+
+
 @dataclass(frozen=True)
 class Scan:
     """One scan as Make insole reads it: the mesh file, which foot, what kind of scan, which axis is up."""
@@ -217,7 +221,7 @@ def compare(a, b) -> dict:
     ok = np.isfinite(za) & np.isfinite(zb)
     d = zb[ok] - za[ok]
     if len(d) < 200:
-        raise ValueError("the two insoles hardly overlap once lined up")
+        raise TooFarApart("the two insoles hardly overlap once lined up")
 
     def arch(ins):
         f = ins.report.get("arch_fill") or {}
