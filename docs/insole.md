@@ -757,6 +757,53 @@ side, 514aa35) with the standard build, 280 mm:
   measure of repeat scans, which need three sole-up scans of one foot in a
   row.
 
+### Copies of one scan with known changes (`scripts/noise_spread.py`)
+
+Until there are three sole-up scans of one foot in a row, the same question
+can be asked of one scan and copies of it changed in known ways, each made
+into an insole as Make insole makes it (275 mm, designed top, standard build)
+and compared with the first: SYNTHETIC noise on the scan as the app sent it
+(`synth.speckle`: offsets along the surface, blurred to 2 mm across), the
+scan turned on the mat, and the foot's front cut off and closed flat, as when
+the phone misses the toe tips. Every copy is SYNTHETIC; the scan file is only
+read.
+
+```bash
+.venv/bin/python scripts/noise_spread.py data/captures/<id> --sigma 0.25 0.5 1.0 --seeds 3 [--detail] [--json out.json]
+.venv/bin/python scripts/noise_spread.py --synthetic     # tests/synth.py's curved foot
+```
+
+Measured 10 Dec 2026 on main 9c9c057 (the 9 Dec "medium" shape, PR #75 and
+#76), on the owner's Mac:
+
+- Right sole-up scan `LIDAR_nwb_relaxed_R_20261027-151404-2349` (rims 11.9
+  inner / 12.0 back / 10.0 outer, arch support 9.93 mm above the base):
+  turned 25 and 40 degrees, nothing moved. Front cut 5, 10 and 16 mm short:
+  within 1 mm (arch 0.04 mm at most, outer rim 0.4 mm); the top 95% within
+  0.31-0.85 mm, largest 1.7, 3.0 and 4.4 mm. What is placed at a share of the
+  scanned length (the arch wall's end, the ball's raised sides from 62%) moves
+  back with a short front: 16 mm short is about 10 mm at the ball.
+  Noise 0.25 mm: arch 0.21-0.78 mm, outer rim 0.3, 0.4 and 1.3 mm (one copy
+  out); 0.5 mm: outer rim 1.3, 1.3 and 1.8 mm (all out, arch under 0.7 mm);
+  1 mm: outer rim 1.1, 3.6 and 0.8 mm. The outer heel rim is the weak spot:
+  it stands on the scanned heel's side plus the hug (`HEEL_HUG_MM`), and the
+  noise mostly lifts it (to 11.1-11.8 mm), once dropping it to 6.4 mm.
+- Left sole-up scan `..._L_20261027-151404-89df` (refused on arrival; rims
+  8.0 inner / 12.0 / 11.9, arch support 18.14 mm): noise 0.25 and 0.5 mm put
+  the arch support 1.6-2.1 mm and the inner rim 0.8-2.1 mm out in 5 of 6
+  copies. Its front cuts were made from the prepared foot handed over again,
+  which by itself read it 252.8 mm long instead of 221.7: a flawed scan's
+  front-cut rows say little.
+- The SYNTHETIC curved foot (`--synthetic`, cloud): front cut up to 16 mm,
+  arch 0.06 mm and rims 0.1 mm at most; noise 0.25 mm all within, 0.5 and
+  1 mm a heel rim 1.5-3.1 mm out in 4 of 6.
+
+How rough each copy's sole reads (`roughness`, the sole less itself smoothed
+over 3 mm) is printed beside each noise level, but it does not rise steadily
+with the noise added (2349: 0.22 mm as scanned, 0.29, 0.23 and 0.25 mm at
+0.25, 0.5 and 1 mm), so it can't yet say which noise level a real repeat scan
+matches. Only repeat scans can.
+
 ## How the shape is made
 
 The bottom of the foot is the input that matters: the insole's top surface
