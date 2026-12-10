@@ -44,6 +44,13 @@ VIEW_MM_PER_PX = 0.3
 # out by forefoot_full_at, 72%) and across (inner/outer half of the foot there). A shoe's or the
 # generic outline runs past the toes, so shares of the insole's length would slide the midfoot into the forefoot
 MIN_ZONE_POINTS = 200       # a zone with fewer grid points (mm2) under the sole than this isn't measured
+MIN_EDGE_POINTS = 100       # a zone's edge band with fewer points (mm2) over the insole's bed outline isn't measured
+BED_MM = 0.6                # the insole's underside this low or lower is standing on the bed: its outline in the shoe
+EDGE_DESIGNED_MM = 4.0      # the generator thins the base and rounds the top this close to the outline on purpose
+                            # (insole.InsoleParams edge_bevel_mm and edge_roll_mm, both 4 mm): the edge isn't judged there
+CEILING_TOL_MM = 1.0        # with a ceiling (zones edge_rise_mm), the top within this of it counts as reaching it
+                            # (the designed top sits relief_mm, 1 mm, under what it follows)
+EDGE_AT_OUTLINE_SHARE = 0.75  # a zone's rim this much or more at or past the outline is the shoe's limit, not measured
 ZONES = (("heel", 0.00, 0.22, None), ("midfoot_inner", 0.22, 0.62, "inner"), ("midfoot_outer", 0.22, 0.62, "outer"),
          ("ball", 0.62, 0.80, None))
 ZONE_LABELS = dict(heel="heel", midfoot_inner="inner midfoot (arch)", midfoot_outer="outer midfoot", ball="ball")
@@ -99,14 +106,18 @@ def _first_hit(mesh, X, Y, from_z: float, dz: float) -> np.ndarray:
 
 def grid(mesh, sole=None, step: float = GRID_MM) -> dict:
     """The insole's top (looking down) and the sole's underside (looking up) on one grid over the insole: X, Y,
-    top, sole, gap = sole - top (nan where either is missing)."""
+    top, sole, gap = sole - top (nan where either is missing), and bed: where the insole's underside stands on the
+    printer bed (within BED_MM of it), which is its outline in the shoe (the arch wall leans out past it higher up)."""
     lo, hi = mesh.bounds
     xs = np.arange(np.floor(lo[0]), hi[0] + step, step)
     ys = np.arange(np.floor(lo[1]), hi[1] + step, step)
     X, Y = np.meshgrid(xs, ys)
     top = _first_hit(mesh, X, Y, hi[2] + 50.0, -1.0)
     under = _first_hit(sole, X, Y, -50.0, 1.0) if sole is not None else np.full(X.shape, np.nan)
-    return dict(X=X, Y=Y, xs=xs, ys=ys, top=top, sole=under, gap=under - top)
+    bottom = _first_hit(mesh, X, Y, lo[2] - 50.0, 1.0)
+    with np.errstate(invalid="ignore"):
+        bed = np.isfinite(bottom) & (bottom <= lo[2] + BED_MM)
+    return dict(X=X, Y=Y, xs=xs, ys=ys, top=top, sole=under, gap=under - top, bed=bed, step=float(step))
 
 
 def _span(g: dict, along=None) -> tuple[float, float]:
@@ -118,19 +129,44 @@ def _span(g: dict, along=None) -> tuple[float, float]:
     return float(g["X"][ok].min()), float(g["X"][ok].max())
 
 
-def zones(g: dict, foot: str, along=None, gap_mm: float = GAP_MM) -> dict:
+def zones(g: dict, foot: str, along=None, gap_mm: float = GAP_MM, edge_rise_mm: dict | None = None) -> dict:
     """Per zone (ZONES, shares of ``along``: _span): how much of it the scanned sole is over (``points``, one per
     mm2), and of that, the share where the gap is over ``gap_mm`` (``off``), over FAR_MM or ``gap_mm`` if more
     (``far``: the contact map's red), the share pressing
     in (top PRESS_MM or more above the sole), the median gap. Only points EDGE_IN_MM or more inside the footprint
     (where the sole is over the insole) count, so the sides' natural curve doesn't. Inner/outer: which side of the
     footprint's middle at that x (each x on the grid has its own). A zone with fewer than MIN_ZONE_POINTS gets
-    ``points`` alone: not measured."""
+    ``points`` alone: not measured.
+
+    Each zone also gets ``edge``: the rim left out above (the foot's footprint, holes in the scan filled, within
+    EDGE_IN_MM of its edge, where the foot curves up its sides), judged only where it is over the insole's outline on
+    the bed (``g["bed"]``) and more than EDGE_DESIGNED_MM inside it, past the bevel the generator puts there on
+    purpose. ``off`` there is the share more than ``gap_mm`` under the sole. The snug 28 Oct first print comes up the
+    forefoot's sides; the shoe-shaped prints are flat there (see docs/review-rejections.md for scan 2349's numbers).
+    Under MIN_EDGE_POINTS judged: ``points`` alone, plus ``outside``: True when the rim was seen and at least
+    EDGE_AT_OUTLINE_SHARE of it lies past the insole's outline or within its designed bevel (a foot as wide as the
+    shoe there, or wider: the shoe's limit, not the insole's). Points of the rim with no sole seen (a filled hole in
+    the scan) aren't judged. Distances use the grid's own step (``g["step"]``).
+
+    ``edge_rise_mm`` (zone -> mm, or one number for every zone): in that zone the edge only has to come up this far
+    above the top along the foot's middle (the base there, per x column): where the sole stands higher, the edge
+    counts as met once the top is within CEILING_TOL_MM of that ceiling. Brandon,
+    9 Dec 2026: the ball's sides come up no more than the stock insole's 5.3 mm, because the unloaded scan's ball
+    edges (8.6-9.0 mm on scan 2349) spread flat under weight and a ridge there would sit under the big toe's joint."""
     from scipy import ndimage
 
     X, Y, gap = g["X"], g["Y"], g["gap"]
+    step = float(g.get("step", GRID_MM))
     has = np.isfinite(gap)
-    core = ndimage.binary_erosion(has, iterations=max(1, int(round(EDGE_IN_MM / GRID_MM))))
+    core = ndimage.binary_erosion(has, iterations=max(1, int(round(EDGE_IN_MM / step))))
+    # the foot's rim: a hole in the scanned sole isn't an edge of the foot (filled); distance to the nearest point
+    # off the footprint, so the rim is EDGE_IN_MM wide whichever way the edge runs across the grid; the grid padded
+    # with a ring off the footprint, so a foot running past the insole's bounds has its rim there (past the outline)
+    pad = lambda a: np.pad(a, 1, constant_values=False)  # noqa: E731
+    foot_print = ndimage.binary_fill_holes(np.isfinite(g["sole"]))
+    rim_band = foot_print & (ndimage.distance_transform_edt(pad(foot_print))[1:-1, 1:-1] * step <= EDGE_IN_MM)
+    judged = rim_band & (ndimage.distance_transform_edt(pad(g["bed"]))[1:-1, 1:-1] * step > EDGE_DESIGNED_MM)
+    seen = np.isfinite(gap)   # a filled hole in the scan is part of the rim, but with no sole seen it isn't judged
     x0, x1 = _span(g, along)
     length = x1 - x0
     # the footprint's middle at each x (column), so inner and outer split along the foot, not along y = 0
@@ -141,16 +177,46 @@ def zones(g: dict, foot: str, along=None, gap_mm: float = GAP_MM) -> dict:
             mid[j] = 0.5 * (ys.min() + ys.max())
     s = inner_sign(foot)
     out = {}
+    with np.errstate(invalid="ignore"):
+        inner = (Y - mid[None, :]) * s > 0
+        apart = gap > gap_mm
+    # how far each zone's edge has to come up: a number applies to every zone, a dict per zone
+    rises = ({z[0]: float(edge_rise_mm) for z in ZONES} if isinstance(edge_rise_mm, (int, float))
+             else {k: float(v) for k, v in (edge_rise_mm or {}).items()})
+    base_col = np.full(X.shape[1], np.nan)
+    if rises:
+        near_middle = np.isfinite(g["top"]) & (np.abs(Y - mid[None, :]) <= 10.0)
+        for j in range(X.shape[1]):
+            t = g["top"][near_middle[:, j], j]
+            if len(t):
+                base_col[j] = np.median(t)
     for name, a, b, side in ZONES:
-        sel = core & (X >= x0 + a * length) & (X < x0 + b * length)
+        sel = (X >= x0 + a * length) & (X < x0 + b * length)
         if side is not None:
-            inner = (Y - mid[None, :]) * s > 0
             sel &= inner if side == "inner" else ~inner
-        v = gap[sel]
+        v = gap[sel & core]
         out[name] = (dict(points=int(len(v)), off=round(float((v > gap_mm).mean()), 3),
                           far=round(float((v > max(FAR_MM, gap_mm)).mean()), 3), pressing=round(float((v <= -PRESS_MM).mean()), 3),
                           median_gap_mm=round(float(np.median(v)), 1))
                      if len(v) >= MIN_ZONE_POINTS else dict(points=int(len(v))))
+        e = apart[sel & judged & seen]
+        rise = rises.get(name)
+        if rise is not None:
+            # the base along the foot's middle, per x column (the base tapers and the arch's fill fades along the
+            # ball); the edge is off only where the sole is more than gap_mm above the top AND the top is more than
+            # CEILING_TOL_MM under the ceiling, so the gap allowance isn't stacked on the ceiling (a flat ball capped
+            # 3 mm up under a 9 mm edge must still be off)
+            ceiling = base_col[None, :] + float(rise)
+            with np.errstate(invalid="ignore"):
+                e = ((gap > gap_mm) & (ceiling - g["top"] > CEILING_TOL_MM))[sel & judged & seen]
+        if len(e) >= MIN_EDGE_POINTS:
+            out[name]["edge"] = dict(points=int(len(e)), off=round(float(e.mean()), 3))
+        else:
+            # at the outline only when the rim was seen and nearly all of it (EDGE_AT_OUTLINE_SHARE) lies at or past
+            # the outline: a few judged points all off the foot beside a bevel band are not "the shoe's limit"
+            at_outline = int((sel & rim_band & ~judged).sum())
+            out[name]["edge"] = dict(points=int(len(e)), outside=bool(
+                at_outline >= MIN_EDGE_POINTS and len(e) <= (1 - EDGE_AT_OUTLINE_SHARE) * (at_outline + len(e))))
     return out
 
 
@@ -342,11 +408,12 @@ def arch(mesh, g: dict, foot: str, sole=None, reference=None, along=None,
 # ---------------------------------------------------------------------------
 # all of it
 # ---------------------------------------------------------------------------
-def look(mesh, foot: str, sole=None, reference=None, along=None, gap_mm: float = GAP_MM) -> dict:
+def look(mesh, foot: str, sole=None, reference=None, along=None, gap_mm: float = GAP_MM,
+         edge_rise_mm: dict | None = None) -> dict:
     """Every picture and measure above for one insole (``mesh``, in its own frame), the ``sole`` placed beside it
     (insole.sole_in_place; None: pictures without the foot, no zones), an optional ``reference`` insole in the same
     frame, ``along``: the foot's own length (x from, x to; insole report "base_taper_x_mm") that zones and cuts are
-    shares of, and the "not touching" limit. Returns pictures (name -> RGB), the views' captions, the zones, the
+    shares of, the "not touching" limit, and how far each zone's edge has to come up (zones). Returns pictures (name -> RGB), the views' captions, the zones, the
     cuts, where the arch cut is, and the limit and length used."""
     g = grid(mesh, sole)
     pics = {f"view-{name}": img for name, _, img in views(mesh, foot)}
@@ -354,10 +421,11 @@ def look(mesh, foot: str, sole=None, reference=None, along=None, gap_mm: float =
     pics["sections"] = sec
     pics["arch"], arch_y = arch(mesh, g, foot, sole, reference, along, gap_mm)
     out = dict(pictures=pics, captions={f"view-{n}": w for n, w, _ in VIEWS}, cuts=cuts, arch_cut_y_mm=round(arch_y, 1),
-               gap_mm=gap_mm, along_mm=[round(float(v), 1) for v in along] if along is not None else None)
+               gap_mm=gap_mm, along_mm=[round(float(v), 1) for v in along] if along is not None else None,
+               edge_rise_mm=edge_rise_mm)
     if sole is not None:
         pics["contact"] = contact_map(g, foot, along=along, gap_mm=gap_mm)
-        out["zones"] = zones(g, foot, along, gap_mm)
+        out["zones"] = zones(g, foot, along, gap_mm, edge_rise_mm)
     return out
 
 

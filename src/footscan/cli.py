@@ -578,7 +578,8 @@ def cmd_look(args) -> int:
     reference = trimesh.load(args.reference, force="mesh") if args.reference else None
     spec = review.load_spec(Path(args.spec) if args.spec else None)
     along = report.get("base_taper_x_mm")
-    seen = look.look(mesh, foot, sole, reference, along=along, gap_mm=float(spec["contact_gap_mm"]))
+    seen = look.look(mesh, foot, sole, reference, along=along, gap_mm=float(spec["contact_gap_mm"]),
+                     edge_rise_mm=spec.get("contact_edge_rise_mm"))
     out = Path(args.out) if args.out else Path(f"{stem}-look")
     out.mkdir(parents=True, exist_ok=True)
     for name, img in seen.pop("pictures").items():

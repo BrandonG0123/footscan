@@ -113,9 +113,10 @@ def test_a_left_foots_arch_side_views_show_its_arch_side_too(made):
         # bigger or smaller (the extent's last bits differ); compare them over the size they share
         assert abs(r.shape[0] - l.shape[0]) <= 1 and abs(r.shape[1] - l.shape[1]) <= 1, name
         h, w = min(r.shape[0], l.shape[0]), min(r.shape[1], l.shape[1])
-        r, l = r[:h, :w], l[:h, :w]
-        assert (r == l[:, ::-1]).mean() > 0.98, name                          # the same outline, mirrored
-        assert (r != l[:, ::-1]).sum() < (r != l).sum() / 3, name             # and not the other side's
+        flipped, unflipped = l[:, ::-1][:h, :w], l[:h, :w]                   # mirrored first, then cropped: lined up
+        r = r[:h, :w]
+        assert (r == flipped).mean() > 0.98, name                             # the same outline, mirrored
+        assert (r != flipped).sum() < (r != unflipped).sum() / 3, name        # and not the other side's
 
 
 def test_the_not_touching_limit_is_the_one_asked_for(made):
@@ -257,3 +258,200 @@ def test_footscan_look_on_a_damaged_sole_file_draws_the_insole_alone_and_fails_a
     out = capsys.readouterr().out
     assert "couldn't be read" in out and "foot_contact: FLAG" in out
     assert (tmp_path / "right-insole-look" / "sections.png").is_file()
+
+
+def _sides_curving_up(sole, by_mm=4.0):
+    """The sole with its forefoot's sides (60-85% of its length, the outer 12 mm each side) curving up ``by_mm`` more
+    toward the edge, as scan 2349's do (its 6 Dec insole sits a median 6.8 mm under the ball's edge)."""
+    s = sole.copy()
+    v = s.vertices.copy()
+    x0, x1 = v[:, 0].min(), v[:, 0].max()
+    fore = (v[:, 0] > x0 + 0.60 * (x1 - x0)) & (v[:, 0] < x0 + 0.85 * (x1 - x0))
+    for k in np.unique(np.round(v[fore, 0])):
+        row = fore & (np.round(v[:, 0]) == k)
+        lo, hi = v[row, 1].min(), v[row, 1].max()
+        in_from = np.minimum(v[row, 1] - lo, hi - v[row, 1])
+        v[np.flatnonzero(row), 2] += by_mm * np.clip(1.0 - in_from / 12.0, 0.0, 1.0)
+    s.vertices = v
+    return s
+
+
+def test_a_forefoot_flat_under_a_foot_that_curves_up_its_sides_is_flagged_at_the_balls_edge(made):
+    ins, sole = made
+    assert _zones(ins.mesh, sole)["ball"]["edge"]["off"] <= SPEC["contact_edge_max_share"]
+    z = _zones(ins.mesh, _sides_curving_up(sole))
+    assert z["ball"]["edge"]["off"] > SPEC["contact_edge_max_share"]
+    ok, found = review.contact_check(z, SPEC)
+    assert not ok
+    assert "FLAT UNDER THE FOOT'S SIDES at the ball" in found and "NOT TOUCHING" not in found
+
+
+def test_a_top_that_follows_the_forefoots_sides_meets_more_of_the_balls_edge_than_one_capped_flat(made):
+    ins, sole = made                       # the designed default: the ball's sides followed up to forefoot_sides_mm
+    flat = insole.from_scan(synth.curved_foot("right", leg=False), "right",
+                            insole.InsoleParams(surface="designed", target_length_mm=275.0, forefoot_sides_mm=None))
+    curving = _sides_curving_up(sole, by_mm=4.0)
+    assert (_zones(ins.mesh, curving)["ball"]["edge"]["off"]
+            < _zones(flat.mesh, curving)["ball"]["edge"]["off"])
+
+
+def test_the_edge_counts_only_where_the_foot_is_over_the_insoles_outline_on_the_bed(made):
+    ins, sole = made
+    g = look.grid(ins.mesh, sole)
+    assert g["bed"].any() and not g["bed"][~np.isfinite(g["top"])].any()
+    g["bed"] = np.zeros_like(g["bed"])       # as if the whole foot stood outside the shoe's outline
+    z = look.zones(g, "right")
+    for v in z.values():
+        assert v["edge"]["points"] == 0 and "off" not in v["edge"]
+    assert z["ball"]["edge"]["outside"]       # the rim is there: the shoe's limit, reported, not failed
+    ok, found = review.contact_check(z, SPEC)
+    assert "at or past the insole's outline" in found and "FLAT UNDER" not in found
+
+
+def test_a_hole_in_the_scanned_sole_inside_the_ball_is_not_an_edge_of_the_foot(made):
+    ins, sole = made
+    g = look.grid(ins.mesh, sole)
+    before = look.zones(g, "right")["ball"]["edge"]
+    x0, x1 = np.nanmin(np.where(np.isfinite(g["sole"]), g["X"], np.nan)), np.nanmax(np.where(np.isfinite(g["sole"]), g["X"], np.nan))
+    hole = (np.abs(g["X"] - (x0 + 0.72 * (x1 - x0))) <= 2) & (np.abs(g["Y"] - np.nanmedian(g["Y"][np.isfinite(g["sole"])])) <= 2)
+    assert np.isfinite(g["sole"][hole]).all()
+    g["sole"] = np.where(hole, np.nan, g["sole"])
+    g["gap"] = g["sole"] - g["top"]
+    assert look.zones(g, "right")["ball"]["edge"] == before
+
+
+def test_the_edge_inside_the_outlines_designed_bevel_is_not_judged(made):
+    ins, sole = made
+    g = look.grid(ins.mesh, sole)
+    from scipy import ndimage
+    near = g["bed"] & (ndimage.distance_transform_edt(g["bed"]) <= look.EDGE_DESIGNED_MM)
+    a = look.zones(g, "right")["ball"]["edge"]
+    g["gap"] = np.where(near, 50.0, g["gap"])     # the bevel's band far off the foot changes nothing
+    assert look.zones(g, "right")["ball"]["edge"] == a
+
+
+def test_a_ball_edge_not_measured_fails_unless_the_foot_stood_on_the_floor(made):
+    ins, sole = made
+    z = _zones(ins.mesh, sole)
+    z["ball"]["edge"] = dict(points=10)
+    ok, found = review.contact_check(z, SPEC)
+    assert not ok and "ball edge not measured" in found and "NOT CHECKED" in found
+    ok, found = review.contact_check(z, SPEC, standing=True)
+    assert ok and "stood on the floor" in found
+
+
+def test_a_hole_in_the_scan_at_the_balls_edge_is_not_judged_as_touching(made):
+    ins, sole = made
+    g = look.grid(ins.mesh, sole)
+    before = look.zones(g, "right")["ball"]["edge"]
+    from scipy import ndimage
+    fp = np.isfinite(g["sole"])
+    x0, x1 = np.nanmin(np.where(fp, g["X"], np.nan)), np.nanmax(np.where(fp, g["X"], np.nan))
+    ball = (g["X"] > x0 + 0.64 * (x1 - x0)) & (g["X"] < x0 + 0.78 * (x1 - x0))
+    d = ndimage.distance_transform_edt(fp)
+    hole = ball & (d >= 2) & (d <= 4)              # sole missing 2-4 mm in from the ball's edge, still inside the foot
+    g["sole"] = np.where(hole, np.nan, g["sole"])
+    g["gap"] = g["sole"] - g["top"]
+    after = look.zones(g, "right")["ball"]["edge"]
+    assert after["points"] < before["points"]       # no sole seen there: not counted, neither as off nor as touching
+
+
+def test_a_foot_wider_than_the_grid_has_its_rim_there_counted_as_at_the_outline(made):
+    ins, sole = made
+    g = look.grid(ins.mesh, sole)
+    g["sole"][[0, -1], :] = np.where(np.isfinite(g["sole"][[0, -1], :]), g["sole"][[0, -1], :], 20.0)
+    g["sole"] = np.where(np.isfinite(g["sole"]), g["sole"], 20.0)   # the foot covers the whole grid and runs past it
+    g["gap"] = g["sole"] - g["top"]
+    z = look.zones(g, "right")
+    assert z["ball"]["edge"].get("outside") is True
+    ok, found = review.contact_check(z, SPEC)
+    assert "at or past the insole's outline" in found and "ball edge not measured (" not in found
+
+
+def test_a_few_judged_points_beside_the_bevel_are_not_called_the_shoes_limit(made, monkeypatch):
+    """A ball rim mostly in the outline's bevel band but with over a quarter of it judged (and too few judged points
+    to measure) is not measured, so it fails; it must not pass as the shoe's limit."""
+    from scipy import ndimage
+    ins, sole = made
+    g = look.grid(ins.mesh, sole)
+    x0, x1 = look._span(g)
+    ball = (g["X"] >= x0 + 0.62 * (x1 - x0)) & (g["X"] < x0 + 0.80 * (x1 - x0))
+    fp = ndimage.binary_fill_holes(np.isfinite(g["sole"]))
+    rim = ball & fp & (ndimage.distance_transform_edt(np.pad(fp, 1))[1:-1, 1:-1] <= look.EDGE_IN_MM)
+    to_bed = ndimage.distance_transform_edt(np.pad(g["bed"], 1))[1:-1, 1:-1]
+    for d in np.arange(4.0, 12.0, 0.25):       # widen the band left out until 25-50% of the rim is still judged
+        judged, at_outline = int((rim & (to_bed > d)).sum()), int((rim & (to_bed <= d)).sum())
+        if 0.25 < judged / (judged + at_outline) < 0.5:
+            break
+    else:
+        pytest.fail("no band width leaves 25-50% of the ball's rim judged")
+    monkeypatch.setattr(look, "EDGE_DESIGNED_MM", float(d))
+    monkeypatch.setattr(look, "MIN_EDGE_POINTS", judged + 1)
+    z = look.zones(g, "right")
+    assert z["ball"]["edge"]["outside"] is False
+    ok, found = review.contact_check(z, SPEC)
+    assert not ok and "NOT CHECKED" in found
+
+
+def test_the_packet_table_tells_an_edge_at_the_outline_from_one_not_measured():
+    assert review._edge_cell(dict(edge=dict(points=0, outside=True))) == "at the outline (shoe's limit)"
+    assert review._edge_cell(dict(edge=dict(points=0, outside=False))) == "not measured"
+    assert review._edge_cell(dict(edge=dict(points=300, off=0.25))) == "25%"
+
+
+def _ball_sides_raised_to(mesh, above_middle_mm):
+    """The insole with its ball's sides (more than 12 mm from the ball's middle line) brought up to
+    ``above_middle_mm`` over the ball's middle: as if the generator built the sides to that height."""
+    m = mesh.copy()
+    v = m.vertices.copy()
+    x0, x1 = v[:, 0].min(), v[:, 0].max()
+    ball = (v[:, 0] > x0 + 0.58 * (x1 - x0)) & (v[:, 0] < x0 + 0.84 * (x1 - x0)) & (v[:, 2] > 0.5)
+    off_middle = np.abs(v[:, 1] - np.median(v[ball, 1]))
+    middle = float(np.median(v[ball & (off_middle < 10), 2]))
+    sides = ball & (off_middle > 12)
+    v[sides, 2] = np.maximum(v[sides, 2], middle + above_middle_mm)
+    m.vertices = v
+    return m
+
+
+def test_the_balls_edge_only_has_to_come_up_to_the_ceiling_asked_for(made):
+    """Sides brought up to the ball's middle + 5.3 mm under edges standing 9 mm up: off without a ceiling, met with
+    Brandon's 5.3 mm one."""
+    ins, sole = made
+    g = look.grid(_ball_sides_raised_to(ins.mesh, 5.3), _sides_curving_up(sole, by_mm=9.0))
+    assert look.zones(g, "right")["ball"]["edge"]["off"] > SPEC["contact_edge_max_share"]
+    held = look.zones(g, "right", edge_rise_mm=SPEC["contact_edge_rise_mm"])["ball"]["edge"]
+    assert held["off"] <= SPEC["contact_edge_max_share"]
+    assert SPEC["contact_edge_rise_mm"] == {"ball": 5.3}                 # Brandon's choice: the stock insole's thickness
+
+
+def test_sides_held_at_the_old_3_mm_cap_still_fail_at_the_5_3_mm_ceiling(made):
+    """The ceiling isn't stacked on the 3 mm gap allowance: sides capped 3 mm up (forefoot_cap_mm, the flat ball)
+    under edges standing 9 mm up are 2.3 mm under the 5.3 mm ceiling, which is off."""
+    ins, sole = made
+    g = look.grid(_ball_sides_raised_to(ins.mesh, 3.0), _sides_curving_up(sole, by_mm=9.0))
+    z = look.zones(g, "right", edge_rise_mm=SPEC["contact_edge_rise_mm"])
+    assert z["ball"]["edge"]["off"] > SPEC["contact_edge_max_share"]
+
+
+def test_look_passes_the_ceiling_on_to_the_zones(made, monkeypatch):
+    seen = {}
+    real = look.zones
+
+    def spy(*a, **k):
+        seen.update(k if "edge_rise_mm" in k else dict(edge_rise_mm=a[4] if len(a) > 4 else None))
+        return real(*a, **k)
+
+    monkeypatch.setattr(look, "zones", spy)
+    ins, sole = made
+    look.look(ins.mesh, "right", sole, edge_rise_mm=SPEC["contact_edge_rise_mm"])
+    assert seen["edge_rise_mm"] == {"ball": 5.3}
+
+
+def test_a_single_number_for_the_ceiling_applies_to_every_zone(made):
+    ins, sole = made
+    g = look.grid(ins.mesh, _sides_curving_up(sole, by_mm=8.0))
+    one = look.zones(g, "right", edge_rise_mm=2.0)
+    assert one["ball"]["edge"] == look.zones(g, "right", edge_rise_mm={"ball": 2.0})["ball"]["edge"]
+    assert one["heel"]["edge"] == look.zones(g, "right", edge_rise_mm={"heel": 2.0})["heel"]["edge"]
+

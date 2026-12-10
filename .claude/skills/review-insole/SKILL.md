@@ -96,6 +96,15 @@ never suggest posting or any correction (the first fit has none). Every number y
      zone with almost no sole seen over it): not checked is not a pass. The fix is Make insole again, or a new scan
      if the scan misses that part of the sole. Only for a foot scanned standing does a zone with too little sole seen pass: the floor hid it, and the top
      meets the floor there.
+     It also fails as "FLAT UNDER THE FOOT'S SIDES at the ball": over more than 40% of the ball's edge (the
+     footprint's outer 5 mm, over the insole's outline on the bed, more than 4 mm inside it, past its bevel) the top is more than 3 mm under the sole. That is
+     the forefoot cut flat to the shoe under a foot that curves up its sides, what Brandon meant on 9 Dec by prints
+     that fit the shoe but "won't help the foot". Look at the 70% cut in sections.png. Never fix it by narrowing the
+     outline, and never by raising the forefoot past what the generator allows: it caps the ball's sides on purpose
+     (insole.py step 5c), because the unloaded scan's ball edges spread flat under weight and a ridge there sits under
+     the big toe's joint, where SAFETY.md's skin check looks. Brandon chose (9 Dec) to let the sides come up to the
+     stock insole's 5.3 mm and no further, so the check only asks the edge to come within 1 mm of that
+     ceiling (`contact_edge_rise_mm`); contact.png still shows the raw gap, red above the ceiling on purpose. Never suggest higher sides; tell Brandon instead.
    Generator warnings (sole barely seen, clipped fill, heel off the floor, ...) are the scan's own doubts: repeat
    them, and if one says the scan is incomplete, the fix is a new scan, not a parameter.
 
