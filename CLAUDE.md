@@ -97,4 +97,6 @@ cd ios/FootscanCapture && xcodebuild test -project FootscanCapture.xcodeproj -sc
   `.claude/skills/review-insole` is how a Claude Code session answers it. `src/footscan/service.py`: start-at-boot
   files for an always-on computer. Both in docs/ALWAYS-ON.md.
 - `scripts/benchmark_prep.py`, `scripts/second_look_eval.py`: benchmarks; results go to `reports/` (gitignored).
+  `scripts/noise_spread.py`: one scan and SYNTHETIC copies of it (noise, turned, front cut short) made into insoles and
+  compared against the 1 mm repeat target (docs/insole.md, "Copies of one scan with known changes").
 - `docs/`: SAFETY, insole, benchmark, hosting, phase protocols, fit log.
