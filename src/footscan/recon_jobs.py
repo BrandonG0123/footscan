@@ -143,6 +143,8 @@ def validate_calipers(body: dict) -> dict:
         v = body.get(k)
         if v in (None, ""):
             continue
+        if isinstance(v, bool):  # JSON true is no reading (float(True) would make it 1 mm)
+            raise ValueError(f"{k}: expected millimetres between 1 and 300")
         v = float(v)
         if not math.isfinite(v) or not 1 <= v <= 300:
             raise ValueError(f"{k}: expected millimetres between 1 and 300")

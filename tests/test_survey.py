@@ -63,6 +63,36 @@ def test_invalid_answers(patch):
         validate({**BASE, **patch})
 
 
+@pytest.mark.parametrize("patch,qid,message", [
+    ({"conditions": ["none", "diabetes"]}, "conditions", "'None of these' can't be ticked with another answer."),
+    ({"goals": ["comfort", "support", "fit"]}, "goals", "Pick up to 2."),
+    ({"arch": "wobbly"}, "arch", "That isn't one of the answers here. Please pick one again."),
+    ({"goals": ["comfort", "wings"]}, "goals", "Some of those aren't answers here. Please tick them again."),
+    ({"weight_kg": 5}, "weight_kg", "Enter a number between 20 and 300."),
+    ({"weight_kg": "heavy"}, "weight_kg", "Please enter a number."),
+])
+def test_refused_answers_say_why_in_plain_words_the_scan_page_shows_as_they_are(patch, qid, message):
+    with pytest.raises(SurveyError) as e:
+        validate({**BASE, **patch})
+    assert e.value.errors[qid] == message
+
+
+@pytest.mark.parametrize("patch,qid,message", [
+    ({"arch": ["flat"]}, "arch", "That isn't one of the answers here. Please pick one again."),
+    ({"arch": {"flat": True}}, "arch", "That isn't one of the answers here. Please pick one again."),
+    ({"goals": [["comfort"]]}, "goals", "Some of those aren't answers here. Please tick them again."),
+    ({"goals": [{"comfort": 1}]}, "goals", "Some of those aren't answers here. Please tick them again."),
+    ({"use": "sport", "sport": ["tennis"]}, "sport", "Please type your answer again."),
+    ({"shoe_size": {"eu": 43}}, "shoe_size", "Please type your answer again."),
+])
+def test_a_list_or_object_where_one_answer_goes_is_refused_under_its_question_not_a_crash(patch, qid, message):
+    """A tampered or broken page posting a list or an object as an answer gets that question's error (shown under it
+    on the scan page), not a server error from comparing an unhashable value with the answers."""
+    with pytest.raises(SurveyError) as e:
+        validate({**BASE, **patch})
+    assert e.value.errors[qid] == message
+
+
 @pytest.mark.parametrize("condition", ["diabetes", "numbness", "circulation", "wounds"])
 def test_high_risk_conditions_block(condition):
     r = evaluate(validate({**BASE, "conditions": [condition, "arthritis"]}), ["right"])
@@ -100,3 +130,10 @@ def test_before_wear_flags():
     pain = next(f for f in r["flags"] if f["code"] == "pain")
     assert "knee and back" in pain["studio"]
     assert all(f["customer"] for f in r["flags"] if f["level"] == "before_wear")
+
+
+def test_guardian_question_points_to_the_four_points_on_the_first_page():
+    # The four safety points are ticked on the first page ("About you"), not above this question.
+    label = QUESTIONS["guardian"]["label"]
+    assert "four points on the first page" in label
+    assert "above" not in label

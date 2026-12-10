@@ -5,11 +5,12 @@
 // Every number shown comes from the shoe's own report; the lists and limits come from the generator
 // (/api/footwear/options). Not a medical device: walking and casual wear only, never sport, and nothing from
 // this design has been printed or worn yet (the page says so in the generator's own words).
+import { safetyNote } from "./break-in.js";
 import { MeshViewer } from "./mesh-viewer.js";
 import { parseViewerBin } from "./viewer-math.js";
 import {
-  SETTING_NAMES, changeLine, choicesFrom, findingsFrom, letOutText, otherShoe, pairDifferences, pairText, shoeAbove,
-  shoeToRecord, understoodLine, valuesFrom, withPairChoices, withReading, withSuggestion,
+  SETTING_NAMES, changeLine, choicesFrom, findingsFrom, letOutText, makeButton, otherShoe, pairDifferences, pairText, shoeAbove,
+  shoeToRecord, understoodLine, valuesFrom, withoutSwitchedOff, withPairChoices, withReading, withSuggestion,
 } from "./clog-form.js";
 
 const $ = (id) => document.getElementById(id);
@@ -95,13 +96,16 @@ function formHtml() {
 const FIELDS = ["sole_mm", "openness_percent", "sock_mm", "length_mm", "width_mm"];
 const RADIOS = ["style", "fit", "toe", "cushion"];
 
+// Every field as it stands, a switched-off one too (the pattern's openness on a style with no windows): what is
+// laid over the form keeps it. It is left out only of what is sent (withoutSwitchedOff, in make).
 function readForm() {
   const values = { trials: $("trials").checked };
   for (const k of RADIOS) values[k] = document.querySelector(`input[name="${k}"]:checked`)?.value ?? "";
-  // (a field that is switched off, the pattern's openness on a style with no windows, is not a choice)
-  for (const k of FIELDS) values[k] = $(k).disabled ? "" : $(k).value.trim();
+  for (const k of FIELDS) values[k] = $(k).value.trim();
   return values;
 }
+
+const switchedOff = () => FIELDS.filter((k) => $(k).disabled);
 
 function writeForm(values) {
   for (const k of RADIOS) {
@@ -173,7 +177,7 @@ async function make() {
   says.textContent = "Making the shoe…";
   try {
     const r = await fetch(base, {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(choicesFrom(readForm())),
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(choicesFrom(withoutSwitchedOff(readForm(), switchedOff()))),
     });
     const out = await r.json();
     if (!r.ok) throw new Error(out.error || r.status);
@@ -218,8 +222,12 @@ function resultHtml() {
   if (!r) return "";
   if (r.error) return `<div class="callout stop"><p>${esc(r.error)}</p></div>`;
   if (r.stale) {
-    return `<div class="callout warn"><p>The 3D model has changed since this shoe was made, so its footbed no longer
-      matches. Press Make shoe to make it again.</p></div>`;
+    // why, in the studio's words (server.CLOG_STALE_MESSAGES); a photo reconstruction marked as a sole scan
+    // ("standing") makes no shoe again, so it isn't told to press Make shoe
+    if (r.stale_reason === "standing") return `<div class="callout stop"><p>${esc(r.stale_message)}</p></div>`;
+    return `<div class="callout warn"><p>${r.stale_message ? esc(r.stale_message)
+      : "The 3D model has changed since this shoe was made, so its footbed no longer matches."} Press Make shoe to make it
+      again.</p></div>`;
   }
   const style = options.styles.find((s) => s.key === r.style);
   const fb = r.footbed;
@@ -246,6 +254,8 @@ function resultHtml() {
     ${fb ? `<p class="hint" style="margin:12px 0 0">The upper is a standard shape in this foot's size; the footbed follows the
       scanned sole${letOut ? `, and ${esc(letOut)}` : ""}.</p>` : ""}
     ${warn ? `<ul class="checklist" style="margin:12px 0 0;color:var(--warn)">${warn}</ul>` : ""}
+    ${safetyNote("Not a medical device. Walking and casual wear only: never for sport, even with a signed summary sheet.",
+      esc(r.untested))}
     <p class="btn-row" style="margin:14px 0 0">
       <a class="btn" href="${file("clog.3mf")}">3MF for Bambu Studio</a>
       <a class="btn secondary" href="${file("summary.html")}" target="_blank" rel="noopener">Summary sheet</a>
@@ -253,8 +263,6 @@ function resultHtml() {
       <a class="btn secondary" href="${file("clog-views.png")}" target="_blank" rel="noopener">Pictures</a>
       <a class="btn secondary" href="${file("clog.stl")}">STL</a></p>
     ${trialsHtml(r.trials)}
-    <p class="hint" style="margin:14px 0 0">Not a medical device. Walking and casual wear only, not sport; break-in as on the
-      summary sheet. ${esc(r.untested)}</p>
   </section>`;
 }
 
@@ -298,7 +306,10 @@ async function showResult() {
   state.open = false;
   viewer = null;
   $("result").innerHTML = resultHtml();
-  $("make").textContent = clog && !clog.error ? "Make it again" : "Make shoe";
+  const button = makeButton(clog, capture);  // none for a capture that makes no shoe again, with why beside it
+  $("make").textContent = button.label;
+  $("make").hidden = !button.shown;
+  if (!button.shown) $("making").textContent = button.why;
   if (!clog || clog.error || clog.stale) return;
   try {
     viewer = new MeshViewer($("canvas"));

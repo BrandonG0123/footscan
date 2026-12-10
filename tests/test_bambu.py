@@ -531,3 +531,15 @@ def test_a_firm_zone_whose_infill_is_not_a_finite_number_is_left_off_not_an_erro
     assert bambu._firm('{"polygon": [[0, 0], [10, 0], [10, 10]], "infill_pct": 1e309}') is None    # JSON infinity
     assert bambu._firm({"polygon": tri, "infill_pct": float("nan")}) is None
     assert bambu._firm({"polygon": tri, "infill_pct": float("-inf")}) is None
+
+
+def test_the_projects_safety_note_names_the_skin_check_and_the_stop_rule():
+    """docs/SAFETY.md requirement 2: the note every project carries says to check both feet after each wear and
+    to stop on new pain, not only that the break-in is walking only."""
+    note = bambu.SAFETY_NOTE
+    assert "Check both feet after every wear" in note and "stop on any new pain" in note
+    assert "no sport until a clinician has signed" in note
+    # every stop sign of docs/SAFETY.md, a skin check finding still there the next day among them
+    for words in ("numbness, tingling or burning", "a red mark, blister or other skin finding still there the next day",
+                  "an existing pain getting worse", "don't wear it again until reviewed"):
+        assert words in note, words

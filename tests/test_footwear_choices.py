@@ -132,6 +132,16 @@ def test_a_thickness_given_in_millimetres_is_taken_as_given_inside_the_limits_an
     assert fc.from_keywords("roomy, but not a 30 mm sole")["settings"] == {"fit": "roomy"}
 
 
+def test_a_sole_amount_given_as_a_difference_is_not_read_as_the_sole_and_says_so():
+    """ "10 mm thicker sole" is 10 mm more than some sole, not a 10 mm sole (the thinnest the generator makes)."""
+    r = fc.from_keywords("roomy, with a 10 mm thicker sole")
+    assert r["settings"] == {"fit": "roomy"}
+    assert r["notes"] == ["'10 mm thicker sole' is an amount more or less than some other sole, not the sole's own "
+                          "thickness: it was not read. Give the whole sole in mm (8 to 40 mm) or choose it in the form."]
+    assert "sole_mm" not in fc.from_keywords("5 mm extra sole")["settings"]
+    assert fc.from_keywords("2mm thicker socks")["settings"] == {"sock_mm": 2.0}      # a sock amount is extra room
+
+
 @pytest.mark.parametrize("text, answer", [
     ("in red please", "Colour is the spool"),
     ("something to play tennis in", "walking and casual wear only, not for sport"),
@@ -189,6 +199,27 @@ def test_a_sport_said_not_to_be_wanted_is_no_purpose_and_the_description_is_read
     assert r["settings"] == dict(style="vent", cushion="soft") and r["notes"] == [] and "not_read" not in r
     assert fc.wanted_for("airy, not for sport") == [] and fc.wanted_for("airy, for sport") == ["sport"]
     assert fc.wanted_for("for tennis, with my flat feet") == ["medical", "sport"]
+
+
+@pytest.mark.parametrize("text", [
+    "Soft with no holes for tennis",
+    "Snug and not bulky for tennis",
+    "not too tight for running",
+    "no holes, and for tennis",
+])
+def test_a_not_about_something_else_before_a_sport_does_not_drop_the_sport(text):
+    """ "not bulky for tennis" says not bulky, and the shoe is still for tennis: nothing is read from it."""
+    assert fc.wanted_for(text) == ["sport"]
+    r = fc.from_keywords(text)
+    assert r["settings"] == {} and r["not_read"] is True and "not for sport" in r["notes"][-2]
+
+
+@pytest.mark.parametrize("text", [
+    "airy, not for sport", "never for running", "not to play tennis in", "not for any sport", "no sports",
+    "not a running shoe", "isn't for the gym",
+])
+def test_a_not_said_of_the_sport_itself_still_says_it_is_not_wanted(text):
+    assert fc.wanted_for(text) == []
 
 
 def test_a_description_with_no_setting_in_it_says_so():
@@ -253,10 +284,18 @@ def test_claudes_choices_are_kept_with_the_persons_own_words_they_were_read_from
                                              read_from=dict(style="breezy for summer", fit="Loads of room", sole_mm="chunky sole"))))
     assert r["read_by"] == "claude" and r["settings"] == dict(style="vent", fit="roomy", sole_mm=26.0)
     assert r["understood"] == [dict(setting="style", value="vent", words=["breezy for summer"], judgment=None),
-                               dict(setting="fit", value="roomy", words=["Loads of room"], judgment=None),
+                               dict(setting="fit", value="roomy", words=["loads of room"], judgment=None),
                                dict(setting="sole_mm", value=26.0, words=["chunky sole"],
                                     judgment="26 mm is Claude's own number for those words")]
     assert r["notes"] == []
+
+
+def test_the_words_shown_for_claudes_choice_are_the_persons_own_not_claudes_copy_of_them():
+    text = "Make it AIRY. Lots of room, please; a 30mm sole and don\u2019t skimp"
+    r = fc.from_claude(text, _Client(_answer(style="vent", fit="roomy", sole_mm=30, not_settings=["DON'T skimp"],
+                                             read_from=dict(style="airy", fit="lots  of ROOM", sole_mm="30MM Sole"))))
+    assert [u["words"] for u in r["understood"]] == [["AIRY"], ["Lots of room"], ["30mm sole"]]
+    assert "Asked for, but not something this shoe can be set to: 'don\u2019t skimp'." in r["notes"]
 
 
 def test_a_choice_claude_cannot_show_the_persons_words_for_is_not_set():

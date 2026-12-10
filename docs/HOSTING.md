@@ -71,6 +71,9 @@ covered by tests.
   unescaped can't run as code.
 - **Deletion:** the studio can delete a person's photos and answers
   completely.
+- **Search engines:** in public mode every response says `noindex` and
+  `robots.txt` disallows everything. The public site stays that way:
+  `--public --allow-indexing` is refused and the studio doesn't start.
 
 ## What isn't, yet
 

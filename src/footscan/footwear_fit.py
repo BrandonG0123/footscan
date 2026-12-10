@@ -130,8 +130,8 @@ QUESTIONS = (
 # docs/SAFETY.md, requirement 2 (the stop rule), said for a trial piece. A safety requirement: not softened.
 STOP = ("Something hurt, rubbed or left a mark. Stop trying these pieces, and do not go on until it has been "
         "reviewed. The stop rule for everything made by this project (docs/SAFETY.md): stop on any new pain, on "
-        "numbness, tingling or burning, on an existing pain that gets worse, and on a mark on the skin that has not "
-        "gone by the next day. This is not a medical device.")
+        "numbness, tingling or burning, on an existing pain that gets worse, and on a red mark, blister or other skin "
+        "finding that has not gone by the next day. This is not a medical device.")
 NOTHING_FOR_HURT = ("Nothing is suggested for this foot's shoes once a piece has hurt, the cushioning included: this "
                     "program does not adjust a shoe round a pain. Every answer is kept, and the choices are still "
                     "yours to change in the form.")

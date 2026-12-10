@@ -23,7 +23,10 @@
     table.dims td { font-family: var(--mono); }
     table.dims td:first-child { font-family: inherit; }
     .table-scroll { overflow-x: auto; }
-    .calipers { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 12px 0; }
+    /* Each reading's model size on its own line under the name, and the boxes lined up along their bottoms
+       however the names wrap. */
+    .calipers { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 12px 0; align-items: end; }
+    .calipers .caliper-model { display: block; }
     .profile svg { width: 100%; height: auto; display: block; }
     .files { display: flex; gap: 8px; flex-wrap: wrap; }
     section.card { margin: 0 0 16px; }
@@ -36,6 +39,8 @@
   <h1 style="font-size:clamp(1.7rem,4vw,2.4rem);margin:0 0 6px" id="title">3D model</h1>
   <p class="muted" style="margin:0 0 18px" id="back"></p>
   <div id="root" aria-live="polite"><p class="muted">Loading…</p></div>
+  <div id="calipers"></div>
+  <div id="root-rest"></div>
 </main>
 <script type="module" src="/assets/layout.js"></script>
 <script type="module" src="/assets/model-page.js"></script>

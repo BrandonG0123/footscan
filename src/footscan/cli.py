@@ -5,6 +5,7 @@
         [--target ahi=0.02 --device-condition swb] [--scans-per-device 3]
     footscan serve [--host 0.0.0.0 --https] [--review]
     footscan review [--list | --watch]                    (checks + pictures for each new insole)
+    footscan look reports/<set>/build/right-insole.stl [--reference other.stl]   (how it looks with the foot)
     footscan service [--system macos|linux|windows]       (start-at-boot file for an always-on computer)
     footscan calib-object -o calibration-object.stl
     footscan reconstruct data/captures/<id> [--calibration-object] [--calipers calipers.json]
@@ -24,6 +25,7 @@ from .measures import MEASURES, measure_scan
 from .report import SAFETY_BANNER, build_report
 from .shoes import DEFAULT_DIR as SHOES_DIR
 from .repeatability import read_rows
+from .insole_repeat import DEFAULT_LENGTH_MM as REPEAT_LENGTH_MM
 
 FIELDS = ["foot", "condition", "source", "session", "capture_id", "pick", "load_kg", "measure", "value", "scan_id"]
 
@@ -132,7 +134,11 @@ def cmd_accuracy(args) -> int:
     calipers = json.loads(Path(args.calipers).read_text(encoding="utf-8-sig")) if args.calipers else None
     report = pipeline.recompute_accuracy(args.capture, calipers)
     a = report["accuracy"]["surface_deviation"]
-    print(f"accuracy vs calibration object: median {a['median_mm']} mm, 95th percentile {a['p95_mm']} mm")
+    # every figure names what it was run on, and a synthetic capture says so
+    print(f"{args.capture}: accuracy vs calibration object: median {a['median_mm']} mm, "
+          f"95th percentile {a['p95_mm']} mm")
+    if report.get("synthetic"):
+        print("  (SYNTHETIC capture: this tests the code, not a real phone)")
     return 0
 
 
@@ -188,7 +194,7 @@ def cmd_repeat(args) -> int:
     from . import insole_repeat as rep
     from .insole import InsoleError
 
-    length = None if args.from_foot else (rep.DEFAULT_LENGTH_MM if args.length is None else args.length)
+    length = None if args.from_foot else args.length
     try:
         a = rep.scan_from(args.a, args.foot, args.kind, args.up)
         if args.b is None:
@@ -241,8 +247,10 @@ def insole_outline(args):
 
     folder = Path(args.shoes)
     sid = None
+    if args.length is not None and not args.length > 0:  # 0 is a length given, and no length an insole can have
+        raise ValueError(f"--length {args.length:g}: the shoe's insole length must be more than 0 mm")
     # One way to set the outline, as the studio's Make insole takes one: a shoe's outline sets the length itself
-    if args.shoe and args.length:
+    if args.shoe and args.length is not None:
         raise ValueError("give --shoe or --length, not both (a shoe's outline is its own length)")
     if args.shoe and args.foot_outline:
         raise ValueError("give --shoe or --foot-outline, not both")
@@ -258,8 +266,8 @@ def insole_outline(args):
                 f"{' (on a table)' if info['table_found'] else ''}")
     elif args.foot_outline:
         return (InsoleParams(foot_outline=True, target_length_mm=args.length),
-                "outline: the foot's own" + (f", lengthened to {args.length:g} mm" if args.length else ""))
-    elif args.length:
+                "outline: the foot's own" + (f", lengthened to {args.length:g} mm" if args.length is not None else ""))
+    elif args.length is not None:
         return (InsoleParams(target_length_mm=args.length),
                 f"outline: the generic insole outline, {args.length:g} mm long (no shoe's outline)")
     else:
@@ -298,7 +306,11 @@ def cmd_insole(args) -> int:
         print(f"footscan insole: --firm-infill is 0 (one infill everywhere) or a percentage above the print's own "
               f"{FIRM_ABOVE_PCT}% and at most 100, not {args.firm_infill}", file=sys.stderr)
         return 1
+    if not args.forefoot_sides and args.surface != "designed":
+        print(f"footscan insole: --flat-ball changes only the designed top; the {args.surface} top's ball is capped "
+              "flat already", file=sys.stderr)
     params = with_build(replace(params, surface=args.surface, arch_wall=args.arch_wall, contact_outer=args.contact_outer,
+                                forefoot_sides_mm=params.forefoot_sides_mm if args.forefoot_sides else None,
                                 firm_infill_pct=args.firm_infill), args.build)
     try:
         mesh, units, _ = to_millimetres(load_geometry(args.mesh))
@@ -354,7 +366,11 @@ def cmd_insole(args) -> int:
             print(f"  warning: {w}", file=sys.stderr)
         for k, v in files.items():
             print(f"  {k}: {v}")
-    print("NOT A MEDICAL DEVICE. No posting. Walking-only break-in; no sport until the summary sheet is signed.")
+    print("NOT A MEDICAL DEVICE. No posting. Break-in: walking only for 14 days, 1 h on day 1 ramping as on the summary "
+          "sheet; sport only from day 15 and only after a clinician has signed the sheet, starting with a short, "
+          "low-intensity session. Check both feet after every wear (redness not faded after 20 minutes, blisters, "
+          "hot spots); stop on any new pain, numbness, tingling or burning, a red mark, blister or other skin finding "
+          "still there the next day, or an existing pain getting worse, and don't wear it again until reviewed.")
     return 0
 
 
@@ -407,7 +423,10 @@ def cmd_footwear(args) -> int:
                 print(f"  warning: {line}", file=sys.stderr)
             for k, v in files.items():
                 print(f"  {k}: {v}")
-    print("NOT A MEDICAL DEVICE. Untested design. Walking and casual wear only, not sport; break-in as on the summary sheet.")
+    print("NOT A MEDICAL DEVICE. Untested design. Walking and casual wear only, never sport. Break-in: 1 h on day 1, "
+          "ramping over two weeks as on the summary sheet. Check both feet after every wear; stop on any new pain, "
+          "numbness, tingling or burning, a red mark, blister or other skin finding still there the next day, or an "
+          "existing pain getting worse, and don't wear it again until reviewed.")
     return status
 
 
@@ -447,7 +466,10 @@ def cmd_shoe(args) -> int:
 def cmd_export_measures(args) -> int:
     from .landmarks import export_rows, list_picks
 
-    folders = sorted(p.parent for p in (Path(args.data) / "captures").glob("*/capture.json"))
+    from .server import DATA_DIR
+
+    data = Path(args.data) if args.data else DATA_DIR  # the checkout's data/, wherever this is run from
+    folders = sorted(p.parent for p in (data / "captures").glob("*/capture.json"))
     rows = export_rows(folders)
     stale = sum(1 for f in folders for r in list_picks(f) if r.get("stale"))
     out = Path(args.output)
@@ -464,8 +486,11 @@ def cmd_export_measures(args) -> int:
 
 
 def cmd_serve(args) -> int:
-    from .server import DATA_DIR, serve
+    from .server import DATA_DIR, PUBLIC_INDEXING_REFUSED, serve
 
+    if args.public and args.allow_indexing:  # the public site stays noindex: stop before anything starts
+        print(f"footscan serve: {PUBLIC_INDEXING_REFUSED}", file=sys.stderr)
+        return 2
     if args.review:
         import threading
 
@@ -520,6 +545,70 @@ def cmd_review(args) -> int:
         for p in review.unreviewed(data):  # every packet still waiting, not only the ones just written
             on_new(p)
     return 0
+
+
+def cmd_look(args) -> int:
+    """How an insole file looks with the foot (look.py), outside the studio: an STL the generator wrote, with its
+    <name>.json and <name>-preview-sole.bin beside it (footscan insole writes both). Pictures, look.html and
+    look.json go to --out (default: <name>-look/ beside the file)."""
+    import trimesh
+
+    from . import look, review
+    from .recon import viewer_data
+
+    stl = Path(args.insole)
+    stem = stl.with_suffix("")
+    meta_path, sole_path = Path(f"{stem}.json"), Path(args.sole) if args.sole else Path(f"{stem}-preview-sole.bin")
+    report = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.is_file() else {}
+    foot = args.foot or report.get("foot")
+    if foot not in ("left", "right"):
+        print(f"which foot? none in {meta_path}: give --foot left or --foot right", file=sys.stderr)
+        return 2
+    mesh = trimesh.load(stl, force="mesh")
+    sole, unread = None, ""
+    if sole_path.is_file():
+        try:
+            d = viewer_data.read(sole_path)
+            sole = trimesh.Trimesh(d["vertices"].astype(float), d["faces"].astype(int), process=False)
+        except Exception as e:  # noqa: BLE001 - a damaged sole file: the insole alone, foot_contact not measured
+            unread = f"the scanned sole ({sole_path.name}) couldn't be read ({type(e).__name__}): the insole alone; "
+            print(unread.rstrip("; "))
+    else:
+        print(f"no scanned sole beside it ({sole_path}): pictures of the insole alone; foot_contact fails as not measured")
+    reference = trimesh.load(args.reference, force="mesh") if args.reference else None
+    spec = review.load_spec(Path(args.spec) if args.spec else None)
+    along = report.get("base_taper_x_mm")
+    seen = look.look(mesh, foot, sole, reference, along=along, gap_mm=float(spec["contact_gap_mm"]),
+                     edge_rise_mm=spec.get("contact_edge_rise_mm"))
+    out = Path(args.out) if args.out else Path(f"{stem}-look")
+    out.mkdir(parents=True, exist_ok=True)
+    for name, img in seen.pop("pictures").items():
+        review.write_png(out / f"{name}.png", img)
+    if args.reference:
+        seen["reference"] = dict(made=Path(args.reference).name, stl=str(args.reference))
+    note = ((unread or ("" if sole is not None else f"no scanned sole beside this file ({sole_path.name}): the insole "
+                        "alone; "))
+            + ("" if along else f"the foot's length isn't in {meta_path.name}: zones are shares of the insole's; ")
+            + (f"{Path(args.reference).name} is drawn as a dark outline over the cuts" if args.reference
+               else "no reference drawn") + ".")
+    # standing: a foot scanned standing on the floor (no scan kind recorded is one too, as in the studio); a file
+    # with no insole.json beside it is held strictly
+    standing = bool(report) and ((report.get("prep") or {}).get("kind") or "foot") == "foot"
+    ok, found = review.contact_check(seen.get("zones"), spec, standing=standing, why_not=note)
+    checks = [dict(name="foot_contact", ok=ok, found=found)]
+    packet = dict(capture=stl.name, foot=foot, made=report.get("made") or "(not recorded)",
+                  synthetic=bool(report.get("synthetic")), checks=checks,
+                  insole=dict(length_mm=round(float(mesh.extents[0]), 1), width_mm=round(float(mesh.extents[1]), 1),
+                              height_mm=round(float(mesh.extents[2]), 1)),
+                  look=dict(zones=seen.get("zones"), cuts=seen["cuts"], arch_cut_y_mm=seen["arch_cut_y_mm"],
+                            captions=seen["captions"], reference=seen.get("reference"), note=note,
+                            gap_mm=seen["gap_mm"], along_mm=seen["along_mm"]))
+    (out / "look.html").write_text(review.look_page(packet), encoding="utf-8")
+    (out / "look.json").write_text(json.dumps(packet, indent=2), encoding="utf-8")
+    for c in checks:
+        print(f"{c['name']}: {'PASS' if c['ok'] else 'FLAG'}: {c['found']}")
+    print(f"pictures and look.html: {out}")
+    return 0 if ok else 1
 
 
 def cmd_service(args) -> int:
@@ -622,12 +711,16 @@ def main(argv=None) -> int:
     ins.add_argument("--no-outer-contact", dest="contact_outer", action="store_false",
                      help="designed top: leave the outer side of the midfoot low (the inner side and the middle only "
                           "follow the scan), as before 4 Dec 2026")
+    ins.add_argument("--flat-ball", dest="forefoot_sides", action="store_false",
+                     help="designed top: keep the ball flat from 72%% of the foot's length on, without following the "
+                          "ball's sides up as scanned, as before 9 Dec 2026")
+    from .insole import FIRM_ABOVE_PCT
     from .insole import InsoleParams as _IP
 
     ins.add_argument("--firm-infill", type=int, default=_IP.firm_infill_pct, metavar="PERCENT",
                      help="infill of the firm arch zone (the inner half of the midfoot, the arch support and its "
-                          f"wall), set in the Bambu project as a modifier; above the print's own 20%%, or 0 for one infill everywhere (default "
-                          f"{_IP.firm_infill_pct})")
+                          f"wall), set in the Bambu project as a modifier; above the print's own {FIRM_ABOVE_PCT}%%, "
+                          f"or 0 for one infill everywhere (default {_IP.firm_infill_pct})")
     ins.add_argument("--build", default="standard", choices=["standard", "thin", "bare"],
                      help="how it is built: standard (a printed shell under a 2.5 mm soft top cover, 4.5-5 mm at the "
                           "forefoot, the default), thin (a 1 mm cover, 3-3.5 mm, for tight shoes) or bare (the printed "
@@ -692,8 +785,9 @@ def main(argv=None) -> int:
     rp.add_argument("a", help="a studio capture folder (data/captures/<id>) or a scan file (OBJ/PLY, as the iPhone "
                               "app hands it over; give --foot)")
     rp.add_argument("b", nargs="?", help="a second scan of the same foot: compare the two insoles")
-    rp.add_argument("--length", type=float, default=None,
-                    help="the insole's length, mm, the generic outline (default 275, review-spec.json's): one length for both scans, "
+    rp.add_argument("--length", type=float, default=REPEAT_LENGTH_MM,
+                    help=f"the insole's length, mm, the generic outline (default {REPEAT_LENGTH_MM:g}, the review "
+                         "spec's shoe): one length for both scans, "
                          "so the outlines are the same shape")
     rp.add_argument("--from-foot", action="store_true", help="size the outline from each foot instead (as Make "
                                                              "insole does with no shoe or length given)")
@@ -710,7 +804,7 @@ def main(argv=None) -> int:
     rp.set_defaults(func=cmd_repeat)
 
     ex = sub.add_parser("export-measures", help="landmark picks of research captures -> repeatability CSV")
-    ex.add_argument("--data", default="data", help="data folder (default: data/)")
+    ex.add_argument("--data", help="data folder (default: the checkout's data/, as footscan serve)")
     ex.add_argument("-o", "--output", required=True)
     ex.set_defaults(func=cmd_export_measures)
 
@@ -723,7 +817,8 @@ def main(argv=None) -> int:
     sv.add_argument("--data", help="data folder (default: data/). A separate folder keeps demos and tests "
                                    "out of your real library")
     sv.add_argument("--allow-indexing", action="store_true",
-                    help="let search engines index the site (with --public it is hidden from them by default)")
+                    help="let search engines index the site; refused with --public, which always keeps it "
+                         "hidden from them (noindex). Without --public it isn't hidden anyway")
     sv.add_argument("--review", action="store_true",
                     help="also write a review packet (checks + pictures) for each new insole: footscan review")
     sv.add_argument("--describe-with-claude", action="store_true",
@@ -746,6 +841,16 @@ def main(argv=None) -> int:
     rv.add_argument("--interval", type=float, default=20.0, help="seconds between looks (--watch)")
     rv.add_argument("--exec", help="command to run once for each packet waiting for a review; {packet} is its folder")
     rv.set_defaults(func=cmd_review)
+
+    lk = sub.add_parser("look", help="how an insole file looks with the foot drawn in: views turned round it, a "
+                                     "contact map and cuts with the scanned sole (look.py), and the foot_contact check")
+    lk.add_argument("insole", help="the insole's STL, with <name>.json and <name>-preview-sole.bin beside it")
+    lk.add_argument("--sole", help="the scanned sole in place (a -preview-sole.bin), if not beside the STL")
+    lk.add_argument("--reference", help="another STL of the same scan's insole, drawn over the cuts")
+    lk.add_argument("--foot", choices=["left", "right"], help="default: from <name>.json")
+    lk.add_argument("--spec", help="the limits to check against (default: review-spec.json)")
+    lk.add_argument("--out", help="folder for the pictures (default: <name>-look/ beside the STL)")
+    lk.set_defaults(func=cmd_look)
 
     sc = sub.add_parser("service", help="print the start-at-boot file for an always-on computer (installs nothing)")
     sc.add_argument("--system", choices=["macos", "linux", "windows"], help="default: this computer's")

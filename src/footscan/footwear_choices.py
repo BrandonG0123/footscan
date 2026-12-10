@@ -84,6 +84,12 @@ JUDGMENT = {
 # A word of the setting just after one of these (within three words, in the same clause) is not asked for:
 # "not too tight".
 NEGATORS = ("no", "not", "without", "never", "isn't", "isnt", "don't", "dont", "nothing", "non")
+# Before a sport word a negator counts only when nothing but these stands between them ("not for sport", "never
+# to play tennis in"): "not bulky for tennis" and "no holes for tennis" say "not" about something else, and the
+# shoe is still wanted for tennis. A sport word with any other word between it and the "not" is asked for, so
+# this only ever finds more descriptions to be about sport, never fewer.
+NEGATED_THROUGH = ("for", "to", "a", "an", "any", "the", "my", "play", "playing", "do", "doing", "go", "going",
+                   "be", "made", "meant", "used", "use", "using", "wear", "wearing", "worn")
 
 # Asked for, but not a setting: (what it is about, the words that show it, what the studio answers). The answers
 # are fixed here. The medical and sport ones are requirements (docs/SAFETY.md): don't soften them.
@@ -239,20 +245,26 @@ def _found(text: str, phrases) -> list:
     return sorted(out)
 
 
-def _negated(text: str, start: int, phrase: str) -> bool:
+def _negated(text: str, start: int, phrase: str, through=None) -> bool:
     """Is the phrase at ``start`` said not to be wanted: one of ``NEGATORS`` among the three words before it,
-    in its own clause? (A phrase that begins with one, "no holes", says so itself and is not turned round again.)"""
+    in its own clause? (A phrase that begins with one, "no holes", says so itself and is not turned round again.)
+    With ``through``, only a negator with nothing but those words between it and the phrase counts."""
     if phrase.split()[0] in NEGATORS:
         return False
     clause = re.split(r"[|#]", text[:start])[-1]          # no further back than where this clause began
-    return any(w in NEGATORS for w in clause.split()[-3:])
+    before = clause.split()[-3:]
+    return any(w in NEGATORS and (through is None or all(x in through for x in before[i + 1:]))
+               for i, w in enumerate(before))
 
 
 def _asked(t: str, key: str, words) -> bool:
     """Does the description (as ``_words`` leaves it) ask for one of ``words``, the words of ``NOT_SETTINGS``'
     ``key``: found whole, and not said not to be wanted ("not for sport" asks for no sport), except where a
-    "not" is not heard (``HEARD_WITH_A_NOT``)?"""
-    return any(key in HEARD_WITH_A_NOT or not _negated(t, start, phrase) for start, _, phrase in _found(t, words))
+    "not" is not heard (``HEARD_WITH_A_NOT``) and, before a sport, a "not" counts only with nothing but
+    ``NEGATED_THROUGH`` between them ("not for sport", but not "not bulky for tennis")?"""
+    through = NEGATED_THROUGH if key == "sport" else None
+    return any(key in HEARD_WITH_A_NOT or not _negated(t, start, phrase, through)
+               for start, _, phrase in _found(t, words))
 
 
 def wanted_for(text: str) -> list:
@@ -276,12 +288,19 @@ def not_settings(text: str) -> list:
     return notes
 
 
+# "10 mm thicker sole": a sole amount given as a difference, which ``_numbers_said`` doesn't read.
+RELATIVE_SOLE = r"(?<![a-z0-9'.])\d+(?:\.\d+)? ?mm (?:thicker|thinner|more|less|extra|higher|taller|lower) (?:[a-z]+ )?sole(?![a-z0-9'])"
+
+
 def _numbers_said(t: str) -> list:
     """Amounts given in millimetres for the sole or the sock, and not said not to be wanted ("not a 30 mm
     sole"): [(where, setting, number, the words)]."""
     out = []
-    for setting, noun in (("sole_mm", "sole"), ("sock_mm", "socks?")):
-        for m in re.finditer(rf"(\d+(?:\.\d+)?) ?mm (?:thick |thicker |of |more |extra ){{0,2}}{noun}(?![a-z0-9'])", t):
+    # A sock amount is room on top of an everyday sock, so "2 mm thicker socks" is the setting itself. A sole
+    # amount is the whole sole: "10 mm thicker sole" is a difference from some other sole, not 10 mm, and is not
+    # read here (``RELATIVE_SOLE`` says so instead).
+    for setting, noun, between in (("sole_mm", "sole", "thick |of "), ("sock_mm", "socks?", "thick |thicker |of |more |extra ")):
+        for m in re.finditer(rf"(\d+(?:\.\d+)?) ?mm (?:{between}){{0,2}}{noun}(?![a-z0-9'])", t):
             out.append((m.start(), setting, float(m.group(1)), m.group(0).strip()))
         for m in re.finditer(rf"(?<![a-z0-9']){noun} (?:of |is |at |about |around ){{0,2}}(\d+(?:\.\d+)?) ?mm(?![a-z0-9'])", t):
             out.append((m.start(), setting, float(m.group(1)), m.group(0).strip()))
@@ -312,7 +331,8 @@ def from_keywords(text: str) -> dict:
 
     Each setting takes the value most of its words point to (the later mention where that is a tie); a word
     with "no", "not" or "without" just before it doesn't count. A sole or sock thickness given in millimetres
-    is taken as given when it is inside the generator's limits, and said when it isn't. Nothing at all is read
+    is taken as given when it is inside the generator's limits, and said when it isn't; a sole amount given as a
+    difference ("10 mm thicker sole") is not taken, and said (``RELATIVE_SOLE``). Nothing at all is read
     from a description that says the shoe is for a foot condition or for sport (``wanted_for``).
     """
     if wanted_for(text):
@@ -338,6 +358,10 @@ def from_keywords(text: str) -> dict:
             notes.append(f"The description points more than one way for {setting.replace('_mm', '')} ({others}): "
                          f"{value} was kept. Change it in the form if that is wrong.")
     limits = dict(sole_mm=fw.SOLE_MM, sock_mm=fw.SOCK_MM)
+    for m in re.finditer(RELATIVE_SOLE, t):
+        notes.append(f"'{m.group(0).strip()}' is an amount more or less than some other sole, not the sole's own "
+                     f"thickness: it was not read. Give the whole sole in mm ({limits['sole_mm'][0]:g} to "
+                     f"{limits['sole_mm'][1]:g} mm) or choose it in the form.")
     for _, setting, number, words in _numbers_said(t):
         lo, hi = limits[setting]
         if lo <= number <= hi:
@@ -515,13 +539,19 @@ def from_claude(text: str, client=None) -> dict:
     said = _words(text)
 
     def in_description(words) -> str | None:
-        """The words, if they are in the description as the person wrote it (whole words), else None."""
+        """The words, if they are in the description (whole words), as the person wrote them: the span of the
+        description itself, never Claude's copy of it ("Loads of room" from Claude, "loads of room" typed, shows
+        "loads of room"). None if they aren't there."""
         if not isinstance(words, str) or len(words) > 80:
             return None
         sought = _words(words).strip(" |#")
         if not sought or not re.search(rf"(?<![a-z0-9']){re.escape(sought)}(?![a-z0-9'])", said):
             return None
-        return words.strip()
+        # the same words in the typed text: any case, any punctuation or spacing between them, either apostrophe
+        apostrophe, edge = "['\u2019]", "a-z0-9'\u2019"
+        parts = [re.escape(w).replace("'", apostrophe) for w in re.findall(r"[a-z0-9'.]+", sought)]
+        mine = re.search(rf"(?<![{edge}]){f'[^{edge}]+'.join(parts)}(?![{edge}])", text, re.IGNORECASE)
+        return mine.group(0) if mine else sought
 
     settings, understood, notes = {}, [], []
     read_from = answer.get("read_from") if isinstance(answer.get("read_from"), dict) else {}

@@ -14,7 +14,14 @@ What you end up with:
   insole*, the server writes `data/reviews/<capture>/<made>/`: a copy of the
   insole's files, its numbers, the plain checks below (PASS or FLAG), and
   pictures drawn from the STL (`top.png`, `side.png`, and `pair.png` once both
-  feet have one).
+  feet have one). It also shows how the insole meets the foot (`footscan/look.py`):
+  the insole turned round with a line every 2 mm of height (`view-*.png`), a
+  contact map of how far the scanned sole is above the top (`contact.png`), cuts
+  across and along it with the sole's line (`sections.png`, `arch.png`), the
+  build before drawn over the cuts, and all of it on one page, `look.html`. The
+  `foot_contact` check flags a heel or midfoot that doesn't touch the foot: the
+  "flat slab" ([review-rejections.md](review-rejections.md)). For a print set
+  made outside the studio: `footscan look <set>/build/right-insole.stl`.
 - **A Claude Code session in the same folder reviews it** (`/review-insole`)
   and writes `claude-review.md` beside the packet: READY TO SLICE, REBUILD, or
   ASK BRANDON.
@@ -70,7 +77,8 @@ prints the start-up file for this computer, filled in with this checkout's
 paths, and the numbered steps to install it. It installs nothing itself.
 
 - **Windows** (tank): a service through NSSM, plus a firewall rule for Private
-  networks only. The commands copy `nssm.exe` to `C:\Program Files\nssm` first:
+  networks only (pasting the commands again replaces that rule rather than
+  adding a second one). The commands copy `nssm.exe` to `C:\Program Files\nssm` first:
   it is the service's own program, and every `nssm` you type later runs it as
   administrator, so it must not sit in your own folder, where winget puts it. (A service installed from winget's copy: copy `nssm.exe` there, then point the
   service at it with

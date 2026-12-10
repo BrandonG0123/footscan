@@ -5,13 +5,14 @@
 // photos didn't show, it fills in with a smooth guess. So a model can look
 // fine on the phone and still be no use. Two real cases from 17 Nov 2026:
 //
-// - A left sole-up scan (a cousin's foot) whose sole faced about 40 degrees
-//   to the side instead of the ceiling. The studio turned it so its sole was
-//   down and read a thin blade, 231 x 61 mm, with the ball of the foot rolled
-//   12 mm; it was refused, but only after it had been sent, and the person
-//   had gone.
+// - The cousin's 2026-11-17 left sole-up scan, whose sole faced about 40
+//   degrees to the side instead of the ceiling (its capture id isn't
+//   recorded in this repo). The studio turned it so its sole was down and
+//   read a thin blade, 231 x 61 mm, with the ball of the foot rolled 12 mm;
+//   it was refused, but only after it had been sent, and the person had gone.
 // - The calibration block, whose underside the phone never saw: it made up a
-//   wedge reaching about 36 mm under the block's real base.
+//   wedge reaching about 36 mm under the block's real base
+//   (LIDAR_calibration_X_20261117-102255-bff2).
 //
 // The studio's checks (src/footscan/recon/completeness.py, foot_prep.py) stay
 // the ones that decide; this is a quicker, rougher look so that the obvious
@@ -25,7 +26,8 @@ import Foundation
 
 enum ScanCheck {
     /// Bump when a check changes: scans checked by an older version are checked again (until they're sent).
-    static let version = 2  // 2: the tips of the toes (SoleUp.toeTipsThin)
+    static let version = 3  // 2: the tips of the toes (SoleUp.toeTipsThin); 3: an insole too small to measure, sole
+                            // tilts tried to 55 degrees by their real angle, a table's underside levelled up to 2
 
     // MARK: what it finds
 
@@ -70,7 +72,11 @@ enum ScanCheck {
             }
             return Report(findings: SoleUp.findings(m), measures: m.asDictionary)
         case .calibration, .shoeInsole:
-            guard let u = Underside.measure(mesh) else { return Report(findings: [], measures: [:]) }
+            // a shoe's insole with too little in it to measure says so: its outline is what the studio cuts to.
+            // The calibration block is scored by the studio, which says plainly when it can't find it.
+            guard let u = Underside.measure(mesh) else {
+                return Report(findings: kind == .shoeInsole ? [Finding.insoleNotFound] : [], measures: [:])
+            }
             return Report(findings: Underside.findings(u, kind: kind), measures: u.asDictionary)
         }
     }
@@ -88,8 +94,20 @@ extension ScanCheck {
 
         enum ReadError: LocalizedError {
             case empty
-            var errorDescription: String? { "The model has no triangles in it." }
+            case badPoint(String)
+            var errorDescription: String? {
+                switch self {
+                case .empty: "The model has no triangles in it."
+                case .badPoint(let line): "The model has a corner that isn't a usable position (\(line))."
+                }
+            }
         }
+
+        /// No corner of a model is further than this from its origin, in its own units (Object Capture's are metres;
+        /// a model in millimetres is still well inside). Past it, or not a number at all ("nan", "inf" read as
+        /// Doubles), the file is broken: welded() turns positions into whole thousandths of a millimetre, and a
+        /// number that size or not a number at all would crash that conversion.
+        static let farthestCorner = 1_000_000.0
 
         /// Only the shape: `v` lines and the position index of each `f` corner (texture and normal indices
         /// are skipped; a face with more than three corners becomes a fan of triangles).
@@ -101,6 +119,9 @@ extension ScanCheck {
                 let p = line.split(whereSeparator: { $0 == " " || $0 == "\t" })
                 if p.first == "v" {
                     guard p.count >= 4, let x = Double(p[1]), let y = Double(p[2]), let z = Double(p[3]) else { continue }
+                    guard [x, y, z].allSatisfy({ $0.isFinite && abs($0) <= farthestCorner }) else {
+                        throw ReadError.badPoint(String(line.prefix(80)))
+                    }
                     points.append(Vec(x, y, z))
                 } else if p.first == "f" {
                     let corners: [Int] = p.dropFirst().compactMap { token in
@@ -203,13 +224,18 @@ extension ScanCheck {
     ///
     /// The studio turns the model over and rests it on its convex hull (foot_prep.prepare_sole_up). The phone
     /// does something simpler that comes to the same thing on a whole foot: turned over (sole down, shin up),
-    /// it tries every tilt up to `maxTipDeg` and keeps the one that lays the most downward-facing surface
+    /// it tries every tilt up to `maxTipDeg` (the angle between the floor tried and the model's own floor, in
+    /// any direction) and keeps the one that lays the most downward-facing surface
     /// within `floorBandMM` of the lowest point. That is the sole resting flat, on the heel and the ball of the
     /// foot. Everything below `outlineMM` is then the foot seen from above, as the insole's outline is
     /// (insole.SILHOUETTE_HEIGHT_MM), and its length runs along the outline's longest direction.
     enum SoleUp {
         static let keepMM = 300.0          // the foot and some shin, as foot_prep.SOLE_UP_KEEP_MM
-        static let maxTipDeg = 50.0        // as foot_prep.SOLE_UP_MAX_TIP_DEG: a relaxed foot points its toes down this far
+        // As foot_prep.REST_MAX_TIP_DEG: the studio rests a sole-up scan on floors up to this far over. A relaxed foot
+        // points its toes down about 50 (foot_prep.SOLE_UP_MAX_TIP_DEG, where the studio starts to warn), so the phone
+        // tries past that: tried only to 50, a whole foot pitched 50 rested at the edge of what was tried and was held
+        // back as "the sole wasn't facing the ceiling".
+        static let maxTipDeg = 55.0
         static let floorBandMM = 10.0
         static let downward = -0.3         // a face's normal at least this far down counts as underside
         static let outlineMM = 30.0        // insole.SILHOUETTE_HEIGHT_MM
@@ -221,7 +247,10 @@ extension ScanCheck {
         // What counts as wrong.
         // The sole facing the side: SYNTHETIC whole feet (tests/synth.py's shaped and curved feet, turned as a
         // phone hands them over) read 1-5 degrees, the same feet turned 15 and 30 degrees about their length read
-        // 20 and 30-37; the cousin's real scan 40.4.
+        // 20 and 30-37; the cousin's 2026-11-17 left sole scan (real; capture id not recorded in this repo) 40.4.
+        // Those were read with tilts tried to 50 degrees. Tried to 55 by their real angle (6 Dec 2026, a Python copy
+        // of these steps on this file's tests' SYNTHETIC foot, yaws 63, 10, 200, -30, 120 degrees): whole feet
+        // pitched 10-45 read 0.7-4.8, turned 15 read 13.9-19.8, turned 30 read 29.5-37.3.
         static let sidewaysDeg = 25.0
         // Square ends and the size of one foot: the studio's own (completeness.TOE_END_SQUARE, HEEL_END_SQUARE,
         // foot_prep.FOOT_LENGTH_MM, FOOT_RATIO). Measured the phone's way, SYNTHETIC: toes whole 0.31-0.39 (bent up
@@ -232,8 +261,9 @@ extension ScanCheck {
         static let footRatio = 0.28...0.50
         // The ball rolled. The studio refuses past 5 mm (foot_prep.BALL_ROLL_WARN_MM), from its own tripod floor. The
         // phone's floor leaves whole SYNTHETIC feet reading 0.2-5.4 mm (a forefoot rolled 5 degrees 1.6 mm, 15 degrees
-        // 12.1 mm), so the phone waits for 7: past what a whole foot reads here. No real scan is known to be rolled
-        // now: the left scan the studio once read as rolled 8.6 mm (LIDAR_nwb_relaxed_L_20261027-151404-89df) reads
+        // 12.1 mm), so the phone waits for 7: past what a whole foot reads here. Whole feet pitched 50, rested since
+        // tilts are tried to 55 (the Python copy, 6 Dec 2026, this file's tests' SYNTHETIC foot, five yaws): 0.0-6.4 mm.
+        // No real scan is known to be rolled now: the left scan the studio once read as rolled 8.6 mm (LIDAR_nwb_relaxed_L_20261027-151404-89df) reads
         // level to 1.0 mm on every pose with the studio's fixed floor (draft PR #53), so that reading was the floor's.
         static let ballRollMM = 7.0
         // The tips of the toes: the studio's own (completeness.TOE_TIPS_THIN, END_PROBE_MM, TOE_BODY_MM). Looking down at
@@ -299,6 +329,10 @@ extension ScanCheck {
                 let v = Vec(tan(tx * .pi / 180), tan(ty * .pi / 180), 1)
                 return v / length3(v)
             }
+            // How far `up(tx, ty)` is tipped from straight up, in degrees. Not the length of (tx, ty): tipped both
+            // ways, 30 and 40 degrees tip it 45.5, so a limit on that length stopped short of the limit on the
+            // diagonals, and a whole foot lying that way rested at the edge of what was tried.
+            func tilt(_ tx: Double, _ ty: Double) -> Double { acos(min(1, up(tx, ty).z)) * 180 / .pi }
             // every 5 degrees, then every 1 round the best, then every half round that
             var best = -1.0, at = (0.0, 0.0)
             for (span, step, aroundBest) in [(maxTipDeg, 5.0, false), (5.0, 1.0, true), (1.0, 0.5, true)] {
@@ -307,14 +341,14 @@ extension ScanCheck {
                 for i in -k...k {
                     for j in -k...k {
                         let tx = cx + Double(i) * step, ty = cy + Double(j) * step
-                        guard (tx * tx + ty * ty).squareRoot() <= maxTipDeg else { continue }
+                        guard abs(tx) < 89, abs(ty) < 89, tilt(tx, ty) <= maxTipDeg + 1e-9 else { continue }
                         let s = underside(up(tx, ty))
                         if s > best { best = s; at = (tx, ty) }
                     }
                 }
             }
             let u = up(at.0, at.1)
-            let atLimit = (at.0 * at.0 + at.1 * at.1).squareRoot() > maxTipDeg - 1
+            let atLimit = tilt(at.0, at.1) > maxTipDeg - 1
             let e1 = unit3(cross3(Vec(0, 1, 0), u)), e2 = cross3(u, e1)
             let lo = lowest(u)
 
@@ -510,20 +544,30 @@ extension ScanCheck {
     /// Seen from below in 2 mm squares, the lowest surface in each: on a flat underside nearly all of them are
     /// within `flatMM` of the bottom (its 1st percentile, so a speck doesn't set it). The share that are is
     /// `flatShare`.
+    ///
+    /// The model's own floor needn't be quite level with the table: a flat insole tipped 2 degrees along its 270 mm
+    /// rises 9.4 mm from one end to the other, and read against a level floor only a third of it was "flat". So the
+    /// bottom is first levelled: a plane fitted to the lowest squares (those within `flatMM` of it, fitted again
+    /// three times), tipped at most `maxLevelDeg`, so a guessed wedge (tens of degrees) is never levelled away.
     enum Underside {
         static let cellMM = 2.0
         static let flatMM = 3.0
+        static let maxLevelDeg = 2.0
         // Below this share the underside was guessed. Set on: the calibration block's design (tests' synthetic
         // copy of calib.build()) 1.00; the real calibration scan of 17 Nov 2026 (LIDAR_calibration_X_..._bff2),
-        // with its made-up wedge, 0.04.
+        // with its made-up wedge, 0.04 (read before the levelling, which can tip it 2 degrees at most; not re-read
+        // since: the scan isn't in the repo).
         static let minFlatShare = 0.5
 
         struct Measure: Hashable {
             var flatShare: Double
             /// How far the underside rises from its lowest (its 90th percentile), mm.
             var depthMM: Double
+            /// How far the bottom was levelled before measuring, degrees (at most `maxLevelDeg`).
+            var levelledDeg = 0.0
             var asDictionary: [String: Double] {
-                ["flat_share": (flatShare * 1000).rounded() / 1000, "underside_depth_mm": (depthMM * 10).rounded() / 10]
+                ["flat_share": (flatShare * 1000).rounded() / 1000, "underside_depth_mm": (depthMM * 10).rounded() / 10,
+                 "levelled_deg": (levelledDeg * 100).rounded() / 100]
             }
         }
 
@@ -535,11 +579,35 @@ extension ScanCheck {
                 lowest[key] = min(lowest[key] ?? .infinity, p.y)
             }
             guard lowest.count >= 50 else { return nil }
-            let heights = lowest.values.sorted()
+            // each square's centre (x, z) and its lowest height
+            let cells = lowest.map { (xz: (SIMD2<Double>(Double($0.key.x), Double($0.key.y)) + 0.5) * cellMM, h: $0.value) }
+            // level the bottom: height = a x + b z + c through the squares near the bottom, tipped at most maxLevelDeg
+            var a = 0.0, b = 0.0
+            for _ in 0..<3 {
+                let r = cells.map { $0.h - a * $0.xz.x - b * $0.xz.y }
+                let bottom = quantile(r.sorted(), 1)
+                let near = zip(cells, r).filter { $0.1 - bottom < flatMM }.map { $0.0 }
+                guard near.count >= 3 else { break }
+                let mx = near.reduce(0.0) { $0 + $1.xz.x } / Double(near.count)
+                let mz = near.reduce(0.0) { $0 + $1.xz.y } / Double(near.count)
+                let mh = near.reduce(0.0) { $0 + $1.h } / Double(near.count)
+                var sxx = 0.0, szz = 0.0, sxz = 0.0, sxh = 0.0, szh = 0.0
+                for c in near {
+                    let x = c.xz.x - mx, z = c.xz.y - mz, h = c.h - mh
+                    sxx += x * x; szz += z * z; sxz += x * z; sxh += x * h; szh += z * h
+                }
+                let det = sxx * szz - sxz * sxz
+                guard det > 1e-9 * max(1, sxx * szz) else { break }  // the squares in a line: no plane to fit
+                a = (sxh * szz - szh * sxz) / det
+                b = (szh * sxx - sxh * sxz) / det
+                let slope = (a * a + b * b).squareRoot(), most = tan(maxLevelDeg * .pi / 180)
+                if slope > most { a *= most / slope; b *= most / slope }
+            }
+            let heights = cells.map { $0.h - a * $0.xz.x - b * $0.xz.y }.sorted()
             let floor = quantile(heights, 1)
             let rise = heights.map { $0 - floor }
             return Measure(flatShare: Double(rise.filter { $0 < flatMM }.count) / Double(rise.count),
-                           depthMM: quantile(rise, 90))
+                           depthMM: quantile(rise, 90), levelledDeg: atan((a * a + b * b).squareRoot()) * 180 / .pi)
         }
 
         static func findings(_ m: Measure, kind: Kind) -> [Finding] {
@@ -575,6 +643,17 @@ extension ScanCheck.Finding {
         // completeness.RETAKE_STEPS "foot_not_found"
         steps: ["Keep the whole foot inside the box, with a hand's width of the leg.",
                 "Go all the way round until the ring is full."],
+        scanAgain: true)
+}
+
+extension ScanCheck.Finding {
+    /// A shoe's insole scan with too little in it to measure (under 50 squares of 2 mm seen from below).
+    static let insoleNotFound = ScanCheck.Finding(
+        code: "insole_not_found", title: "The phone couldn't find the whole insole",
+        detail: "The model has too little of an insole in it to measure. Scan again with the whole insole in the box.",
+        steps: ["Take the insole out of the shoe and lay it flat on a plain, matte table, top side up.",
+                "Keep the box tight round it, with all of the insole inside.",
+                "Go all the way round until the ring is full, then a second lap, lower down."],
         scanAgain: true)
 }
 

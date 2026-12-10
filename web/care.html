@@ -19,6 +19,11 @@
     .day .flag { grid-column: 1 / -1; margin: 0; font-size: 0.9rem; font-weight: 600; }
     .stop-banner { display: grid; gap: 10px; }
     .stop-banner h2 { color: var(--stop); margin: 0; }
+    /* The sign-off tick: the scan page's tick box (style.css .ack), a whole-row target. */
+    .ack label { display: flex; gap: 12px; align-items: flex-start; font-weight: 400; padding: 12px 14px; min-height: 48px;
+      border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); cursor: pointer; }
+    .ack label:has(input:checked) { border-color: var(--brand); background: var(--brand-soft); }
+    #start-msg:empty { display: none; }
     /* The two weeks at a glance: one bar per day, as tall as that day's most. */
     .ramp-card { margin-top: 20px; }
     .ramp-card h2 { font-size: 1.15rem; margin: 0 0 2px; }
@@ -60,9 +65,10 @@
       <div style="display:grid;gap:10px;margin-top:10px;max-width:420px">
         <div class="field"><label for="reviewer">Who checked it? (name and job)</label>
           <input id="reviewer" type="text" autocomplete="off"></div>
-        <label style="display:flex;gap:10px;font-weight:400"><input type="checkbox" id="reviewed-ack">
-          A doctor said I can start wearing it again.</label>
-        <button class="btn secondary" id="btn-resume" disabled>Start again</button>
+        <div class="ack"><label><input type="checkbox" id="reviewed-ack"><span class="tick" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.2 4.2L19 7" pathLength="1"/></svg></span>
+          <span>A doctor said I can start wearing it again.</span></label></div>
+        <button class="btn secondary" id="btn-resume" disabled aria-describedby="resume-hint">Start again</button>
+        <p class="hint" id="resume-hint" style="margin:0">Fill in who checked it and tick the box.</p>
       </div>
     </details>
   </div>
@@ -80,8 +86,9 @@
         <div class="field" style="flex:1;min-width:160px"><label for="revision">Your code</label>
           <input id="revision" type="text" placeholder="from your scan confirmation" autocomplete="off"></div>
         <div class="field" style="flex:1;min-width:160px"><label for="start">The day you started</label>
-          <input id="start" type="date"></div>
+          <input id="start" type="date" aria-describedby="start-msg"></div>
         <button class="btn secondary" id="btn-reset" type="button">Start the list again</button>
+        <p class="hint" id="start-msg" role="status" style="flex-basis:100%;margin:0;font-weight:600;color:var(--ink)"></p>
       </div>
       <div class="days" id="days"></div>
     </div>
@@ -101,13 +108,14 @@
       <div class="card" style="border:2px solid var(--stop)">
         <h3 style="color:var(--stop)">Stop rule</h3>
         <p style="margin:0">Take the insole out straight away if <strong>anything new hurts</strong>: foot, ankle,
-          shin, knee, hip or back. Same if a foot feels numb, tingly or burning, if a red mark is still there the next
-          day, or if a pain you already had gets worse.</p>
+          shin, knee, hip or back. Same if a foot feels numb, tingly or burning, if a red mark, blister or anything
+          else on the list above is still there the next day, or if a pain you already had gets worse.</p>
       </div>
       <div class="card">
         <h3>After two weeks</h3>
-        <p class="muted" style="margin:0">Only play sport in it after a foot doctor, physical therapist, sports
-          doctor or athletic trainer has checked it. Then start with one short, easy session.</p>
+        <p class="muted" style="margin:0">Only play sport in it after a foot doctor (podiatrist), sports doctor,
+          physical therapist or certified athletic trainer has checked it and signed its summary sheet. Then start
+          with one short, easy session.</p>
       </div>
       <p class="hint">This list is saved on this phone only. Nothing is sent anywhere.</p>
     </aside>

@@ -171,3 +171,10 @@ test("a lap from one side never completes the coverage", () => {
   assert.ok(cov.completeness() < 1);
   assert.equal(coveredEnough({ hasView: true, completeness: cov.completeness(), kept: 80, targetFrames: 60 }), false);
 });
+
+test("a view with no usable angle falls in no cell instead of throwing", () => {
+  assert.equal(cellFor({ azimuth: 10, elevation: NaN }), null);
+  assert.equal(cellFor({ azimuth: NaN, elevation: 40 }), null);
+  assert.equal(cellFor({ azimuth: 10, elevation: -5 }), null);
+  assert.equal(cellFor({ azimuth: NaN, elevation: 80 }), "top");
+});

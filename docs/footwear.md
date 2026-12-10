@@ -34,7 +34,7 @@ per shoe:
 | `right-clog.3mf` | Open in Bambu Studio (or Orca, Prusa). Millimetres, one closed solid, sole down on the bed, turned to the angle that fits. Geometry only: you choose printer and filament settings. |
 | `right-clog.stl` | The same shape, for other tools. |
 | `right-clog-summary.html` | The summary sheet: what the shoe was made to, which numbers are a standard shape rather than this foot, the footbed's first-fit parameters (posting 0°), warnings, the clinician's sign-off block, break-in and stop rule. Print it. |
-| `right-clog-print-notes.txt` | Starting points for TPU 95A. Untested. |
+| `right-clog-print-notes.txt` | Starting points for TPU 95A. Untested. Starts "SYNTHETIC TEST GEOMETRY" when made from synthetic geometry, as the 3MF and sheet do. |
 | `right-clog.json` | Everything above as data. |
 | `right-clog-views.png` | Six pictures on one sheet (side, three-quarter, top, sole, back, front), and one file per view. |
 | `right-clog-trial-*.3mf`, `right-clog-trials.txt` | With `--trials`: the print-trial pieces and their sheet. |
@@ -57,7 +57,10 @@ sheet says how much wider than the foot that is. A foot wider than the band:
 with a sole scan, the walls are let out where the scan shows the foot needs
 it (across the ball too) and the sheet says so, because a shoe is never made
 tighter than the foot for the sake of its looks; from ruler numbers alone it
-is told the shoe may be tight.
+is told the shoe may be tight. The sheet says the walls are let out across
+the ball only when a wall is moved by a millimetre or more somewhere between
+0.6 and 0.85 of the floor's length (`BALL_BAND`, the band the overhang check
+calls the ball), else that the scan's outline fits there.
 
 **When the ruler and the scan disagree** about the length, the shoe is sized
 by the ruler and the scan is taken to have its size wrong: the footbed is
@@ -77,7 +80,8 @@ ruler's length, is sized for a foot 5% wider than it reads too.
 **A sole scan the studio would refuse makes no shoe.** A sole scan missing
 its toes or its heel, torn open near the floor, or with its forefoot rolled
 onto one edge is refused by the studio when it arrives (docs/insole.md).
-Given such a scan anyway, the insole generator warns ("Don't print this
+Given such a scan anyway, the insole generator refuses the rolled forefoot
+too (a wedge is posting), and for the rest warns ("Don't print this
 insole") and still writes its insole, a small print that is looked at on
 its own. The shoe generator makes nothing (`footwear.unfit_for_a_footbed`,
 the same checks in the same words): a shoe's footbed can't be taken out of
@@ -88,7 +92,10 @@ foot that isn't all there. The refusal says what was found and what to do
 on the next scan. In the studio this is for scans kept before the arrival
 check existed, and a shoe made from such a scan earlier is removed, not
 kept. A foam print or a whole-foot model isn't checked on arrival, and
-isn't checked here.
+isn't checked here. A capture marked as a sole scan whose model is a photo
+reconstruction (only the API makes one) makes no shoe either: it is read as
+a foot standing on the mat, so none of these checks can be asked of it
+(`server.sole_scan_read_as_standing`).
 
 ## Preferences
 
@@ -139,9 +146,55 @@ answers only on the studio's own computer or with the studio key.
   was left). One shoe per capture: making it again replaces it, trial pieces
   included.
 - Its footbed is that model's. If the model is replaced or rebuilt, or the
-  way a sole scan is prepared changes, the shoe is marked stale and its
-  files are refused until it is made again; a new import removes it. A
+  way a sole scan is prepared changes, the shoe is marked stale, its page
+  and the library say which (`server.CLOG_STALE_MESSAGES`), and its files
+  are refused until it is made again; a new import removes it. A shoe made
+  from a capture marked as a sole scan whose model is a photo
+  reconstruction (`server.sole_scan_read_as_standing`) is refused the same
+  way, and made again it makes no shoe: that foot is scanned again, so
+  neither its page nor the library offers to make it again (its page shows
+  no Make button, only why). Make shoe pressed on such a capture keeps why
+  with the refusal (refused "standing", `server.make_clog`), and so does
+  one refused for a forefoot rolled onto one edge (refused "rolled",
+  `footwear.UnfitScan.rolled`), so pressing it once more doesn't bring the
+  button back. The library lists for every capture whether it is such a
+  photo reconstruction, so one with nothing made yet gets no Make printed
+  shoe either, nor does one whose insole Make insole refused for either
+  reason; the shoe's page opened for any of them shows only why
+  (`noShoeReason` in `web/assets/insole-attention.js`). A kept "standing"
+  goes only once the capture is known to be something else (no longer
+  marked as a sole scan, or an imported model), not while its
+  reconstruction is missing; a kept "rolled" goes once sole scans are
+  prepared another way. The other arrival refusals (an end missing, torn,
+  more than one foot) make no shoe either and keep why the same way
+  (refused "unfit", with the model's stamp and the preparation), until the
+  model is replaced or rebuilt or sole scans are prepared another way: the
+  shoe's page shows no Make button, the refusal's own words in its stop box
+  (said once: the line beside the hidden button only points there, as it
+  does for a shoe refused "rolled", whose saved words name every reason
+  found, not only the roll), and the library's card shows those words and
+  no Make printed shoe. A
+  capture marked as a sole scan whose model is a photo reconstruction, with
+  nothing made yet, is listed with the words Make insole would refuse it
+  with (`standing_rescan`, `server.STANDING_REFUSED`): its card leads with
+  them and offers neither Make insole nor Make printed shoe. A capture with
+  no insole made whose shoe Make shoe refused for a rolled forefoot (or as
+  such a photo reconstruction) leads with scanning again too, with a **Scan
+  again** badge and no Make insole: Make insole would refuse it by the same
+  rule; where nothing else on its card says why (no insole made, and a
+  "standing" refusal kept while the reconstruction is missing, so no
+  `standing_rescan`), the card's printed shoe line is the shoe's saved
+  refusal. The library and the status page count each of these as a scan to
+  take again, never as a failed insole (`server.scan_again`, `scanAgainFirst`
+  in `web/assets/insole-attention.js`). A
   build that fails leaves nothing to download.
+- Above the files, in a warning box, the page says in bold that the shoe is
+  never for sport, even with a signed summary sheet, then gives the break-in
+  in short, one line each (`web/assets/break-in.js`, the same lines the
+  studio's insole page and library show): 1 hour on day one building up over
+  two weeks, a skin check of both feet after every wear, the stop rule, not
+  wearing it again until it has been looked at, and a link to the break-in
+  tracker (`/care.html`).
 - **The 3-D preview** is the shoe's own solid, not a drawing of it
   (`footwear.write_preview`). *Cut it open* shows the same solid with its
   outer half taken away by one flat upright cut along the middle of the heel
@@ -167,7 +220,10 @@ anything is typed:
 - **On this computer** (the default): `from_keywords` looks for known words
   (`WORDS`). It does not understand a sentence. A word with "no", "not" or
   "without" up to three words before it, in the same clause, doesn't count.
-  Nothing leaves the computer.
+  A sole in millimetres is read only as the whole sole ("a 12 mm sole");
+  "10 mm thicker sole" is a difference from some other sole, so it is not
+  read and the page says so (a sock amount, "2 mm thicker socks", is the
+  extra room itself and is read). Nothing leaves the computer.
 - **By Claude**, only where the studio was started with
   `footscan serve --describe-with-claude` and has an API key
   (`ANTHROPIC_API_KEY`, and `pip install anthropic`): `from_claude` sends
@@ -176,7 +232,8 @@ anything is typed:
   generator's lists, and is then held to the form's rules whatever it says:
   a value outside the limits is dropped and said; a choice is kept only if
   the words it was read from are in the description as the person wrote it
-  (whole words); those words are the only text shown from the answer; and
+  (whole words); those words, cut from the description as the person typed
+  them, are the only text shown from the answer; and
   an amount the person gave no figure for ("a chunky sole" read as 30 mm) is
   shown as Claude's own number. If it can't be reached or declines, the
   keyword reader reads the description and the page says why.
@@ -204,8 +261,11 @@ flat feet:", then a line each for a firm sole and a snug fit), and no rule
 about sentences can tell which lines belong to it. It is a rule about
 words, not about meaning, and it errs toward not reading:
 
-- a sport said not to be wanted ("not for sport") is no wish for sport, and
-  the description is read; a pain said not to be wanted ("so my feet don't
+- a sport said not to be wanted ("not for sport", "never to play tennis
+  in") is no wish for sport, and the description is read, but only where
+  nothing but small words like "for", "to", "a", "play" stand between the
+  "not" and the sport (`NEGATED_THROUGH`): "snug and not bulky for tennis"
+  and "soft with no holes for tennis" are about tennis, and not read; a pain said not to be wanted ("so my feet don't
   hurt") is still a wish to treat a foot, and it is not;
 - a description that mentions hiking socks is a description about a sport;
 - the lists can't name every sport or every way to say a foot hurts, so the
@@ -303,8 +363,10 @@ A pair is two shoes, each made from its own foot's capture. A left
 capture's *Make printed shoe* makes a left shoe with the left foot's own
 footbed and its own walls let out (the generator turns a left foot's sole
 to a right foot's layout, builds the shoe, and mirrors the result, so the
-steps are the same for both feet). Where the other foot has a shoe that
-still matches its scan, the page shows it under this one: the feet the two
+steps are the same for both feet). Where the same person's other foot has
+a shoe that still matches its scan, the page shows it under this one (the
+person as the studio compares them, `people.person_of`: another person's
+shoe is never this one's pair): the feet the two
 were made for, in their reports' own numbers, how far apart those are in
 length, and which of the pair's choices differ (compared as the shoes were
 made: a sole left empty is the style's own, the same as that number typed
@@ -604,7 +666,11 @@ printer or a worn shoe.
   handling), and each made a test fail.
 - The sheet carries NOT A MEDICAL DEVICE, walking and casual wear only, no
   posting, the standard-shape note, the untested note, the sign-off block,
-  and the break-in: one paragraph in `insole.py` that both sheets print.
+  and the break-in: one paragraph in `insole.py` that both sheets print (the
+  schedule to day 14, the skin check's signs, the stop rule). After it the
+  insole's sheet says sport only from day 15 and only once a clinician has
+  signed; the shoe's says day 15 on stays walking and casual wear, signed or
+  not.
 - Every behaviour above has a test that fails when the behaviour is taken
   out: 29 changes tried one at a time (the weld, the roof's thickness, the
   proportion band, where the foot is stood, the let-out and its limits, the

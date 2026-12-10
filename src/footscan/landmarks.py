@@ -200,9 +200,11 @@ def foot_surface(V: np.ndarray, F: np.ndarray, plane: dict | None, landmarks: di
 
     An imported LiDAR scan includes the floor, and every measurement that
     looks for an extreme ("rearmost point", "longest toe") would find the
-    floor's edge instead (a 240 mm test foot measured 558 mm). So: drop the
-    triangles lying within FLOOR_CLEARANCE_MM of the floor, then keep only
-    the connected pieces of surface that carry a clicked landmark. That
+    floor's edge instead (a SYNTHETIC 240 mm block foot with a floor under
+    it measured 558 mm: tests/test_landmarks.py, the imported standing
+    scan). So: drop the triangles lying within FLOOR_CLEARANCE_MM of the
+    floor, then keep only the connected pieces of surface that carry a
+    clicked landmark. That
     removes the floor and any bumps of floor noise that survive the height
     cut. The few millimetres of foot right at the floor go too; the heel's
     rearmost point and the toe tip sit well above that.

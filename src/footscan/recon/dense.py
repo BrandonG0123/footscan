@@ -138,6 +138,7 @@ def load_views(rec, image_dir, max_image_size: int) -> list[View]:
     """
     import cv2
 
+    from .markers import imread_as_stored
     from .sfm import poses
 
     P = poses(rec)
@@ -158,7 +159,7 @@ def load_views(rec, image_dir, max_image_size: int) -> list[View]:
             raise ValueError(f"dense reconstruction supports RADIAL, SIMPLE_RADIAL or SIMPLE_PINHOLE lenses, not {model}")
         K = np.array([[f, 0, cx - 0.5], [0, f, cy - 0.5], [0, 0, 1.0]])
         dist = np.array([k1, k2, 0, 0, 0])
-        bgr = cv2.imread(str(image_dir / img.name), cv2.IMREAD_COLOR)
+        bgr = imread_as_stored(image_dir / img.name, cv2.IMREAD_COLOR)  # as COLMAP placed it, EXIF tag not applied
         if bgr is None:
             raise FileNotFoundError(img.name)
         und = cv2.undistort(bgr, K, dist, None, K)
@@ -496,7 +497,7 @@ def locate_subject(rec, image_dir, views, lo, hi, centre, cfg: DenseConfig, log=
 
     The full-detail search over the whole mat area is slow (most of every
     photo, every depth from the paper to the top of the box). A pass at a
-    quarter of the resolution, on every other photo, with coarser depth
+    third of the resolution, on every other photo, with coarser depth
     steps, takes a small fraction of that and is plenty to see where the
     subject stands; the full pass then searches only around it.
     """

@@ -90,8 +90,9 @@ public.
 - Nothing counts as "this computer": every request arrives through the
   tunnel, so the studio opens **only** with the studio key.
 - Search engines are told to stay out (`X-Robots-Tag: noindex` on every
-  response, `robots.txt` disallowing everything). Add `--allow-indexing`
-  only when you decide the app should be findable.
+  response, `robots.txt` disallowing everything), always: the public site
+  stays noindex. `--allow-indexing` with `--public` is refused, and the
+  studio doesn't start.
 
 ## Step 3 — Run it as a service
 

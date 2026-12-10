@@ -262,7 +262,13 @@ class FootwearError(ValueError):
 
 class UnfitScan(FootwearError):
     """The sole scan itself can't be a shoe's footbed (``unfit_for_a_footbed``), whatever the choices: nothing made
-    from that scan stands, where a refused choice leaves an earlier shoe as it was."""
+    from that scan stands, where a refused choice leaves an earlier shoe as it was. ``rolled``: one of the reasons
+    is the forefoot rolled onto one edge (completeness.rolled_forefoot), so that foot is scanned again: the studio
+    keeps that with the refusal (server.make_clog) and offers no Make shoe for the scan again."""
+
+    def __init__(self, message: str, rolled: bool = False):
+        super().__init__(message)
+        self.rolled = rolled
 
 
 @dataclass
@@ -395,18 +401,29 @@ def size_inside(foot_length_mm: float, foot_width_mm: float, p: ShoeParams, scan
                 narrower_mm=round(max(0.0, wanted - width), 1) if width < wanted - 0.05 else 0.0)
 
 
-def _wide_note(length: float, width: float, narrower: float, let_out, loft, over: dict) -> str:
+# The ball of the foot, as shares of the floor's length: the same band ``recon.shoe.overhang_of`` calls "ball of
+# the foot" when it says where a foot stands outside an outline.
+BALL_BAND = (0.6, 0.85)
+
+
+def _wide_note(length: float, width: float, narrower: float, let_where, L: float, over: dict) -> str:
     """The note for a scanned foot wide for its length, once the walls have been let out for it: whether they
     were let out across the ball (and the shoe is wider there than a normal one's proportions), whether the
-    scan's outline fits across the ball anyway, or whether it still may not (then ``over`` says where)."""
+    scan's outline fits across the ball anyway, or whether it still may not (then ``over`` says where).
+
+    "Let out across the ball" is read from ``_let_out``'s report (``let_where``: each side's runs moved by a
+    millimetre or more, in the loft's x, ``L`` its length): a run that reaches into ``BALL_BAND``. That is the
+    same millimetre the build's own "let out there by up to" warning uses, and the whole band, not one point."""
     head = (f"this foot is wide for its length ({width:.0f} mm across the ball, {length:.0f} mm long): a normal shoe's "
             f"proportions make the standard shape {narrower:.0f} mm narrower than the fit alone would. ")
     if over["where"] and "ball" in over["where"]:
         return head + TIGHT_AT_BALL
-    if let_out is not None and max(float(f(0.72 * loft.L)) for f in let_out) >= 0.5:
+    lo, hi = BALL_BAND[0] * L, BALL_BAND[1] * L
+    if any(a <= hi and b >= lo for w in (let_where or {}).values() for a, b, _, _ in w["stretches"]):
         return head + ("The sole scan shows the foot wider than that across the ball, so the walls are let out for it "
                        "there: the shoe is wider than a normal shoe's proportions where this foot needs it.")
-    return head + "The sole scan's outline fits inside it across the ball."
+    return head + ("The sole scan's outline fits inside it across the ball (the walls move there by less than a "
+                   "millimetre, if at all).")
 
 
 # ---------------------------------------------------------------------------
@@ -1153,7 +1170,7 @@ def build(foot: str, params: ShoeParams | None = None, footbed=None) -> Shoe:
                                     "way along), so the shoe is fuller on that side than its style's standard shape.")
         over = _hangs_over(loft, whole)
         if size["narrower_mm"]:
-            warnings.append(_wide_note(length, width, size["narrower_mm"], let_out, loft, over))
+            warnings.append(_wide_note(length, width, size["narrower_mm"], let_where, loft.L, over))
         if over["max_mm"] > 1.0:
             warnings.append(f"the scanned foot is wider than the shoe's inside at the {over['where']}, by up to {over['max_mm']} mm. "
                             "It may press there: check before wearing, or choose a roomier fit.")
@@ -1337,10 +1354,11 @@ def unfit_for_a_footbed(prep: dict, kind: str) -> list[str]:
 
     ``prep``: what the scan's preparation found (``insole.report["prep"]``, foot_prep.insole_from_object_capture).
 
-    The insole generator warns about these and still writes its insole ("Don't print this insole"): an insole is
-    a small print that is looked at on its own. A shoe's footbed can't be taken out of it. Under a rolled forefoot
-    the fill is higher on the raised side, a wedge across the shoe's floor, and a first fit has no posting
-    (docs/SAFETY.md); with part of the foot missing, the footbed and the walls let out to the scan follow a foot
+    The insole generator refuses the rolled forefoot too (foot_prep.rolled_forefoot_refusal: the same rule,
+    completeness.ball_roll_mm, in its own words, foot_prep.rolled_forefoot_words), and
+    warns about the rest and still writes its insole: an insole is a small print that is looked at on its own. A
+    shoe's footbed can't be taken out of it. Under a rolled forefoot the fill is higher on the raised side, a wedge
+    across the shoe's floor, and a first fit has no posting (docs/SAFETY.md); with part of the foot missing, the footbed and the walls let out to the scan follow a foot
     that isn't all there. The studio refuses such a scan when it arrives, so this is for the scans it kept before
     it checked, and for the command line. (Compared with the person's other scans, completeness.against_others,
     is the studio's alone: one scan can't say that.)
@@ -1366,11 +1384,18 @@ def from_scan(mesh, foot: str, params: ShoeParams | None = None, kind: str = "ma
     else:
         from .recon import foot_prep
 
-        ins, _ = foot_prep.insole_from_object_capture(mesh, foot, up=up, params=insole_params, kind=kind)
-        unfit = unfit_for_a_footbed(ins.report.get("prep") or {}, kind)
+        # refuse_rolled=False: a rolled forefoot is refused just below, with the rest of the arrival check's list,
+        # in the shoe's words
+        ins, _ = foot_prep.insole_from_object_capture(mesh, foot, up=up, params=insole_params, kind=kind,
+                                                      refuse_rolled=False)
+        prep = ins.report.get("prep") or {}
+        unfit = unfit_for_a_footbed(prep, kind)
         if unfit:
+            from .recon import completeness
+
             raise UnfitScan("no shoe is made from this sole scan: its footbed is built into the shoe and can't be "
-                            "taken out, and it would be shaped to this. " + " ".join(unfit))
+                            "taken out, and it would be shaped to this. " + " ".join(unfit),
+                            rolled=completeness.rolled_forefoot(prep) is not None)
     return build(foot, params, footbed=ins)
 
 
@@ -1389,9 +1414,10 @@ UNTESTED = ("No shoe from this design has been printed or worn yet. Its thicknes
 BREAK_IN_HTML = insole_mod.BREAK_IN_HTML
 
 
-def print_notes(shoe: Shoe) -> str:
+def print_notes(shoe: Shoe, synthetic: bool = False) -> str:
+    """The print notes file. A shoe made from synthetic geometry starts with ``SYNTHETIC_TAG``, as its 3MF does."""
     r = shoe.report
-    return f"""Footscan clog ({shoe.foot} foot): print notes
+    return f"""{SYNTHETIC_TAG if synthetic else ""}Footscan clog ({shoe.foot} foot): print notes
 NOT A MEDICAL DEVICE. For walking and casual wear only, not for sport. Break-in as on the summary sheet.
 
 {UNTESTED}
@@ -1515,6 +1541,7 @@ Walking under the break-in below does not wait for a signature. <b>This shoe is 
 
 <h2>Break-in (walking only)</h2>
 {BREAK_IN_HTML}
+<p>Day 15 on: walking and casual wear only. This shoe is never for sport, signed or not.</p>
 <p>First wear indoors, on a dry, level floor: this sole's grip has not been tested.</p>
 </body></html>"""
 
@@ -1544,7 +1571,7 @@ def write_outputs(shoe: Shoe, out_dir: Path, name: str, label: str, synthetic: b
     files = dict(threemf=threemf, stl=stl, summary=out / f"{name}-summary.html",
                  notes=out / f"{name}-print-notes.txt", json=out / f"{name}.json")
     files["summary"].write_text(summary_html(shoe, label, synthetic), encoding="utf-8")
-    files["notes"].write_text(print_notes(shoe), encoding="utf-8")
+    files["notes"].write_text(print_notes(shoe, synthetic), encoding="utf-8")
     files["json"].write_text(json.dumps(dict(synthetic=synthetic, made_from=label, params=asdict(shoe.params), **shoe.report),
                                         indent=2), encoding="utf-8")
     for view, img in pictures(shoe).items():

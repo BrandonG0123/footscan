@@ -75,6 +75,33 @@ struct PressableStyle: ButtonStyle {
     }
 }
 
+/// A disclosure whose chevron is the colour of its label (brand green): a plain DisclosureGroup's chevron stays black
+/// on iOS 26, whatever `.tint` says. The whole row opens and closes it; the chevron turns to point down when open.
+struct BrandDisclosureStyle: DisclosureGroupStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                withAnimation(.snappy) { configuration.isExpanded.toggle() }
+            } label: {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    configuration.label
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right")
+                        .font(.subheadline.weight(.semibold))
+                        .rotationEffect(.degrees(configuration.isExpanded ? 90 : 0))
+                        .accessibilityHidden(true)  // the label says whether it opens or closes them
+                }
+                .foregroundStyle(Color.fsBrand)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if configuration.isExpanded {
+                configuration.content
+            }
+        }
+    }
+}
+
 // MARK: - Surfaces
 
 struct CardModifier: ViewModifier {

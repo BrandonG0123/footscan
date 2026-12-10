@@ -1,7 +1,7 @@
 // Studio research capture (Phase 0): condition + session metadata, full
 // quality readouts, frame review, save to the research library.
 import { CoverageMap } from "./coverage-map.js";
-import { Scanner, cameraErrorMessage, loadBoards, requestMotionPermission } from "./scanner.js";
+import { MAT_NOT_LOADED, Scanner, cameraErrorMessage, loadBoards, matDetectionReady, requestMotionPermission } from "./scanner.js";
 import { createStageView } from "./stage-view.js";
 import { renderSteer, wireSoundToggle } from "./scan-ui.js";
 import { withStudioKey } from "./studio.js";
@@ -110,6 +110,10 @@ async function startLive(simulated) {
   const map = new CoverageMap($("map"), setup.foot);
   const boards = await loadBoards();
   const needsMat = setup.condition !== "object";
+  if (needsMat && !matDetectionReady(boards)) {
+    $("setup-errors").textContent = MAT_NOT_LOADED;
+    return;
+  }
 
   scanner = new Scanner({
     stage: $("stage"), simulated, targetFrames: TARGET_FRAMES, boards, requireMat: needsMat, foot: setup.foot,
@@ -243,14 +247,16 @@ $("btn-save").addEventListener("click", async () => {
   btns.forEach((b) => (b.disabled = true));
   saving = true;
   $("upload").hidden = false;
-  await scanner.ready();
-  const kept = scanner.keptFrames();
-  const setProgress = (i, label) => {
-    $("upload-label").textContent = label;
-    $("upload-count").textContent = `${i} / ${kept.length}`;
-    $("upload-bar").style.width = `${(100 * i) / kept.length}%`;
-  };
   try {
+    // inside the try: a JPEG wait that runs out (scanner.ready rejects) gives the buttons back and says so, rather
+    // than leaving them disabled for good
+    await scanner.ready();
+    const kept = scanner.keptFrames();
+    const setProgress = (i, label) => {
+      $("upload-label").textContent = label;
+      $("upload-count").textContent = `${i} / ${kept.length}`;
+      $("upload-bar").style.width = `${(100 * i) / kept.length}%`;
+    };
     const res = await fetch("/api/captures", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ ...setup, device: navigator.userAgent }),
@@ -274,7 +280,8 @@ $("btn-save").addEventListener("click", async () => {
     scanner.close();
     setTimeout(() => (location.href = withStudioKey(`/studio/captures.html#${created.id}`)), 600);
   } catch (err) {
-    $("upload-label").textContent = `Upload failed: ${err.message}`;
+    $("upload-label").textContent = err.encoding ? `Couldn't save: ${err.message}. Press Save to try again.`
+      : `Upload failed: ${err.message}`;
     btns.forEach((b) => (b.disabled = false));
   } finally {
     saving = false;

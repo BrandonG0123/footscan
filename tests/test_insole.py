@@ -12,6 +12,7 @@ tested in test_insole_shape.py; scans prepared from the other synthetic feet kee
 warning (where a synthetic foot is wider than it) is set aside.
 """
 
+import json
 from pathlib import Path
 
 import numpy as np
@@ -180,6 +181,66 @@ def test_the_3mf_is_millimetres_one_closed_object_on_the_bed(right, tmp_path):
     sheet = open(files["summary"]).read()
     for must in ("NOT A MEDICAL DEVICE", "Rearfoot posting", "Approved for", "Stop at once", "SYNTHETIC TEST GEOMETRY"):
         assert must in sheet
+    notes = open(files["notes"], encoding="utf-8").read()       # the print notes say synthetic too
+    assert notes.startswith("SYNTHETIC TEST GEOMETRY, not a foot. ") and "NOT A MEDICAL DEVICE" in notes
+
+
+def test_a_template_that_cant_be_made_leaves_no_earlier_template_beside_the_new_insole(right, tmp_path, monkeypatch):
+    from footscan import template
+
+    first = insole.write_outputs(right, tmp_path, "right-insole", "synthetic block foot", synthetic=True)
+    assert Path(first["template"]).is_file()
+
+    def too_wide(*a, **k):
+        raise ValueError("wider than the page")
+
+    monkeypatch.setattr(template, "make", too_wide)
+    again = insole.write_outputs(right, tmp_path, "right-insole", "synthetic block foot", synthetic=True)
+    assert "template" not in again and not (tmp_path / "right-insole-template.pdf").exists()
+    assert json.loads((tmp_path / "right-insole.json").read_text(encoding="utf-8"))["template"]["error"] == "wider than the page"
+
+
+def test_the_insoles_json_is_swapped_in_whole(right, tmp_path, monkeypatch):
+    """The studio lists insoles by reading their .json: it is written to a temporary file and swapped in."""
+    from footscan import atomic
+
+    written = []
+    real = atomic.write_utf8
+    monkeypatch.setattr(atomic, "write_utf8", lambda path, text: (written.append(Path(path).name), real(path, text))[1])
+    insole.write_outputs(right, tmp_path, "right-insole", "synthetic block foot", synthetic=True)
+    assert "right-insole.json" in written
+
+
+def test_a_3mf_title_with_quotes_in_it_stays_well_formed(tmp_path):
+    import zipfile
+    import xml.etree.ElementTree as ET
+
+    import trimesh
+
+    title = 'the "relaxed" scan & <its> insole'
+    insole.write_3mf(trimesh.creation.box(extents=(100.0, 40.0, 5.0)), tmp_path / "t.3mf", title=title, notes="n",
+                     bed_mm=256.0, metadata={'footscan:a"b': "1"})
+    with zipfile.ZipFile(tmp_path / "t.3mf") as z:
+        root = ET.fromstring(z.read("3D/3dmodel.model"))
+    ns = {"m": insole.THREEMF_CORE}
+    assert root.find("m:resources/m:object", ns).get("name") == title
+    assert 'footscan:a"b' in [m.get("name") for m in root.findall("m:metadata", ns)]
+
+
+def test_the_sheets_break_in_matches_safety_md_day_15_sport_row_and_skin_check(right):
+    """docs/SAFETY.md requirement 2: walking only for 14 days; from day 15, sport only after clinician sign-off,
+    starting short and low-intensity; the skin check names what to look for."""
+    sheet = insole.summary_html(right, "synthetic block foot", synthetic=True)
+    for must in ("Walking only. Day 1: 1 h", "days 11&ndash;14: all day", "Day 15 on: sport <b>only</b> after a clinician has signed",
+                 "short, low-intensity session", "Not signed: walking only",
+                 "redness that has not faded after 20 minutes", "blisters", "hot spots", "Stop at once",
+                 "numb, tingly or burning", "a red mark, blister or other skin finding is still there the next day"):
+        assert must in sheet, must
+    # the heading must not read as if sport were allowed as soon as it is signed, before day 15
+    assert "walking only until signed above" not in sheet
+    assert "Break-in (walking only for the first 14 days, signed or not)" in sheet
+    # the schedule comes before the day-15 row
+    assert sheet.index("days 11&ndash;14") < sheet.index("Day 15 on")
 
 
 @pytest.mark.parametrize("length,width,fits,how", [(200, 80, True, "straight"), (248, 102, True, "straight"), (260, 60, True, "diagonal"), (253, 102, False, None), (320, 120, False, None)])
@@ -502,6 +563,24 @@ def test_a_foam_box_with_no_print_is_refused():
     block.apply_translation([0, 0, 35.0])
     with pytest.raises(foot_prep.FootPrepError):
         foot_prep.prepare_impression(block, up="z")
+
+
+def test_a_print_too_small_is_refused_with_the_prints_own_area():
+    """SYNTHETIC: a 100 x 45 x 5 mm dent in a foam block (60 cm2 of surface) and, below the foam's top, a flat
+    200 x 90 mm plate that isn't a print (180 cm2). The refusal gives the dent's area, not the two together."""
+    import manifold3d as m3
+    import trimesh
+
+    from footscan.recon import foot_prep
+
+    M = m3.Manifold
+    foam = (M.cube((330.0, 130.0, 70.0)).translate((-40.0, -20.0, 0.0))
+            - M.cube((100.0, 45.0, 5.0)).translate((60.0, 20.0, 65.0))).to_mesh()
+    foam = trimesh.Trimesh(np.asarray(foam.vert_properties)[:, :3], np.asarray(foam.tri_verts), process=True)
+    plate = trimesh.Trimesh([[0, 0, 40], [200, 0, 40], [200, 90, 40], [0, 90, 40]], [[0, 1, 2], [0, 2, 3]])
+    table = trimesh.Trimesh([[-120, -100, 0], [370, -100, 0], [370, 210, 0], [-120, 210, 0]], [[0, 1, 2], [0, 2, 3]])
+    with pytest.raises(foot_prep.FootPrepError, match="the print is only 60 cm2 of surface"):
+        foot_prep.prepare_impression(trimesh.util.concatenate([foam, plate, table]), up="z", foot="right")
 
 
 @pytest.mark.parametrize("tilt", [5.0, 8.0])
@@ -1036,14 +1115,28 @@ def _rolled_forefoot_scan(deg: float):
     return _as_object_capture(m)
 
 
-def test_a_forefoot_rolled_further_than_the_floor_can_level_is_flagged():
+def test_a_forefoot_rolled_further_than_the_floor_can_level_makes_no_insole():
     """Relaxed, the left foot of the first real sole-up pair rolled onto its outer edge: after the floor was
     set, one side of its ball sat 8.6 mm above the other (the right foot: 1.2 mm), and the insole would have
-    filled under it, a wedge. A forefoot turned 15 degrees is flagged; 5 degrees, which the tripod floor
-    levels, isn't."""
-    from footscan.recon import foot_prep
+    filled under it, a wedge: posting, which a first fit never adds. A SYNTHETIC forefoot turned 15 degrees makes
+    no insole, refused by the arrival check's rule with its retake steps (one rule: completeness.ball_roll_mm);
+    5 degrees, which the tripod floor levels, makes one. Read without the refusal (as accuracy_eval reads a scan),
+    the roll is still measured and warned about."""
+    from footscan.recon import completeness, foot_prep
 
-    rolled, _ = foot_prep.insole_from_object_capture(_rolled_forefoot_scan(15.0), "right", kind="sole_up")
+    with pytest.raises(foot_prep.FootPrepError) as refused:
+        foot_prep.insole_from_object_capture(_rolled_forefoot_scan(15.0), "right", kind="sole_up")
+    said = str(refused.value)
+    # what to do first; then what was found, by how much, and why (the safety reason in full); then the steps
+    assert said.startswith("No insole from this scan: the forefoot was rolled onto one edge. Scan this foot again. "
+                           f"One side of the ball of the foot is {refused.value.roll_mm:.0f} mm higher than the other.")
+    assert refused.value.roll_mm > foot_prep.BALL_ROLL_WARN_MM
+    assert "a first fit never adds posting or correction" in said and "docs/SAFETY.md" not in said
+    assert said.count("Scan") == 1 and said.index("Before scanning again: ") > said.index("posting or correction")
+    assert all(step in said for step in completeness.retake_advice("THE FOREFOOT WAS ROLLED ONTO ONE EDGE")["steps"])
+
+    rolled, _ = foot_prep.insole_from_object_capture(_rolled_forefoot_scan(15.0), "right", kind="sole_up",
+                                                     refuse_rolled=False)
     sides = rolled.report["prep"]["ball_sides_above_floor_mm"]
     assert abs(sides["plus_x"] - sides["minus_x"]) > foot_prep.BALL_ROLL_WARN_MM
     assert any(w.startswith("THE FOREFOOT WAS ROLLED") for w in rolled.report["warnings"])
@@ -1494,6 +1587,14 @@ def test_the_designed_heel_cup_reaches_ten_mm_all_round_by_hugging_the_heels_sid
     rim = surfaces["designed"].report["heel_cup_rim_mm"]
     assert min(rim["inner"], rim["outer"], rim["back"]) >= 10.0
     assert "hold" in insole.surface_text(surfaces["designed"].params, surfaces["designed"].report)
+
+
+def test_the_heel_hug_stays_in_the_range_measured_for_a_ten_mm_outer_rim_short_of_the_pressing_limit():
+    """The SYNTHETIC curved heel doesn't run past the generic outline on its outer side, so the rim test above can't
+    see this: on the right sole-up scan LIDAR_nwb_relaxed_R_20261027-151404-2349 at 275 mm (standard, cloud, 9 Dec
+    2026) a 2.5 mm hug left the outer rim 9.5 mm, 3.0 mm gave 10.0 mm with 3.4% of the heel 1 mm or more above the
+    scanned heel, and 3.5 mm 4.8%, too close to review-spec.json's 5% (contact_max_press)."""
+    assert 3.0 <= insole.HEEL_HUG_MM < 3.5
 
 
 def test_the_heel_hug_is_only_at_the_heels_edge_over_seen_sole():

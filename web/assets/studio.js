@@ -8,6 +8,13 @@ export const STATUS = {
 
 export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
+// Whose foot a capture is, for comparing scans: "" for the owner, else the name with its spaces tidied and its
+// case folded, as people.person_of does on the studio's side (which refuses to compare two people's feet).
+// Upper then lower case folds as Python's casefold does for the likes of ß and ς. The spaces are the ones Python's
+// str.split splits at: JS's \s lacks \x1c-\x1f and \x85 (made spaces here), and has \ufeff (people.py makes it one).
+export const personOf = (c) => String(c?.person ?? "").replace(/[\x1c-\x1f\x85]/g, " ").split(/\s+/).filter(Boolean).join(" ").toUpperCase().toLowerCase()
+  .replace(/ς/g, "σ");   // casefold's final sigma: JS lower-cases Σ at a word's end to ς, Python casefold to σ
+
 export function fmtDate(iso) {
   if (!iso) return "—";
   const d = new Date(iso);

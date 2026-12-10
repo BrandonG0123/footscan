@@ -85,6 +85,18 @@ def test_contours_follow_the_rise_of_the_top():
     assert np.all(segs[..., 0] >= -0.6)
 
 
+def test_a_rim_against_the_outside_is_crossed_half_a_cell_out_on_both_sides():
+    """A flat 10 mm top on columns 4-8 (x 2-4 mm), outside the insole (nan) either side: the 3 mm line runs half a
+    cell out from the last inside column on the left and on the right alike, not on it one side and half a cell
+    out the other (a ragged rim)."""
+    xs = ys = np.arange(0.0, 6.01, 0.5)
+    Z = np.full((len(ys), len(xs)), np.nan)
+    Z[:, 4:9] = 10.0
+    segs = template.contour_segments(xs, ys, Z, 3.0)
+    upright = segs[np.isclose(segs[:, 0, 0], segs[:, 1, 0])]      # the lines along the two long rims
+    assert sorted(set(np.round(upright[:, 0, 0], 3))) == [1.75, 4.25]
+
+
 def test_the_arch_contours_lie_inside_the_outline_and_the_trim_lines_inside_the_toe(made):
     import shapely
 

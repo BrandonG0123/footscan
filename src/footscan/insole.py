@@ -79,6 +79,9 @@ From heights to a solid
    quarter circle, ``edge_roll_mm``): where the outline cuts through the
    arch fill, the edge would otherwise be a square wall with a sharp
    corner right under the arch's border. Rounding only lowers the top.
+   Both fade in from the heel zone's end (30% of the length); on the
+   designed top's outer half from where its heel cup ends (24%), so no
+   stretch of edge past the cup stands square.
 6. **Solid**: the outline is extruded 1 mm, refined to 1.5 mm triangles,
    and every vertex's height is scaled by the top-surface height at its
    (x, y): z -> z * top(x, y). The bottom stays at 0, the top lands on the
@@ -178,6 +181,12 @@ class InsoleParams:
     # "designed" only: total contact across the whole width of the heel-to-ball, the outer side included (held to the
     # "scan" top there), as the owner's first print followed it; False: the inner side and the middle only
     contact_outer: bool = True
+    # "designed" only: under the ball the top follows the forefoot's sides up as they round up off the floor, under
+    # the scan's own ceiling and to at most this above the base (the cap under the ball, forefoot_cap_mm, is raised
+    # to it there); the middle, where the ball is on the floor, stays at the base. None: flat from the ball on, as
+    # before 9 Dec 2026 (_forefoot_sides_weight). 5.3: the stock insole's thickness (review-spec.json's
+    # stock_insole_mm), the owner's choice of 9 Dec 2026 over the first print's 9 mm, to keep the lip low
+    forefoot_sides_mm: float | None = 5.3
     # the firm zone (_firm_zone): the inner half of the midfoot, the arch support and its wall, printed at this
     # infill (percent) while the rest keeps the print's own (bambu.TPU_INSOLE_PROCESS, 20%); 0: no zone, one
     # density everywhere. A Bambu Studio modifier over that zone (bambu.write_project), not a change to the shape
@@ -407,7 +416,10 @@ CEILING_SLOPE = 1.0         # past the foot's edge the ceiling rises this many m
 CEILING_SLOPE_HEEL = 4.0    # ...and this steeply round the heel, where the cup's wall stands beside the heel (the
                             # "scan" surface's wall rises 12 mm over 2.5 mm: about 5)
 EDGE_MISS_MM = 1.0          # missed rays this close to the foot's outline graze its side (_edge_misses), not a gap
-HEEL_HUG_MM = 2.5           # the designed cup may stand this far above the scanned heel's side, at the outline (_heel_hug)
+HEEL_HUG_MM = 3.0           # the designed cup may stand this far above the scanned heel's side, at the outline (_heel_hug):
+                            # 2.5 left the outer rim 9.5 mm at 275 mm (10.3 at 280), right sole-up scan
+                            # LIDAR_nwb_relaxed_R_20261027-151404-2349, standard; 3.0: 10.0, the top at most 2.4 mm above
+                            # the scanned heel and 3.4% of the heel 1 mm or more above it (2.5: 1.9 mm, 2.2%; cloud, 9 Dec 2026)
 HEEL_HUG_BAND_MM = 6.0      # ...fading to none this far in from the outline's edge
 SEEN_SPECK_MM2 = 4.0        # unseen patches of sole smaller than this (16 grid cells) are the scan's speckle: seen
 CUP_SMOOTH_MM = 4.0         # "smoothed": the heel's outline at the cup's height is rounded off over this radius
@@ -438,8 +450,13 @@ DESIGN_CONTACT_ALONG = (0.10, 0.18)  # fades in between these shares of the foot
 DESIGN_CONTACT_SIDE = (-0.4, 0.0)    # ...and across the insole between these: full from the middle to the inner edge,
                                      # none on the outer 30% of the width (v -1 to -0.4)
 # The arch wall (_arch_wall, InsoleParams.arch_wall). JUDGMENTS: where along the foot, how far out and how thin
-ARCH_WALL_ALONG = (0.24, 0.32, 0.52)  # grows in from 24% to 32% of the foot's length (past the heel cup's inner side,
-                                      # which ends by 34%), full to 52%, gone by forefoot_from (the ball)
+ARCH_WALL_ALONG = (0.24, 0.32, 0.58)  # grows in from 24% to 32% of the foot's length (past the heel cup's inner side,
+                                      # which ends by 34%), full to 58%, gone by forefoot_full_at (where the ball's
+                                      # cap is whole). Until 9 Dec 2026 full to 52% and gone by forefoot_from (62%):
+                                      # that left the inner edge band at 54-62% of the length 100% more than 3 mm
+                                      # under the sole, where the first print's was about 19%; full to 58%: 23%
+                                      # (right sole-up scan LIDAR_nwb_relaxed_R_20261027-151404-2349, 275 mm,
+                                      # standard, cloud, 9 Dec 2026), the wall 5.2 mm out at 62%, none by 66%
 ARCH_WALL_REACH_MM = 16.0   # at most this far past the outline's edge
 ARCH_WALL_RISE = 1.0        # its underside rises this many mm per mm out from the edge: 45 degrees, an overhang FDM
                             # prints without supports
@@ -462,10 +479,12 @@ ARCH_WALL_RIM_MM = 4.0      # the top's corner at its rim is rounded to this rad
 ARCH_WALL_BLEND_MM = 6.0    # ...blending from the outline's edge_roll_mm where the wall reaches less than this
 
 
-def _firm_zone(footprint, in_out, X, Y, x0, length, foot, p):
+def _firm_zone(footprint, in_out, X, Y, x0, length, foot, p, wall=None):
     """Where the insole is printed firmer (InsoleParams.firm_infill_pct): the inner half of the midfoot, from
     FIRM_ZONE_FROM of the foot's length to the ball (forefoot_from), from the outline's middle line out over the
-    inner edge, the arch wall included. Its shape is unchanged; only the slicer fills it denser (a modifier in
+    inner edge, the arch wall included: where the wall (``wall``, its plan past the outline) goes on a little way
+    under the start of the ball, the zone takes in that part of the wall alone, not the insole inside the outline
+    beside it, so the ball itself isn't printed firmer. Its shape is unchanged; only the slicer fills it denser (a modifier in
     the Bambu project). Why: TPU at the print's own 20% infill gave under the arch: Brandon stood on the
     2026-12-04 print and felt no support at all, though its arch stood 18.4 mm off the table. A commercial arch
     support is a firm shell under a soft cover. -> a Polygon (mm, the insole's own frame), or None."""
@@ -492,6 +511,11 @@ def _firm_zone(footprint, in_out, X, Y, x0, length, foot, p):
     zone = half.intersection(footprint.buffer(1.0))
     if zone.is_empty:
         return None
+    if wall is not None:   # the wall's part past the ball's start (from just behind it, so the two join)
+        ff = x0 + p.forefoot_from * length
+        ahead = wall.intersection(shapely.box(ff - 1.0, -1e4, 1e4, 1e4))
+        if not ahead.is_empty:
+            zone = shapely.union(zone, ahead.buffer(0.5))
     if zone.geom_type != "Polygon":
         zone = max(zone.geoms, key=lambda g: g.area)
     return zone.simplify(0.25)
@@ -654,7 +678,9 @@ def _heel_hug(S, seen_sil, d_in, X, x0, length):
     runs inside the heel, the cup can only reach 10 mm by hugging the heel's side, as a deep commercial cup does. On the
     right sole-up scan LIDAR_nwb_relaxed_R_20261027-151404-2349 at 280 mm the heel's scanned side stands only 7-9 mm
     at the outline from 30 to 42 mm from the heel, and the cup's rim stood 7.9 mm there. Under the 2.5 mm soft cover
-    (BUILDS), which takes most of it. Never under the heel's middle, where the foot stands."""
+    (BUILDS), which takes up some of it; at 3.0 mm (since 9 Dec 2026) the hug is more than the cover is thick, so the
+    sheet's check of the heel's sides for pressure marks matters. Never under the heel's middle, where the foot
+    stands."""
     w = _cup_weight(X, np.full(X.shape, -1.0), x0, length) * (1 - _smooth01(d_in / HEEL_HUG_BAND_MM))
     return HEEL_HUG_MM * w * _seen_sole(S, seen_sil)
 
@@ -714,6 +740,30 @@ def _contact_weight(s, v, p, outer=False):
     return along * side
 
 
+def _arch_wall_along(s, p):
+    """How much of its reach (0 to 1) the arch wall may have at each share ``s`` of the foot's length: growing in
+    over ARCH_WALL_ALONG's first two shares, whole to its third (or the ball's start, forefoot_from, if that comes
+    first), then fading out under the start of the ball and gone where the ball's cap is whole (forefoot_full_at)."""
+    a0, a1, b0 = ARCH_WALL_ALONG
+    b0 = min(b0, p.forefoot_from)
+    return _smooth01((s - a0) / (a1 - a0)) * (1 - _smooth01((s - b0) / max(p.forefoot_full_at - b0, 1e-6)))
+
+
+FOREFOOT_SIDES_EDGE_MM = 20.0     # the report's "sides": within this of the outline's edge (the ball's middle further in)
+FOREFOOT_SIDES_TO = (0.80, 0.88)   # the forefoot's sides are followed to this share of the foot's length, gone by
+                                   # the second: the ball (look.ZONES, 62-80%), not the toes, where the shoe is lowest
+
+
+def _forefoot_sides_weight(s, p):
+    """Where the designed top follows the forefoot's sides (InsoleParams.forefoot_sides_mm), 0 to 1: coming in as
+    total contact over the midfoot goes out (forefoot_from to forefoot_full_at), so the two add to one across the
+    ball's back edge, and gone between FOREFOOT_SIDES_TO, before the toes. Across the whole width: the middle of the
+    ball lies on the floor, so following it there leaves it at the base."""
+    come = _smooth01((s - p.forefoot_from) / max(p.forefoot_full_at - p.forefoot_from, 1e-6))
+    go = 1 - _smooth01((s - FOREFOOT_SIDES_TO[0]) / (FOREFOOT_SIDES_TO[1] - FOREFOOT_SIDES_TO[0]))
+    return come * go
+
+
 def _arch_wall(outline, in_out, in_sil, top, X, Y, x0, length, foot, p):
     """The arch wall: along the inner side of the midfoot, the insole goes on past the outline's edge, leaning out
     up the inside of the shoe, its top the designed top there (the scanned underside of the arch less the relief,
@@ -743,10 +793,7 @@ def _arch_wall(outline, in_out, in_sil, top, X, Y, x0, length, foot, p):
     xs = X[0]
     sign = 1.0 if foot == "right" else -1.0     # the inner side is the foot's left (+y) for a right foot
     s = (xs - x0) / length
-    a0, a1, b0 = ARCH_WALL_ALONG
-    b0 = min(b0, p.forefoot_from)   # gone by the ball whatever forefoot_from is
-    along = _smooth01((s - a0) / (a1 - a0)) * (1 - _smooth01((s - b0) / max(p.forefoot_from - b0, 1e-6)))
-    allowed = ARCH_WALL_REACH_MM * along
+    allowed = ARCH_WALL_REACH_MM * _arch_wall_along(s, p)
     e = np.where(in_out, 0.0, shapely.distance(outline, shapely.points(X, Y)))   # how far outside the outline
     thick = top - ARCH_WALL_RISE * e
     past_foot = ndimage.distance_transform_edt(~in_sil) * GRID_MM   # how far past the foot's scanned edge
@@ -824,7 +871,8 @@ def _designed_surface(raw, fill, in_sil, in_out, d_in, X, Y, x0, length, foot, p
       max_arch_fill_mm too); with contact_outer (the default) over the outer side as well, held there under the
       lower envelope (it does not climb the foot's steep outer side) and carried flat to the outline's edge.
 
-    The forefoot and toes are flat. Under the foot it is held under _ceiling (never above the scanned sole's
+    With forefoot_sides_mm (the default) the ball's sides are followed too (_forefoot_sides_weight), its middle and
+    the toes left flat; without it the forefoot and toes are flat. Under the foot it is held under _ceiling (never above the scanned sole's
     smoothed height), so it can only be lower than the foot, never pushing into it. Returns (fill, what was
     measured)."""
     s = (X - x0) / length                          # share of the foot's length from its heel
@@ -910,6 +958,17 @@ def _designed_surface(raw, fill, in_sil, in_out, d_in, X, Y, x0, length, foot, p
         contact_top = contact_w * contact + outer_w * held
     else:
         contact_top = contact_w * contact
+    if p.forefoot_sides_mm and in_sil.any():
+        ff = _forefoot_sides_weight(s, p)
+        # held under the scan's own ceiling there, as total contact under the arch is (the ceiling built with the
+        # sides' weight as its heel weight, and the sides worked out under it, not under the lower envelope that
+        # ``contact`` was held to under the ball)
+        close = _ceiling(raw, in_sil, slope, heel=np.maximum.reduce([heel_w, contact_w + (outer_w if p.contact_outer
+                                                                    else 0.0), ff]), seen_sil=seen_sil)
+        sides = np.clip(np.minimum(close, scan), 0.0, p.forefoot_sides_mm)
+        # carried on flat past the foot's edge to the outline's, as the outer side is
+        sides = np.where(in_sil, sides, sides[iy, ix])
+        contact_top = contact_top + ff * sides
     top = np.maximum(_soft_min(top, ceiling, SOFT_MIN_MM),   # past the outline too: the edge is sampled across it
                      _soft_min(contact_top, close, SOFT_MIN_MM))
     return np.maximum(top, 0.0), dict(arch_height_mm=round(height, 2), arch_fitted_mm=round(fitted, 2),
@@ -1084,57 +1143,43 @@ def build(foot_mesh, foot: str, params: InsoleParams | None = None) -> Insole:
     # Steps 5-5c are worked out from x, the distance in from the edge and the top's rise before them (``rise``), so
     # they can be worked out at the solid's own vertices too (step 6): the rounded edge is steepest right at the
     # edge, and read off the 0.5 mm grid it came out as a sawtooth along the insole's side, up to 2 mm high
-    def heel_weight(Xa):
-        return np.clip((x0 + (p.heel_zone + 0.15) * length - Xa) / (0.15 * length), 0, 1)
+    # The heel's weight keeps the edge square and full-based where the heel cup stands: 1 back to heel_zone (30%),
+    # fading to 0 over the next 15% of the length. The designed top's heel cup ends sooner on its outer side
+    # (DESIGN_CUP_TO, 24%), and from 24% to 30% its outer edge stood square and unbevelled with no cup to hold, under a
+    # top that follows the outer side (contact_outer): the sheet's Edge row read 13.2 mm there, 58 mm from the heel, on
+    # the right sole-up scan LIDAR_nwb_relaxed_R_20261027-151404-2349 at 280 mm (cloud, 4 Dec 2026), while it said
+    # the edge was rounded. So on the designed top's outer half the same fade starts where its cup ends instead: the
+    # rounding and bevel begin at 24% and are whole by 39% (by 45% before). The inner half (where the cup reaches on
+    # to 34%) and the heel cup itself are as before. ``outer_share``: 0 on the middle line and the whole inner half,
+    # rising smoothly on the outer half to 0.5 a quarter of the way out from the middle line to the outer edge and to
+    # 1 halfway out, 1 from there to the outer edge (at each edge, where its rounding lies, it is exactly 1 or 0)
+    outer_share = None
+    if p.surface == "designed":
+        from scipy.interpolate import RegularGridInterpolator
+
+        o_grid = _smooth01(-2.0 * np.nan_to_num(_across(in_out, Y, foot), nan=0.0))
+        outer_share = RegularGridInterpolator((ys, xs), o_grid, bounds_error=False, fill_value=0.0)
+
+    def heel_weight(Xa, Ya):
+        start = np.full(np.shape(Xa), p.heel_zone)
+        if outer_share is not None:
+            o = outer_share(np.c_[np.ravel(Ya), np.ravel(Xa)]).reshape(np.shape(Xa))
+            start = start + (min(DESIGN_CUP_TO[1], p.heel_zone) - p.heel_zone) * o
+        return np.clip((x0 + (start + 0.15) * length - Xa) / (0.15 * length), 0, 1)
 
     def base_full(Xa):   # the base's thickness along the foot, tapering to the toes, before any bevel
         t = np.clip((Xa - (x0 + p.taper_from * length)) / ((1 - p.taper_from) * length), 0, 1)
         return p.base_mm + (p.toe_base_mm - p.base_mm) * t
 
-    def base_at(Xa, d, walled=0.0):
+    def base_at(Xa, Ya, d, walled=0.0):
         base = base_full(Xa)
         b = np.clip(d / p.edge_bevel_mm, 0, 1)
         bevel = p.edge_mm + (base - p.edge_mm) * b * b * (3 - 2 * b)
         # the heel keeps its full base under the cup wall, blended into the bevel along the heel's weight (switched
         # over where the weight reached 0, the side stepped 1.8 mm down there, just past the heel); so does the arch
         # wall (_wall_weight: its underside is already off the shoe's footbed, leaning out)
-        w = np.maximum(heel_weight(Xa), walled)
+        w = np.maximum(heel_weight(Xa, Ya), walled)
         return np.minimum(base, bevel) + (base - np.minimum(base, bevel)) * w
-
-    # 4b. the arch wall ("designed"): past the inner edge along the midfoot, the top goes on up the inside of the shoe
-    # over the scanned arch (_arch_wall); the bottom on the bed stays the outline
-    arch_wall = None
-    if p.surface == "designed" and p.arch_wall:
-        arch_wall = _arch_wall(outline, in_out, in_sil, base_full(X) + np.maximum(fill, wall), X, Y, x0, length,
-                               foot, p)
-    footprint = outline if arch_wall is None else shapely.union(outline, arch_wall["polygon"])
-    if footprint.geom_type != "Polygon":
-        footprint = max(footprint.geoms, key=lambda g: g.area)
-    # steps 5-5c measure in from the edge of the insole's plan, the arch wall's rim included: where there is no wall
-    # it is the outline's edge, as before
-    d_fp = d_in if arch_wall is None else np.where(shapely.contains_xy(footprint, X, Y),
-                                                   shapely.distance(footprint.exterior, shapely.points(X, Y)), 0.0)
-    walled = _wall_weight(arch_wall, X, Y)
-    base = base_at(X, d_fp, walled)
-
-    # 5b. the top's corner at the outline, rounded (beyond the heel). Where the outline cuts through the arch fill
-    # (a shoe's or the generic outline is narrower than the foot's arch, as on a flat foot), the edge stood as a
-    # square wall as tall as the fill there (SYNTHETIC curved_foot at 275 mm: 13.7 mm tall, base included, at the
-    # inner midfoot), with a sharp corner on top, right under the arch's border: the place SAFETY.md's skin check
-    # looks for pressure marks, and the corner a shoe's upper catches on the way in. So the fill (never the base)
-    # is lowered within edge_roll_mm of the edge by a quarter circle of that radius: at the edge by the whole
-    # radius, 1 mm in by about a third of it, nothing from the radius in. Only ever lowered, never raised, so the insole still never
-    # comes closer than the relief to the sole. The heel zone keeps its cup wall as it is (the radius fades in
-    # with the heel's weight), so the cup holds the heel to its full depth
-    # Along the arch wall the rim is rounded to ARCH_WALL_RIM_MM instead (_wall_weight blends the two radii)
-    def roll_at(Xa, d, walled=0.0):
-        r_roll = p.edge_roll_mm * (1.0 - heel_weight(Xa)) * (1.0 - walled) + ARCH_WALL_RIM_MM * walled
-        k = np.clip(r_roll - d, 0.0, None)  # how far inside the rounded band a point is, from its inner end
-        return r_roll - np.sqrt(np.clip(r_roll * r_roll - k * k, 0.0, None))
-
-    roll = roll_at(X, d_fp, walled)
-    rise = np.maximum(fill, wall)
-    above = np.maximum(rise - roll, 0.0)
 
     # 5c. under the ball of the foot, no lip. A scan of an unloaded foot (sole up, legs flat) sees the ball's edges
     # rounding up off the floor, and where the outline is narrower than the foot those edges become a lip along the
@@ -1146,16 +1191,71 @@ def build(foot_mesh, foot: str, params: InsoleParams | None = None) -> Insole:
     # ball): a smooth blend between the rise as scanned and
     # the rise capped, over about a tenth of the foot's length, so it slopes down gently instead of stepping. Only
     # ever lowered; the arch itself, behind forefoot_from, is untouched. footwear.py's clog reads ``fill``, which
-    # this leaves as it was
+    # this leaves as it was. Defined here, ahead of 4b, because the arch wall (which may reach a little way under the
+    # start of the ball) is measured against the capped top
+    # The designed top with forefoot_sides_mm (the default since 9 Dec 2026) takes that cap up to forefoot_sides_mm:
+    # with the ball flat from 72% on the owner found his prints fit the shoe but didn't help the foot, and the first
+    # print, which followed the ball's sides (25% of the ball's 5 mm edge band more than 3 mm under the scanned sole,
+    # against 87% flat; right sole-up scan above, 275 mm, the review thread's run, 9 Dec 2026), the one that was snug.
+    # The lip is still the risk, so the owner chose a cap at the stock insole's 5.3 mm (review-spec.json's
+    # stock_insole_mm): the sheet's "Under the ball" line gives how high the sides stand and where, and the skin check
+    # looks along them
+    # the 5.3 mm is above the base, as forefoot_cap_mm's 3 mm and the first print's 9 mm the owner chose between are
+    # (2.54 mm off the table at the ball's middle, standard build, so 7.8 mm off the table at most): off the table it
+    # would be 2.8 mm above the base, under the flat cap, and no different from keeping the ball flat. Raised only
+    # along the stretch where the sides are followed (_forefoot_sides_weight): back to forefoot_cap_mm by 88%
+    sides_cap = (p.forefoot_cap_mm is not None and p.surface == "designed" and p.forefoot_sides_mm
+                 and p.forefoot_sides_mm > p.forefoot_cap_mm)
+
     def forefoot(rise, Xa=X):
         if p.forefoot_cap_mm is None:
             return rise
         f0, f1 = x0 + p.forefoot_from * length, x0 + p.forefoot_full_at * length
         t = np.clip((Xa - f0) / max(f1 - f0, 1e-6), 0, 1)
         t = t * t * (3 - 2 * t)
-        return rise * (1 - t) + np.minimum(rise, p.forefoot_cap_mm) * t
+        cap = p.forefoot_cap_mm
+        if sides_cap:
+            cap = cap + (p.forefoot_sides_mm - cap) * _forefoot_sides_weight((Xa - x0) / length, p)
+        return rise * (1 - t) + np.minimum(rise, cap) * t
 
-    above = forefoot(above)
+    # 4b. the arch wall ("designed"): past the inner edge along the midfoot, the top goes on up the inside of the shoe
+    # over the scanned arch (_arch_wall); the bottom on the bed stays the outline
+    arch_wall = None
+    if p.surface == "designed" and p.arch_wall:
+        # against the top as printed under the start of the ball (5c's cap), so the wall's thickness there is the
+        # printed top's, not the uncapped one's (5d would otherwise prop a thinner wall's top up, a lip outward)
+        arch_wall = _arch_wall(outline, in_out, in_sil, base_full(X) + forefoot(np.maximum(fill, wall)), X, Y, x0,
+                               length, foot, p)
+    footprint = outline if arch_wall is None else shapely.union(outline, arch_wall["polygon"])
+    if footprint.geom_type != "Polygon":
+        footprint = max(footprint.geoms, key=lambda g: g.area)
+    # steps 5-5c measure in from the edge of the insole's plan, the arch wall's rim included: where there is no wall
+    # it is the outline's edge, as before
+    d_fp = d_in if arch_wall is None else np.where(shapely.contains_xy(footprint, X, Y),
+                                                   shapely.distance(footprint.exterior, shapely.points(X, Y)), 0.0)
+    walled = _wall_weight(arch_wall, X, Y)
+    base = base_at(X, Y, d_fp, walled)
+
+    # 5b. the top's corner at the outline, rounded (beyond the heel). Where the outline cuts through the arch fill
+    # (a shoe's or the generic outline is narrower than the foot's arch, as on a flat foot), the edge stood as a
+    # square wall as tall as the fill there (SYNTHETIC curved_foot at 275 mm: 13.7 mm tall, base included, at the
+    # inner midfoot), with a sharp corner on top, right under the arch's border: the place SAFETY.md's skin check
+    # looks for pressure marks, and the corner a shoe's upper catches on the way in. So the fill (never the base)
+    # is lowered within edge_roll_mm of the edge by a quarter circle of that radius: at the edge by the whole
+    # radius, 1 mm in by about a third of it, nothing from the radius in. Only ever lowered, never raised, so the insole still never
+    # comes closer than the relief to the sole. The heel zone keeps its cup wall as it is (the radius fades in
+    # with the heel's weight), so the cup holds the heel to its full depth
+    # Along the arch wall the rim is rounded to ARCH_WALL_RIM_MM instead (_wall_weight blends the two radii)
+    def roll_at(Xa, Ya, d, walled=0.0):
+        r_roll = p.edge_roll_mm * (1.0 - heel_weight(Xa, Ya)) * (1.0 - walled) + ARCH_WALL_RIM_MM * walled
+        k = np.clip(r_roll - d, 0.0, None)  # how far inside the rounded band a point is, from its inner end
+        return r_roll - np.sqrt(np.clip(r_roll * r_roll - k * k, 0.0, None))
+
+    roll = roll_at(X, Y, d_fp, walled)
+    rise = np.maximum(fill, wall)
+    above = np.maximum(rise - roll, 0.0)
+
+    above = forefoot(above)   # 5c (above)
     top = base + above
 
     # 5d. the arch wall's underside: off the bed past the outline's edge, rising ARCH_WALL_RISE mm per mm out (0 on
@@ -1186,8 +1286,8 @@ def build(foot_mesh, foot: str, params: InsoleParams | None = None) -> Insole:
         v = np.array(v, dtype=float, copy=True)
         d = shapely.distance(footprint.exterior, shapely.points(v[:, 0], v[:, 1]))
         w = _wall_weight(arch_wall, v[:, 0], v[:, 1])
-        h = base_at(v[:, 0], d, w) + forefoot(np.maximum(interp(np.c_[v[:, 1], v[:, 0]]) - roll_at(v[:, 0], d, w), 0.0),
-                                              v[:, 0])
+        h = base_at(v[:, 0], v[:, 1], d, w) + forefoot(
+            np.maximum(interp(np.c_[v[:, 1], v[:, 0]]) - roll_at(v[:, 0], v[:, 1], d, w), 0.0), v[:, 0])
         low = np.zeros(len(v)) if arch_wall is None else underside(v[:, 0], v[:, 1])
         # only on the wall, past the outline (low > 0): elsewhere the requested base and edge stand as they are
         h = np.where(low > 0, np.maximum(h, low + ARCH_WALL_THINNEST_MM), h)
@@ -1250,9 +1350,28 @@ def build(foot_mesh, foot: str, params: InsoleParams | None = None) -> Insole:
                 & (X <= x0 + p.forefoot_full_at * length))
         if band.any():
             at = np.unravel_index(np.argmax(np.where(band, np.nan_to_num(top, nan=-1.0), -1.0)), top.shape)
-            outer_report = dict(off_table_mm=round(float(top[at]), 2), at_mm=round(float(X[at]), 1),
+            outer_report = dict(off_table_mm=round(float(top[at]), 2), at_mm=round(float(X[at] - x0), 1),
                                 y_mm=round(float(Y[at]), 1), from_share=DESIGN_CUP_TO[1])
-    firm = _firm_zone(footprint, in_out, X, Y, x0, length, foot, p)
+    # the forefoot's sides followed up under the ball (forefoot_sides_mm): the highest the top stands above the base
+    # there, where, and on which side, for the sheet's "Under the ball" line and its skin check
+    sides_report = None
+    if p.surface == "designed" and p.forefoot_sides_mm:
+        # from where the ball's cap is whole (forefoot_full_at): before it the arch's own tail is still blending out
+        # (8.5 mm above the base at 62% on the right sole-up scan LIDAR_nwb_relaxed_R_20261027-151404-2349 at 275 mm,
+        # with or without the sides), which isn't the ball's sides
+        # and along the sides only (within FOREFOOT_SIDES_EDGE_MM of the outline's edge), so the place the sheet sends
+        # the skin check to is a side of the ball, not its middle
+        band = (in_out & (X >= x0 + p.forefoot_full_at * length) & (X <= x0 + FOREFOOT_SIDES_TO[1] * length)
+                & (d_in <= FOREFOOT_SIDES_EDGE_MM))
+        if band.any():
+            lift = np.where(band, np.nan_to_num(top - base, nan=-1.0), -1.0)
+            at = np.unravel_index(np.argmax(lift), lift.shape)
+            sides_report = dict(above_base_mm=round(float(lift[at]), 1), off_table_mm=round(float(top[at]), 1),
+                                at_mm=round(float(X[at] - x0), 1), y_mm=round(float(Y[at]), 1),
+                                side="inner" if _across(in_out, Y, foot)[at] > 0 else "outer",
+                                cap_mm=p.forefoot_sides_mm)
+    firm = _firm_zone(footprint, in_out, X, Y, x0, length, foot, p,
+                      wall=None if arch_wall is None else arch_wall["polygon"])
     firm_report = None if firm is None else dict(
         infill_pct=int(p.firm_infill_pct), from_mm=round(float(firm.bounds[0] - x0), 1),
         to_mm=round(float(firm.bounds[2] - x0), 1),
@@ -1310,10 +1429,12 @@ def build(foot_mesh, foot: str, params: InsoleParams | None = None) -> Insole:
         # (contact_outer) the outer edge is measured from where the heel cup's outer side ends (DESIGN_CUP_TO): the
         # top stands tallest there: 13.2 mm with the base, 58 mm from the back of the heel, on the right sole-up scan
         # LIDAR_nwb_relaxed_R_20261027-151404-2349 at 280 mm, standard (cloud, 4 Dec 2026), where measuring from the
-        # heel zone's end alone said 7.0 mm on the inner side
+        # heel zone's end alone said 7.0 mm on the inner side. That run was before the outer edge's rounding and bevel
+        # started at 24% (step 5): it stood square there then
         edge_beyond_heel=edge_height(
             mesh, outline, x0 + (p.heel_zone + 0.15) * length, foot, footprint,
-            outer_from_x=(x0 + DESIGN_CUP_TO[1] * length if p.surface == "designed" and p.contact_outer else None)),
+            outer_from_x=(x0 + DESIGN_CUP_TO[1] * length if p.surface == "designed" and p.contact_outer else None),
+            heel_x=x0),
         # the heel cup as printed: how high its rim stands above the base at the back and along each side
         heel_cup_rim_mm=heel_cup_rim(mesh, outline, x0, length, foot, p.base_mm),
         bed_fit=bed_fit_shape(np.asarray(mesh.vertices)[:, :2], p.bed_mm, exclude=p.bed_exclude),
@@ -1337,6 +1458,8 @@ def build(foot_mesh, foot: str, params: InsoleParams | None = None) -> Insole:
         # the designed top's outer side (contact_outer): its highest point off the table past the heel cup, and where
         # (x and y in the insole's frame: x from the back of the heel, as the Edge row's); None without it
         outer_side=outer_report,
+        # the forefoot's sides under the ball (forefoot_sides_mm): the highest above the base, where; None without
+        forefoot_sides=sides_report,
         bottom_width_mm=round(float(outline.bounds[3] - outline.bounds[1]), 1),
         shoe_name=p.shoe_name if outline_from == "shoe" else None,
         warnings=warnings,
@@ -1387,7 +1510,8 @@ def heel_cup_rim(mesh, outline, x0: float, length: float, foot: str, base_mm: fl
                 outer=above(min(sides["outer"]) if sides["outer"] else None))
 
 
-def edge_height(mesh, outline, from_x: float, foot: str, footprint=None, outer_from_x: float | None = None) -> dict | None:
+def edge_height(mesh, outline, from_x: float, foot: str, footprint=None, outer_from_x: float | None = None,
+                heel_x: float = 0.0) -> dict | None:
     """How tall the insole's side stands at the outline, forward of ``from_x`` (mm, from the bed: the base
     included, as a shoe's side meets it): the highest point of the side wall there (its vertices lie on the
     outline: the solid is the outline extruded and lifted, never moved sideways), where it is, and whether that's
@@ -1397,7 +1521,9 @@ def edge_height(mesh, outline, from_x: float, foot: str, footprint=None, outer_f
     where the arch wall goes on from it (the wall's rim is reported with the wall).
     ``outer_from_x``: the outer side's edge is taken from there instead (the inner side's still from ``from_x``):
     where the heel cup's outer side ends earlier than its inner side, and the top beyond it stands high. The result
-    says where each side was measured from (``from_mm``: x, inner and outer)."""
+    says where each side was measured from (``from_mm``, inner and outer) and where the tallest point is
+    (``at_mm``), both in mm forward of ``heel_x`` (the back of the foot's heel, as the sheet's other rows); ``x``
+    and ``y`` are the tallest point's place on the bed."""
     import shapely
 
     V = np.asarray(mesh.vertices)
@@ -1425,8 +1551,9 @@ def edge_height(mesh, outline, from_x: float, foot: str, footprint=None, outer_f
     i = int(np.argmax(E[:, 2]))
     x, y, z = (float(v) for v in E[i])
     side = "inner" if inner(x, y) else "outer"
-    return dict(max_mm=round(z, 1), x=round(x, 1), y=round(y, 1), side=side,
-                from_mm=dict(inner=round(from_x, 1), outer=round(from_x if outer_from_x is None else outer_from_x, 1)))
+    return dict(max_mm=round(z, 1), x=round(x, 1), y=round(y, 1), side=side, at_mm=round(x - heel_x, 1),
+                from_mm=dict(inner=round(from_x - heel_x, 1),
+                             outer=round((from_x if outer_from_x is None else outer_from_x) - heel_x, 1)))
 
 
 def _rim_height(mesh, outline, footprint) -> float | None:
@@ -1558,6 +1685,8 @@ def mirrored(insole: Insole) -> Insole:
         r["arch_fill"]["off_table_at_mm"]["y"] = -r["arch_fill"]["off_table_at_mm"]["y"]
     if r.get("outer_side"):   # the outer side's highest point: still the outer side, on the other y
         r["outer_side"]["y_mm"] = -r["outer_side"]["y_mm"]
+    if r.get("forefoot_sides"):   # likewise the forefoot's sides' highest point
+        r["forefoot_sides"]["y_mm"] = -r["forefoot_sides"]["y_mm"]
     if r.get("firm_zone"):   # its plan, mirrored
         r["firm_zone"]["polygon"] = [[x, -y] for x, y in r["firm_zone"]["polygon"]]
     if r.get("shoe_fit"):  # the outline, placed as the source's mirrored: turned and slid the other way
@@ -1733,7 +1862,7 @@ def write_3mf(mesh, path: Path, title: str, notes: str, bed_mm: float = 256.0, e
     coordinates, for bambu.py).
     """
     import zipfile
-    from xml.sax.saxutils import escape
+    from xml.sax.saxutils import escape, quoteattr
 
     V = np.asarray(mesh.vertices, dtype=float)
     F = np.asarray(mesh.faces, dtype=int)
@@ -1765,8 +1894,9 @@ def write_3mf(mesh, path: Path, title: str, notes: str, bed_mm: float = 256.0, e
         f'<metadata name="Title">{escape(title)}</metadata>'
         '<metadata name="Application">footscan</metadata>'
         f'<metadata name="Description">{escape(notes)}</metadata>'
-        + "".join(f'<metadata name="{escape(k)}">{escape(v)}</metadata>' for k, v in (metadata or {}).items())
-        + '<resources><object id="1" type="model" name="' + escape(title) + '"><mesh>'
+        # attribute values quoted by quoteattr: a title with a quote in it stays well formed
+        + "".join(f'<metadata name={quoteattr(k)}>{escape(v)}</metadata>' for k, v in (metadata or {}).items())
+        + '<resources><object id="1" type="model" name=' + quoteattr(title) + '><mesh>'
         f"<vertices>{verts}</vertices><triangles>{tris}</triangles>"
         "</mesh></object></resources>"
         f'<build><item objectid="1" transform="{transform}"/></build></model>'
@@ -1834,7 +1964,10 @@ def read_3mf(path: Path):
 
 
 PRINT_NOTES = """Footscan first-fit insole: print notes
-NOT A MEDICAL DEVICE. Walking-only break-in; no sport until a clinician has signed the summary sheet.
+NOT A MEDICAL DEVICE. Walking-only break-in for 14 days, 1 h on day 1 ramping as on the summary sheet;
+no sport until a clinician has signed the summary sheet. Check both feet after every wear; stop on any new
+pain, numbness, tingling or burning, a red mark, blister or other skin finding still there the next day, or an
+existing pain getting worse, and don't wear it again until reviewed.
 
 Starting points only. None of these settings has been tested on this design yet (that is Phase 5).
 - Material: TPU (95A is the usual starting point for insoles).
@@ -2114,10 +2247,30 @@ def heel_row(r: dict, p: InsoleParams) -> str:
 
 def edge_row(r: dict, p: InsoleParams) -> str:
     """The sheet's line on the insole's edge beyond the heel: its rounding, and how tall it stands at its tallest
-    (where the arch fill reaches the outline, the arch border is a place to check the skin for pressure marks)."""
+    (where the arch fill reaches the outline, the arch border is a place to check the skin for pressure marks).
+    For the designed top it says where the rounding and bevel start on each side (build() step 5: on the outer side
+    where the designed heel cup ends, DESIGN_CUP_TO) and how far they take to fade in, the bevel's too when the edge
+    isn't rounded."""
     e = r.get("edge_beyond_heel")
     rounding = (f"top corner rounded to {p.edge_roll_mm:g} mm beyond the heel" if p.edge_roll_mm > 0 else
                 "square (not rounded)")
+    taper = r.get("base_taper_x_mm")
+    # both start where build() step 5 says, whichever there is: the rounding (edge_roll_mm), and the bevel wherever
+    # the edge thins (edge_mm below the base there). A square edge can still be bevelled. build() bevels down from
+    # the base as it tapers (base_full: base_mm, then from taper_from on down to toe_base_mm at the toes), which only
+    # ever thins forward, so it is thickest where the fade starts on the outer side: no thinner than the base there,
+    # the edge has no bevel anywhere past the heel
+    start = min(DESIGN_CUP_TO[1], p.heel_zone)
+    t = 0.0 if start <= p.taper_from else min((start - p.taper_from) / (1 - p.taper_from), 1.0)
+    base_at_start = p.base_mm + (p.toe_base_mm - p.base_mm) * t
+    fades = [w for w, on in (("rounding", p.edge_roll_mm > 0), ("edge's bevel", p.edge_mm < base_at_start)) if on]
+    if fades and p.surface == "designed" and taper:
+        L = taper[1] - taper[0]
+        what = "the rounding and the edge's bevel fade" if len(fades) == 2 else f"the {fades[0]} fades"
+        starts = (f"{what} in over {0.15 * L:.0f} mm, starting {min(DESIGN_CUP_TO[1], p.heel_zone) * L:.0f} mm from "
+                  f"the back of the heel on the outer side, just past the heel cup's outer side, and "
+                  f"{p.heel_zone * L:.0f} mm on the inner side")
+        rounding += f" ({starts})" if p.edge_roll_mm > 0 else f"; {starts}"
     if not e:
         return rounding
     f = e.get("from_mm") or {}
@@ -2125,16 +2278,48 @@ def edge_row(r: dict, p: InsoleParams) -> str:
              (f" on the inner side and {f['outer']:.0f} mm on the outer side, where the heel cup ends sooner)"
               if f["outer"] != f["inner"] else ")"))
     return (f"{rounding}; at its tallest {e['max_mm']} mm tall (base included), on the {e['side']} side "
-            f"{e['x']:.0f} mm from the back of the heel{where}")
+            f"{e.get('at_mm', e['x']):.0f} mm from the back of the heel{where}")
 
 
 # The break-in protocol (docs/SAFETY.md, requirement 2), as every summary sheet prints it: the insole's and the
-# printed shoe's (footwear.py) both use this one paragraph.
-BREAK_IN_HTML = """<p>Day 1: 1 h &middot; days 2&ndash;3: 2 h &middot; days 4&ndash;5: 3 h &middot; days 6&ndash;7: 4 h &middot; days 8&ndash;10: 6 h &middot;
-days 11&ndash;14: all day. Check both feet after every session: the arch's edge, the heel cup's rim, the outer border of
-the midfoot and under the ball.
-<b>Stop at once</b> and don't resume until reviewed if anything new hurts (foot, ankle, shin, knee, hip or back),
-a skin mark is still there the next day, a foot feels numb, tingly or burning, or an existing pain gets worse.</p>"""
+# printed shoe's (footwear.py) both use this paragraph. It stops at day 14 because what comes after differs: the
+# insole sheet adds SPORT_AFTER_BREAK_IN_HTML (sport only once a clinician has signed); the shoe is never for sport.
+BREAK_IN_HTML = """<p>Walking only. Day 1: 1 h &middot; days 2&ndash;3: 2 h &middot; days 4&ndash;5: 3 h &middot; days 6&ndash;7: 4 h &middot;
+days 8&ndash;10: 6 h &middot; days 11&ndash;14: all day.</p>
+<p><b>Skin check after every session, both feet:</b> redness that has not faded after 20 minutes, blisters, hot spots,
+calluses forming, or pressure marks at the arch's edge, the heel cup's rim, the outer border of the midfoot, under
+the ball and along its sides. Note what you find.</p>
+<p><b>Stop at once</b> and don't resume until reviewed if anything new hurts (foot, ankle, shin, knee, hip or back),
+a red mark, blister or other skin finding is still there the next day, a foot feels numb, tingly or burning, or an
+existing pain gets worse.</p>"""
+
+# The insole's day 15 on (docs/SAFETY.md, requirement 2's last row): sport needs the signature above, every time.
+SPORT_AFTER_BREAK_IN_HTML = """<p>Day 15 on: sport <b>only</b> after a clinician has signed above and ticked training or
+match play, starting with a short, low-intensity session. Not signed: walking only, however long it has been.</p>"""
+
+
+def ball_row(r: dict, p: InsoleParams) -> str:
+    """The sheet's line on the top under the ball: capped (forefoot_cap_mm), or, designed with forefoot_sides_mm, its
+    middle at the base and its sides followed up as scanned, how high they stand and where, and the skin check there."""
+    o = r.get("forefoot_sides")
+    if p.surface == "designed" and p.forefoot_sides_mm and o:
+        joint = "big toe's" if o["side"] == "inner" else "little toe's"
+        return (f"the middle of the ball stays at the base; its sides are followed up as scanned (unloaded), to at most "
+                f"{p.forefoot_sides_mm:g} mm above the base from {p.forefoot_full_at:.0%} of the foot's length to "
+                f"{FOREFOOT_SIDES_TO[1]:.0%} (from {p.forefoot_from:.0%} to {p.forefoot_full_at:.0%} the arch's support "
+                f"fades out and may stand higher): here up to {o['above_base_mm']:g} mm above the base on the "
+                f"{o['side']} side, {o['at_mm']:.0f} mm from the heel, by the {joint} joint. Standing, the ball spreads "
+                "onto them: check the sides of the ball for pressure marks")
+    if p.forefoot_cap_mm is None:
+        return ""
+    cap = p.forefoot_cap_mm
+    if p.surface == "designed" and p.forefoot_sides_mm and p.forefoot_sides_mm > cap:
+        # as build() caps it where no side was found to report: raised along the ball's sides, back down by the toes
+        return (f"the top no more than {p.forefoot_sides_mm:g} mm above the base from {p.forefoot_full_at:.0%} of the "
+                f"foot's length to {FOREFOOT_SIDES_TO[0]:.0%}, back down to {cap:g} mm by {FOREFOOT_SIDES_TO[1]:.0%} "
+                f"(drawn down to it from {p.forefoot_from:.0%}): no lip where the ball spreads standing")
+    return (f"the top no more than {cap:g} mm above the base from {p.forefoot_full_at:.0%} of the foot's "
+            f"length (drawn down to it from {p.forefoot_from:.0%}): no lip where the ball spreads standing")
 
 
 def surface_text(p: InsoleParams, r: dict) -> str:
@@ -2228,7 +2413,7 @@ anything and is not equivalent to, or a substitute for, a prescribed orthotic. N
 <tr><th>Edge</th><td colspan="3">{edge_row(r, p)}</td></tr>
 <tr><th>Stiffness</th><td colspan="3">{escape(firm_text(r))} Material and infill as printed: record below.</td></tr>
 <tr><th>Size</th><td colspan="3">{r['length_mm']} &times; {r['width_mm']} mm, {r['height_mm']} mm tall</td></tr>
-{f'<tr><th>Under the ball</th><td colspan="3">the top no more than {p.forefoot_cap_mm:g} mm above the base from {p.forefoot_full_at:.0%} of the foot\'s length (drawn down to it from {p.forefoot_from:.0%}): no lip where the ball spreads standing</td></tr>' if p.forefoot_cap_mm is not None else ''}
+{f'<tr><th>Under the ball</th><td colspan="3">{ball_row(r, p)}</td></tr>' if ball_row(r, p) else ''}
 {f'<tr><th>Under the toes</th><td colspan="3">no fill from {p.toes_flat_from:.0%} of the length (the toes lie flat when standing)</td></tr>' if p.toes_flat_from is not None else ''}
 {shoe_row(r.get('shoe_fit'), r.get('shoe_name'), p.target_length_mm, r.get('lengthened_mm'), r.get('outline_from'))}
 </table>
@@ -2256,8 +2441,9 @@ The foot frame is {"provisional (from the scan alone)" if scan.get('provisional'
 <p>Approved for:<span class="box"></span>walking only<span class="box"></span>training<span class="box"></span>match play<span class="box"></span>not approved</p>
 <p>Notes:</p><div style="border:1px solid #ccc;height:90px"></div>
 
-<h2>Break-in (walking only until signed above)</h2>
+<h2>Break-in (walking only for the first 14 days, signed or not)</h2>
 {BREAK_IN_HTML}
+{SPORT_AFTER_BREAK_IN_HTML}
 </body></html>"""
 
 
@@ -2274,6 +2460,31 @@ def fill_colour(height_above_base_mm: np.ndarray) -> np.ndarray:
     stops = np.array([s for s, _ in FILL_RAMP])
     cols = np.array([c for _, c in FILL_RAMP], float)
     return np.stack([np.interp(t, stops, cols[:, k]) for k in range(3)], axis=1).round().astype(np.uint8)
+
+
+def base_under(p: InsoleParams, report: dict, xs: np.ndarray, insole_xs: np.ndarray | None = None) -> np.ndarray:
+    """The base's thickness at each of ``xs``, as build() lays it: ``base_mm`` under the heel, tapering to
+    ``toe_base_mm`` at the toes, along the foot's own length (report "base_taper_x_mm"), which the outline (a
+    shoe's, or lengthened) can overrun; an insole made before that was recorded falls back to its own length
+    (``insole_xs``: the insole's x values, else ``xs``)."""
+    xs = np.asarray(xs, float)
+    ref = xs if insole_xs is None else np.asarray(insole_xs, float)
+    x0, x1 = report.get("base_taper_x_mm") or (ref.min(), ref.max())
+    t = np.clip((xs - (x0 + p.taper_from * (x1 - x0))) / ((1 - p.taper_from) * (x1 - x0)), 0, 1)
+    return p.base_mm + (p.toe_base_mm - p.base_mm) * t
+
+
+def sole_in_place(sole, p: InsoleParams, report: dict, insole_xs: np.ndarray | None = None):
+    """The scanned sole as the 3-D preview draws it beside the insole: its underside and lower sides (below 35 mm,
+    as the generator read it), raised by the base under it, so it sits where the insole's top meets it:
+    ``relief_mm`` above the printed top wherever the top follows the sole (the soft cover, when there is one, goes
+    on top of the print, so the foot really sits that much higher everywhere). A copy; ``sole`` is unchanged."""
+    s = sole.copy()
+    keep = (s.triangles_center[:, 2] < 35.0) & (s.face_normals[:, 2] < 0.3)
+    s.update_faces(keep)
+    s.remove_unreferenced_vertices()
+    s.vertices[:, 2] += base_under(p, report, s.vertices[:, 0], insole_xs)
+    return s
 
 
 def write_preview(insole: Insole, out_dir: Path, name: str = "insole") -> dict:
@@ -2293,18 +2504,8 @@ def write_preview(insole: Insole, out_dir: Path, name: str = "insole") -> dict:
 
     out = Path(out_dir)
     m = insole.mesh.copy()
-    p = insole.params
     z = m.vertices[:, 2]
-    x = m.vertices[:, 0]
-    # as build(): along the foot's own length, which the outline (a shoe's, or lengthened) can overrun;
-    # an insole made before that was recorded falls back to its own length
-    x0, x1 = insole.report.get("base_taper_x_mm") or (x.min(), x.max())
-
-    def base_at(xs):  # as build(): base_mm under the heel, tapering to toe_base_mm at the toes
-        t = np.clip((xs - (x0 + p.taper_from * (x1 - x0))) / ((1 - p.taper_from) * (x1 - x0)), 0, 1)
-        return p.base_mm + (p.toe_base_mm - p.base_mm) * t
-
-    base = base_at(x)
+    base = base_under(insole.params, insole.report, m.vertices[:, 0])
     # the bottom reads as no fill: the bed, and under the arch wall (if any) its underside, leaning out over the
     # outline's edge (build() step 5d)
     under = np.zeros(len(z))
@@ -2317,11 +2518,7 @@ def write_preview(insole: Insole, out_dir: Path, name: str = "insole") -> dict:
     files = dict(insole=out / f"{name}-preview.bin", sole=out / f"{name}-preview-sole.bin")
     viewer_data.write(m, files["insole"])
     if insole.sole is not None:
-        sole = insole.sole.copy()
-        keep = (sole.triangles_center[:, 2] < 35.0) & (sole.face_normals[:, 2] < 0.3)
-        sole.update_faces(keep)
-        sole.remove_unreferenced_vertices()
-        sole.vertices[:, 2] += base_at(sole.vertices[:, 0])
+        sole = sole_in_place(insole.sole, insole.params, insole.report, m.vertices[:, 0])
         sole.visual = trimesh.visual.ColorVisuals(sole, vertex_colors=np.tile(SOLE_COLOUR, (len(sole.vertices), 1)))
         viewer_data.write(sole, files["sole"])
     return {k: str(v) for k, v in files.items() if v.exists()}
@@ -2331,20 +2528,26 @@ def write_outputs(insole: Insole, out_dir: Path, name: str, scan_label: str, syn
                   paper: str = "letter") -> dict:
     """insole.3mf, insole.stl, summary.html, print-notes.txt, insole.json, the 3-D preview and the paper template
     (``<name>-template.pdf``, full size on ``paper``: footscan/template.py) in out_dir. A template that can't be
-    made (an insole wider than the page) leaves the rest as they are; insole.json says why."""
+    made (an insole wider than the page) leaves the rest as they are, and no template beside them (one an earlier
+    make left under this name is removed first: it would be another insole's size); insole.json says why. insole.json
+    is written whole and swapped in (atomic.write_utf8), so the studio reading it meanwhile sees the old or the new."""
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     tag = "SYNTHETIC TEST GEOMETRY, not a foot. " if synthetic else ""
     notes = (f"{tag}Footscan first-fit insole ({insole.foot} foot). NOT A MEDICAL DEVICE. No posting. "
-             "Walking-only break-in; no sport until a clinician has signed the summary sheet.")
+             "Walking-only break-in; no sport until a clinician has signed the summary sheet. Check both feet after "
+             "every wear; stop on any new pain, numbness, tingling or burning, a red mark, blister or other skin "
+             "finding still there the next day, or an existing pain getting worse, and don't wear it again until "
+             "reviewed.")
     files = dict(threemf=out / f"{name}.3mf", stl=out / f"{name}.stl", summary=out / f"{name}-summary.html",
                  notes=out / "print-notes.txt", json=out / f"{name}.json")
     write_3mf(insole.mesh, files["threemf"], title=f"{tag}{name}", notes=notes, bed_mm=insole.params.bed_mm,
               exclude=insole.params.bed_exclude, placement=insole.report.get("bed_fit"),
               metadata=firm_metadata(insole))
     insole.mesh.export(files["stl"])
-    from . import template
+    from . import atomic, template
 
+    (out / f"{name}-template.pdf").unlink(missing_ok=True)
     try:
         pdf, info = template.make(insole, scan_label, paper=paper, synthetic=synthetic)
         files["template"] = out / f"{name}-template.pdf"
@@ -2354,8 +2557,8 @@ def write_outputs(insole: Insole, out_dir: Path, name: str, scan_label: str, syn
         insole.report["template"] = dict(paper=paper, error=f"{type(e).__name__}: {e}" if not isinstance(e, ValueError)
                                          else str(e))
     files["summary"].write_text(summary_html(insole, scan_label, synthetic), encoding="utf-8")
-    files["notes"].write_text(PRINT_NOTES + firm_notes(insole.report) + cover_notes(insole.params, insole.report.get("arch_wall") is not None), encoding="utf-8")
-    files["json"].write_text(json.dumps(dict(synthetic=synthetic, params=asdict(insole.params), **insole.report), indent=2), encoding="utf-8")
+    files["notes"].write_text(tag + PRINT_NOTES + firm_notes(insole.report) + cover_notes(insole.params, insole.report.get("arch_wall") is not None), encoding="utf-8")
+    atomic.write_utf8(files["json"], json.dumps(dict(synthetic=synthetic, params=asdict(insole.params), **insole.report), indent=2))
     out_files = {k: str(v) for k, v in files.items()}
     out_files.update({f"preview_{k}": v for k, v in write_preview(insole, out, name).items()})
     return out_files

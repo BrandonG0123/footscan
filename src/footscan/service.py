@@ -129,23 +129,31 @@ def _launchd(root, exe, args, log, port, regen) -> dict:
 
 def _systemd(root, exe, args, log, port, regen) -> dict:
     """A user unit: runs as the owner; 'linger' keeps it running when nobody is logged in."""
-    def q(s):
-        s = str(s)
-        return f'"{s}"' if any(c in s for c in ' "\\') else s
+    def spec(s):
+        # systemd reads %x in these values as one of its own specifiers (%h, %u, ...): %% is a plain %
+        return str(s).replace("%", "%%")
 
+    def q(s):
+        # ExecStart also reads $NAME as a variable ($$ is a plain $), splits at spaces, and takes quotes and
+        # backslashes inside a quoted word as C escapes
+        s = spec(s).replace("$", "$$")
+        if not any(c in s for c in " \t\"'\\"):
+            return s
+        return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+    # No After=network-online.target: a user unit can't wait on the system's network target (the user manager
+    # doesn't see it), and the studio listens on 0.0.0.0, so it needn't wait for an address.
     content = f"""[Unit]
 Description=footscan studio (not a medical device)
-After=network-online.target
-Wants=network-online.target
 
 [Service]
-WorkingDirectory={root}
+WorkingDirectory={spec(root)}
 Environment=PYTHONUTF8=1
 ExecStart={" ".join(q(a) for a in [exe, *args])}
 Restart=always
 RestartSec=10
-StandardOutput=append:{log}
-StandardError=append:{log}
+StandardOutput=append:{spec(log)}
+StandardError=append:{spec(log)}
 
 [Install]
 WantedBy=default.target
@@ -201,6 +209,8 @@ def _nssm(root, exe, args, log, port, python_home, data_dir) -> dict:
         f'nssm set Footscan AppStdout "{log}"',
         f'nssm set Footscan AppStderr "{log}"',
         "nssm set Footscan Start SERVICE_AUTO_START",
+        "# (pasted a second time: the earlier rule goes first, so there is one rule, for this port)",
+        'Remove-NetFirewallRule -DisplayName "footscan (home Wi-Fi)" -ErrorAction SilentlyContinue',
         f'New-NetFirewallRule -DisplayName "footscan (home Wi-Fi)" -Direction Inbound -Protocol TCP '
         f"-LocalPort {port} -Profile Private -Action Allow",
         "nssm start Footscan",

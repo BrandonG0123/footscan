@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { answer, ask } from "../../web/assets/studio.js";
+import { readFileSync } from "node:fs";
+
+import { answer, ask, personOf } from "../../web/assets/studio.js";
 
 const json = (obj, status = 200) => new Response(JSON.stringify(obj), { status, headers: { "Content-Type": "application/json" } });
 
@@ -70,4 +72,21 @@ test("a page that moves on by itself keeps the studio key, before any #", async 
   assert.equal(withStudioKey("/studio/captures.html?attention=1", "k"), "/studio/captures.html?attention=1&key=k");
   assert.equal(withStudioKey("/studio/?key=old", "k"), "/studio/?key=old");
   assert.equal(withStudioKey("/studio/", null), "/studio/");
+});
+
+test("whose foot a capture is reads as the studio's people.person_of does", () => {
+  assert.equal(personOf({}), "");                             // the owner's
+  assert.equal(personOf({ person: "   " }), "");
+  assert.equal(personOf({ person: "  Ana   María " }), "ana maría");
+  // split at the same characters as Python's str.split (people.person_of): \x1c-\x1f and \x85 too, \ufeff as well
+  assert.equal(personOf({ person: "Ana\x1fLee\x85" }), "ana lee");
+  assert.equal(personOf({ person: "\ufeffAna\ufeffLee" }), "ana lee");
+  assert.equal(personOf({ person: "Straße" }), personOf({ person: "STRASSE" }));  // casefold: ß is ss
+  assert.equal(personOf({ person: "Νίκος" }), "νίκοσ");                        // casefold: a final ς is σ
+});
+
+test("Compare scans offers only the same person's scans of that foot (the studio refuses two people's)", () => {
+  const page = readFileSync(new URL("../../web/assets/captures-page.js", import.meta.url), "utf8");
+  const compare = page.slice(page.indexOf("function compareHtml"), page.indexOf("document.addEventListener", page.indexOf("function compareHtml")));
+  assert.match(compare, /personOf\(o\) === personOf\(c\)/);
 });

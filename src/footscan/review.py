@@ -9,6 +9,13 @@ makes an insole, this module writes a *review packet* for it beside the data:
 - ``top.png`` and ``side.png``: pictures of the insole drawn from its STL, so a
   reader (Brandon, or a Claude Code session in this folder) can see its shape
   without opening a slicer. ``pair.png`` when the other foot has an insole too.
+- How it looks with the foot (look.py): shaded views from round it with height
+  lines (``view-*.png``), the contact map (``contact.png``: how far the scanned
+  sole is above the top, everywhere), cuts across and along it with the sole's
+  line (``sections.png``, ``arch.png``), the build before drawn over the cuts,
+  and ``look.html``, the same on one page for Brandon. The contact map is also a
+  plain check (``foot_contact``): a midfoot that doesn't touch the foot is the
+  "flat slab" Brandon rejected twice (docs/review-rejections.md).
 
 The plain checks are arithmetic on the files, so they give the same answer
 every time. What a picture is needed for (is the outline foot-shaped, is the
@@ -46,7 +53,20 @@ DEFAULT_SPEC = dict(shoe="ASICS Gel Resolution X", size="US men's 9.5", target_l
                     bed_exclude=[[0.0, 0.0], [18.0, 0.0], [18.0, 28.0], [0.0, 28.0]],
                     # the shoe's own insole's thickness (RunRepeat's lab, ASICS Gel-Resolution X): the insole that
                     # replaces it is no thicker, cover included
-                    stock_insole_mm=5.3)
+                    stock_insole_mm=5.3,
+                    # foot_contact (look.zones): a zone is flagged when the top is more than contact_gap_mm under
+                    # the scanned sole over more than contact_max_share of it, or pressing in over more than
+                    # contact_max_press. From Brandon's two rejections (docs/review-rejections.md)
+                    contact_gap_mm=3.0, contact_max_share=0.20, contact_max_press=0.05,
+                    contact_zones=["heel", "midfoot_inner", "midfoot_outer"],
+                    # and over each of contact_edge_zones, the footprint's edge band over the insole's bed outline
+                    # (look.zones "edge") more than contact_gap_mm off over more than contact_edge_max_share of it:
+                    # Brandon 2026-12-09, the shoe-shaped prints "won't help the foot"; the first print comes up the
+                    # forefoot's sides (scan 2349: 3% of the ball's edge off, the 6 Dec set 90%)
+                    contact_edge_zones=["ball"], contact_edge_max_share=0.40,
+                    # how far the edge must come up above the ball's middle: Brandon 2026-12-09 chose the stock
+                    # insole's 5.3 mm (the unloaded ball's edges spread flat standing: no ridge under the big toe)
+                    contact_edge_rise_mm={"ball": 5.3})
 
 # Questions only a look at the pictures can answer. The packet asks them; the reader answers in
 # claude-review.md. Each says what a wrong answer would look like, so it can be checked, not felt.
@@ -61,6 +81,21 @@ LOOK_CHECKS = [
     ("surface", "Top view: is the top surface smooth, with no holes, pits, ridges or stray islands?"),
     ("pair", "pair.png (if present): do the left and right outlines (left mirrored) lie on top of each other, "
              "give or take the feet's own difference?"),
+    ("views", "view-*.png (the insole turned round: inner side, outer side, heel, low along the arch, toes; a dark "
+              "line every 2 mm of height): does the top rise and fall with the foot, height lines crowding up the "
+              "arch and round the heel cup and over the outer midfoot, rather than lie flat with one hump? Name any "
+              "view where it looks like a flat slab."),
+    ("contact", "contact.png (if present; green touching the scanned sole, yellow close, orange more than the "
+                "packet's contact limit off (contact_gap_mm, 3 mm today), red over 5 mm (or that limit, if more), purple "
+                "pressing in, grey no "
+                "foot over it): are the heel and the whole midfoot, inner "
+                "and outer half, green, with orange or red only at the very edge and the toes? A red or orange patch "
+                "across the midfoot is the flat slab Brandon rejected; any purple is the top pushing into the foot."),
+    ("sections", "sections.png (cuts across at 15, 30, 40, 50 and 70% of the foot's length, seen from behind the heel) and "
+                 "arch.png (cut lengthwise under the arch, heel at the left): does the orange top follow the blue line "
+                 "of the scanned sole just under it in every cut, with no wide pink gap and no orange above the blue? "
+                 "If a dark outline of the build before is drawn, is the new top as close to the blue line, or "
+                 "closer?"),
 ]
 
 
@@ -155,8 +190,10 @@ def spec_for(spec: dict, meta: dict) -> dict:
 # ---------------------------------------------------------------------------
 # the plain checks
 # ---------------------------------------------------------------------------
-def checks(ins_dir: Path, meta: dict, report: dict, mesh, spec: dict, other: dict | None) -> list[dict]:
-    """Arithmetic on the insole's files (``mesh``: its STL). Each: name, ok (True/False), what was found."""
+def checks(ins_dir: Path, meta: dict, report: dict, mesh, spec: dict, other: dict | None,
+           contact: tuple[bool, str] | None = None) -> list[dict]:
+    """Arithmetic on the insole's files (``mesh``: its STL). Each: name, ok (True/False), what was found.
+    ``contact``: foot_contact's result (contact_check), from the packet's look; None leaves it out."""
     from .insole import read_3mf
 
     out = []
@@ -314,6 +351,9 @@ def checks(ins_dir: Path, meta: dict, report: dict, mesh, spec: dict, other: dic
     if report.get("synthetic"):
         add("real_scan", False, "SYNTHETIC test geometry, not a foot: never print or wear it")
 
+    if contact is not None:
+        add("foot_contact", *contact)
+
     if other is not None:
         if fit and other.get("outline_length_mm") is not None:
             # both cut to a shoe's outline: the outlines' own lengths. Each is turned to its own foot, so the
@@ -328,6 +368,96 @@ def checks(ins_dir: Path, meta: dict, report: dict, mesh, spec: dict, other: dic
             add("pair_length", abs(diff) <= float(spec["pair_tolerance_mm"]),
                 f"{other['foot']} insole ({other['capture']}) is {other['length_mm']:.1f} mm; difference {diff:+.1f} mm")
     return out
+
+
+def contact_check(zones: dict | None, spec: dict, standing: bool = False, why_not: str = "") -> tuple[bool, str]:
+    """foot_contact: does the top meet the foot? ``zones``: look.zones, measured against the spec's contact_gap_mm.
+    Over each of the spec's contact_zones, the share where the top is more than contact_gap_mm under the scanned sole
+    must be at most contact_max_share, and the share pressing in (look.PRESS_MM or more above it) at most
+    contact_max_press. A flat midfoot under a high-arched sole fails the first (Brandon's two rejections,
+    docs/review-rejections.md); a top pushing into the foot fails the second. The ball's middle is reported, not held
+    to it: the forefoot's fill is capped by design (insole forefoot_cap_mm).
+
+    Over each of the spec's contact_edge_zones (the ball), the edge band (look.zones "edge": the footprint's rim,
+    where the foot curves up its sides, over the insole's bed outline only) more than contact_gap_mm off must be at
+    most contact_edge_max_share. A forefoot cut flat to the shoe's outline under a foot that curves up there fails
+    it: the shoe-shaped prints Brandon said "won't help the foot" (scan 2349: 90% of the ball's edge off, the snug
+    first print 3%). A ball edge at or past the outline (look.zones "outside") is the shoe's limit and is reported;
+    one not seen at all is not measured, which fails as the zones do.
+
+    Not measured is not a pass: no zones at all (``why_not`` says why: no sole saved, the pictures failed), or a held
+    zone with too little sole seen over it (under look.MIN_ZONE_POINTS mm2), fails. Except for a foot scanned
+    ``standing`` on the floor: there a zone with too little sole seen is where the foot stood on the floor, which hid
+    it, and the top meets the floor and the foot alike there (a flat arch on the floor included)."""
+    from . import look
+
+    if zones is None:
+        return False, f"how the top meets the foot couldn't be measured: {why_not or 'no zones'}. Not checked is not a pass"
+    gap, most, press = float(spec["contact_gap_mm"]), float(spec["contact_max_share"]), float(spec["contact_max_press"])
+    label = look.ZONE_LABELS.get
+    held = [z for z in spec["contact_zones"] if "off" in (zones.get(z) or {})]
+    unmeasured = [z for z in spec["contact_zones"] if z not in held]
+    if not held and not any((zones.get(z) or {}).get("points") for z in spec["contact_zones"]):
+        return False, "no zone of the insole has the scanned sole over it: the foot and the insole don't line up"
+    if not held and not standing:
+        return False, (f"not measured: under {look.MIN_ZONE_POINTS} mm2 of sole seen over each of the "
+                       f"{', '.join(label(z, z) for z in spec['contact_zones'])}. Not checked is not a pass; the scan "
+                       "should show the whole sole")
+    off = [z for z in held if zones[z]["off"] > most]
+    pressing = [z for z in held if zones[z]["pressing"] > press]
+    edge_most = float(spec.get("contact_edge_max_share", 1.0))
+    edge_zones = list(spec.get("contact_edge_zones", []))
+    edge_held = [z for z in edge_zones if "off" in ((zones.get(z) or {}).get("edge") or {})]
+    edge_unseen = [z for z in edge_zones if z not in edge_held]
+    # the rim seen but at or past the insole's outline: the foot is as wide as the shoe there, or wider, which the
+    # insole can't change (a remake or a new scan wouldn't either), so it's reported, not failed
+    edge_at_outline = [z for z in edge_unseen if ((zones.get(z) or {}).get("edge") or {}).get("outside")]
+    edge_unmeasured = [z for z in edge_unseen if z not in edge_at_outline]
+    edge_off = [z for z in edge_held if zones[z]["edge"]["off"] > edge_most]
+
+    def share(z):
+        v = zones[z]
+        return f"{label(z, z)} {v['off']:.0%}" + (f" (pressing in {v['pressing']:.0%})" if v["pressing"] >= 0.005 else "")
+
+    shown = [z for z in zones if "off" in (zones.get(z) or {})]
+    found = (f"the top is more than {gap:g} mm under the scanned sole over: " + "; ".join(share(z) for z in shown)
+             + f". Flagged over {most:.0%} of the {', '.join(label(z, z) for z in spec['contact_zones'])}"
+             f", or pressing in over {press:.0%}")
+    if unmeasured:
+        found += (f". Not measured in the {', '.join(label(z, z) for z in unmeasured)} (under "
+                  f"{look.MIN_ZONE_POINTS} mm2 of sole seen there)"
+                  + (": the foot stood on the floor, which hid the part it stood on" if standing
+                     else ": NOT CHECKED there, so not a pass; the scan should show the whole sole"))
+    if edge_zones:
+        edges = [f"{label(z, z)} {zones[z]['edge']['off']:.0%}" for z in zones
+                 if "off" in ((zones.get(z) or {}).get("edge") or {})]
+        if edges:
+            found += (f". At the footprint's edge (its outer {look.EDGE_IN_MM:g} mm, over the insole's outline on the "
+                      f"bed and more than {look.EDGE_DESIGNED_MM:g} mm inside it, past its bevel), more than {gap:g} mm under the sole: " + "; ".join(edges)
+                      + f". Flagged over {edge_most:.0%} of the {', '.join(label(z, z) for z in edge_zones)} edge")
+        rise = spec.get("contact_edge_rise_mm")
+        if rise:
+            held_to = rise.items() if isinstance(rise, dict) else [(z, rise) for z in edge_zones]
+            found += "; " + "; ".join(f"the {label(z, z)} edge only has to come up {float(r):g} mm above the "
+                                      f"{label(z, z)}'s middle (Brandon's ceiling: the unloaded scan's edges spread "
+                                      "flat standing), so a sole standing higher counts as met there"
+                                      for z, r in held_to)
+        if edge_at_outline:
+            found += (f". The {', '.join(label(z, z) for z in edge_at_outline)} edge not measured: the foot's edge "
+                      "there is at or past the insole's outline (the foot is as wide as the shoe there), so it isn't "
+                      "held against the insole")
+        if edge_unmeasured:
+            found += (f". The {', '.join(label(z, z) for z in edge_unmeasured)} edge not measured (under "
+                      f"{look.MIN_EDGE_POINTS} mm2 of the footprint's edge seen there)"
+                      + (": the foot stood on the floor" if standing else ": NOT CHECKED there, so not a pass"))
+    if off:
+        found += f". NOT TOUCHING the foot in the {', '.join(label(z, z) for z in off)}: the flat slab"
+    if pressing:
+        found += f". PRESSING INTO the foot in the {', '.join(label(z, z) for z in pressing)}"
+    if edge_off:
+        found += (f". FLAT UNDER THE FOOT'S SIDES at the {', '.join(label(z, z) for z in edge_off)}: the foot curves "
+                  "up there and the top doesn't follow it")
+    return (not off and not pressing and not edge_off and (standing or not (unmeasured or edge_unmeasured))), found
 
 
 def outline_length(fit: dict) -> float:
@@ -442,7 +572,9 @@ def pair_view(this_pts: np.ndarray, this_foot: str, other_pts: np.ndarray) -> np
 # ---------------------------------------------------------------------------
 # the packet
 # ---------------------------------------------------------------------------
-SNAPSHOT = ("insole.json", "insole.stl", "insole.3mf", "summary.html")
+SNAPSHOT = ("insole.json", "insole.stl", "insole.3mf", "summary.html", "insole-preview-sole.bin")
+LOOK_PICTURES = ("view-above_inner", "view-above_outer", "view-heel", "view-inner_low", "view-toes", "contact",
+                 "sections", "arch")
 SAME_BUILD = ("length_mm", "width_mm", "height_mm", "max_fill_mm")
 
 
@@ -494,6 +626,8 @@ def build_packet(data_dir: Path, folder: Path, meta: dict, spec: dict | None = N
         except OSError:
             if (out / "review.json").is_file():
                 return out  # another writer finished first: keep theirs
+            if not out.exists():
+                raise  # nothing was in the way: the rename failed for its own reason, so say that one
             shutil.rmtree(out)  # a folder without review.json was never a finished packet
             work.rename(out)
         return out
@@ -546,7 +680,11 @@ def _write_packet(data_dir, folder, meta, made, spec, work, out, read_json) -> N
     if other_pts is not None:
         write_png(work / "pair.png", pair_view(pts[0], meta["foot"], other_pts))
 
-    results = checks(snap_w, meta, report, mesh, spec, other_info)
+    seen, look_note = _look(data_dir, folder.name, snap_w, mesh, meta["foot"], made, work, report, spec)
+    # a capture with no scan kind is a standing foot, as everywhere else (server.py, foot_prep)
+    contact = contact_check(seen.get("zones") if seen else None, spec,
+                            standing=(meta.get("scan_kind") or "foot") == "foot", why_not=look_note)
+    results = checks(snap_w, meta, report, mesh, spec, other_info, contact)
     has_pair = (work / "pair.png").is_file()
     packet = dict(
         capture=folder.name, foot=meta.get("foot"), scan_kind=meta.get("scan_kind"), made=made,
@@ -562,15 +700,81 @@ def _write_packet(data_dir, folder, meta, made, spec, work, out, read_json) -> N
                     arch_wall=report.get("arch_wall"), bottom_width_mm=report.get("bottom_width_mm"),
                     frame=report.get("frame")),
         other_foot=other_info, other_note=other_note,
+        look=dict(zones=seen.get("zones"), cuts=seen["cuts"], arch_cut_y_mm=seen["arch_cut_y_mm"],
+                  captions=seen["captions"], reference=seen.get("reference"), note=look_note,
+                  gap_mm=seen["gap_mm"], along_mm=seen["along_mm"]) if seen else
+        dict(note=look_note),
         checks=results, flags=[c["name"] for c in results if not c["ok"]],
-        look_checks=[dict(name=n, question=q) for n, q in LOOK_CHECKS if n != "pair" or has_pair],
+        look_checks=[dict(name=n, question=q) for n, q in LOOK_CHECKS
+                     if (n != "pair" or has_pair) and (n not in ("views", "sections") or seen)
+                     and (n != "contact" or (seen and seen.get("zones")))],
         files=dict(studio_insole=str(folder / "insole"), **{n: str(snap / n) for n in SNAPSHOT if (snap_w / n).is_file()},
                    top=str(out / "top.png"), side=str(out / "side.png"),
-                   pair=str(out / "pair.png") if has_pair else None),
+                   pair=str(out / "pair.png") if has_pair else None,
+                   **{n: str(out / f"{n}.png") for n in LOOK_PICTURES if (work / f"{n}.png").is_file()},
+                   look_page=str(out / "look.html") if seen else None),
         written=time.strftime("%Y-%m-%dT%H:%M:%S%z"),
     )
     (work / "packet.md").write_text(packet_markdown(packet), encoding="utf-8")
+    if seen:
+        (work / "look.html").write_text(look_page(packet), encoding="utf-8")
     (work / "review.json").write_text(json.dumps(packet, indent=2), encoding="utf-8")
+
+
+def _previous_build(data_dir: Path, capture: str, made: str) -> tuple[Path, str] | None:
+    """The insole of this capture's most recent packet made before ``made`` (files/insole.stl, its made), to draw
+    over the new one's cuts: the same scan, so the same frame. None if there is none."""
+    best = None
+    for rj in (Path(data_dir) / "reviews" / capture).glob("*/review.json"):
+        try:
+            prev = json.loads(rj.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        stl = rj.parent / "files" / "insole.stl"
+        if prev.get("made") and prev["made"] < made and stl.is_file() and (best is None or prev["made"] > best[1]):
+            best = (stl, prev["made"])
+    return best
+
+
+def _look(data_dir, capture, snap_w, mesh, foot, made, work, report, spec) -> tuple[dict | None, str]:
+    """look.look for the packet, its pictures written into ``work``: (what it found, a note for the packet). The
+    sole is the one the studio drew beside this build (insole-preview-sole.bin, already in place); zones and cuts
+    are shares of the foot's own length (insole.json base_taper_x_mm), measured against the spec's contact_gap_mm.
+    An insole saved without a sole gets the pictures without the foot, and foot_contact fails as not measured. A
+    failure here (an unreadable sole, a picture that can't be drawn) costs the packet its look pictures and fails
+    foot_contact, never the packet."""
+    import trimesh
+
+    from . import look
+    from .recon import viewer_data
+
+    notes, sole = [], None
+    if (snap_w / "insole-preview-sole.bin").is_file():
+        try:
+            d = viewer_data.read(snap_w / "insole-preview-sole.bin")
+            sole = trimesh.Trimesh(np.asarray(d["vertices"], float), np.asarray(d["faces"], int), process=False)
+        except Exception as e:  # noqa: BLE001 - a damaged sole file: the pictures without the foot
+            notes.append(f"the scanned sole saved beside this insole couldn't be read ({type(e).__name__}): the pictures "
+                         "show the insole alone. Make insole again")
+    else:
+        notes.append("no scanned sole was saved beside this insole (insole-preview-sole.bin): the pictures show the "
+                     "insole alone. Make insole again")
+    ref = _previous_build(data_dir, capture, made)
+    try:
+        reference = trimesh.load(ref[0], force="mesh") if ref else None
+        seen = look.look(mesh, foot, sole, reference, along=report.get("base_taper_x_mm"),
+                         gap_mm=float(spec["contact_gap_mm"]), edge_rise_mm=spec.get("contact_edge_rise_mm"))
+        for name, img in seen.pop("pictures").items():
+            write_png(work / f"{name}.png", img)
+    except Exception as e:  # noqa: BLE001 - the other checks and pictures still stand
+        for name in LOOK_PICTURES:
+            (work / f"{name}.png").unlink(missing_ok=True)
+        return None, "; ".join(notes + [f"the look pictures couldn't be drawn ({type(e).__name__}: {e})"]) + "."
+    if ref:
+        seen["reference"] = dict(made=ref[1], stl=str(ref[0]))
+    notes.append(f"the build before ({ref[1]}) is drawn as a dark outline over the cuts" if ref else
+                 "no earlier build of this capture to compare with")
+    return seen, "; ".join(notes) + "."
 
 
 def outline_line(i: dict) -> str:
@@ -639,8 +843,9 @@ def packet_markdown(p: dict) -> str:
                  f"{i['heel_cup_rim_mm'].get('back')} mm back, {i['heel_cup_rim_mm'].get('outer')} mm outer side, above "
                  "the base."] if i.get("heel_cup_rim_mm") else []),
               *([f"- Tallest edge forward of the heel: {i['edge_beyond_heel']['max_mm']} mm (base included), {i['edge_beyond_heel']['side']} "
-                 f"side, x {i['edge_beyond_heel']['x']} mm"
-                 + (" (from x {inner} mm inner side, {outer} mm outer side).".format(**i['edge_beyond_heel']['from_mm'])
+                 f"side, {i['edge_beyond_heel'].get('at_mm', i['edge_beyond_heel']['x'])} mm from the heel"
+                 + (" (measured forward of {inner} mm from the heel on the inner side, {outer} mm on the outer side)."
+                    .format(**i['edge_beyond_heel']['from_mm'])
                     if i['edge_beyond_heel'].get('from_mm') else ".")] if i.get("edge_beyond_heel") else []),
               f"- Sole seen by the scan: {i['sole']['seen']:.0%} of the footprint, "
               f"{i['sole']['seen_under_arch']:.0%} under the arch." if i.get("sole") else "- Sole coverage: not recorded."]
@@ -654,6 +859,7 @@ def packet_markdown(p: dict) -> str:
     lines += [f"- {w}" for w in i["warnings"]] or ["- none"]
     lines += ["", "## Plain checks (arithmetic on the files)", "", "| check | result | found |", "|---|---|---|"]
     lines += [f"| {c['name']} | {'PASS' if c['ok'] else '**FLAG**'} | {c['found']} |" for c in p["checks"]]
+    lines += look_markdown(p.get("look") or {})
     lines += ["", "## Look at the pictures", "",
               "top.png and side.png are drawn from insole.stl at 0.5 mm per pixel (side.png's heights drawn "
               f"{SIDE_STRETCH:g} times taller, so they show); the bar at the bottom left is 50 mm with 10 mm ticks. "
@@ -664,6 +870,104 @@ def packet_markdown(p: dict) -> str:
               "build only while this packet is the newest for the capture):", ""]
     lines += [f"- {k}: `{v}`" for k, v in p["files"].items() if v]
     return "\n".join(lines) + "\n"
+
+
+def _edge_cell(v: dict) -> str:
+    """A zone's edge share for the packet's table (look.zones "edge")."""
+    e = v.get("edge") or {}
+    return f"{e['off']:.0%}" if "off" in e else "at the outline (shoe's limit)" if e.get("outside") else "not measured"
+
+
+def look_markdown(lk: dict) -> list[str]:
+    """The packet's section on how the insole meets the foot (look.py), from what _look found."""
+    from . import look
+
+    out = ["", "## How it meets the foot (look.py)", ""]
+    if lk.get("note"):
+        out.append(f"- {lk['note'][0].upper()}{lk['note'][1:]}")
+    z = lk.get("zones")
+    if z:
+        gap = lk.get("gap_mm", look.GAP_MM)
+        far = max(look.FAR_MM, gap)
+        out += [f"- Where the scanned sole is over the insole (leaving out a {look.EDGE_IN_MM:g} mm rim, where the foot "
+                f"curves up its sides), the share where the top is more than {gap:g} mm under it, the median "
+                "gap, and the share pressing in (the top above the sole). Zones are shares of the foot's own length"
+                + (f" ({lk['along_mm'][0]} to {lk['along_mm'][1]} mm)" if lk.get("along_mm") else
+                   " (here the insole's: the foot's wasn't recorded)") + ":", "",
+                f"| zone | over {gap:g} mm off | over {far:g} mm off | median gap | pressing in | edge over {gap:g} mm off |",
+                "|---|---|---|---|---|---|"]
+        out += [(f"| {look.ZONE_LABELS.get(k, k)} | {v['off']:.0%} | {v['far']:.0%} | {v['median_gap_mm']} mm | "
+                 f"{v['pressing']:.0%} |" if "off" in v else f"| {look.ZONE_LABELS.get(k, k)} | not measured | | | |")
+                + f" {_edge_cell(v)} |" for k, v in z.items()]
+        out += ["", f"  Edge: the footprint's outer {look.EDGE_IN_MM:g} mm, where the foot curves up its sides, counted "
+                f"only over the insole's outline on the bed and more than {look.EDGE_DESIGNED_MM:g} mm inside it (its "
+                "designed bevel); not measured where the foot's edge is at or past the outline, such as the arch past "
+                "a shoe-shaped outline."
+                + "".join(f" The {look.ZONE_LABELS.get(k, k)} edge is held only up to {float(r):g} mm above its middle "
+                          "(Brandon's ceiling); contact.png still colours the raw gap, so a rim drawn red above that is "
+                          "meant." for k, r in (lk.get("edge_rise_mm") or {}).items())]
+        out += ["", "  The top is designed 1 mm (relief_mm) under the scanned sole where it follows it; the scan is the "
+                "unloaded sole, so under weight the foot sits lower and wider than drawn."]
+    if lk.get("cuts"):
+        out.append("- Cuts across (sections.png, top to bottom): " + ", ".join(
+            f"{c['at_mm']} mm from the heel end (top {c['top_mm']} mm)" for c in lk["cuts"])
+            + f"; arch.png cuts lengthwise at y = {lk['arch_cut_y_mm']} mm (the insole's frame: y toward the foot's "
+            "left, 0 on the heel's middle line), halfway between the footprint's middle and its inner edge.")
+    if lk.get("captions"):
+        out.append("- Views: " + "; ".join(f"{k}.png {v}" for k, v in lk["captions"].items()) + ".")
+    return out
+
+
+LOOK_PAGE_CSS = ("body{font:15px/1.45 -apple-system,Segoe UI,sans-serif;max-width:1100px;margin:24px auto;padding:0 12px;"
+                 "color:#1d2321}h1{font-size:22px}h2{font-size:17px;margin-top:28px;border-bottom:1px solid #ccc}"
+                 "img{max-width:100%;border:1px solid #ddd;margin:6px 0}table{border-collapse:collapse}"
+                 "td,th{border:1px solid #ccc;padding:4px 8px;text-align:left}.flag{color:#b0271f;font-weight:700}"
+                 ".key span{display:inline-block;width:14px;height:14px;vertical-align:-2px;margin:0 4px 0 12px}")
+
+
+def look_page(p: dict) -> str:
+    """look.html: the packet's pictures of how the insole looks and meets the foot, on one page for Brandon (the
+    pictures sit beside it in the packet folder)."""
+    import html
+
+    from . import look
+
+    lk = p.get("look") or {}
+    flagged = [c for c in p["checks"] if not c["ok"]]
+    gap = lk.get("gap_mm", look.GAP_MM)
+    far = max(look.FAR_MM, gap)
+    key = "".join(f'<span style="background:rgb{c}"></span>{html.escape(t)}' for c, t in (
+        (look.GREEN, "touching"), (look.YELLOW, f"up to {gap:g} mm off"), (look.ORANGE, f"{gap:g}-{far:g} mm off"),
+        (look.RED, f"over {far:g} mm off"), (look.PURPLE, "pressing in"), (look.NO_FOOT_RGB, "no foot over it")))
+    rows = "".join((f"<tr><td>{html.escape(look.ZONE_LABELS.get(k, k))}</td><td>{v['off']:.0%}</td><td>{v['far']:.0%}</td>"
+                    f"<td>{v['median_gap_mm']} mm</td><td>{v['pressing']:.0%}</td>" if "off" in v else
+                    f"<tr><td>{html.escape(look.ZONE_LABELS.get(k, k))}</td><td colspan=4>not measured</td>")
+                   + f"<td>{_edge_cell(v)}</td></tr>" for k, v in (lk.get("zones") or {}).items())
+    views = "".join(f"<h3>{html.escape(lk['captions'][n])}</h3><img src='{n}.png' alt='{n}'>"
+                    for n in LOOK_PICTURES if n.startswith("view-") and n in (lk.get("captions") or {}))
+    ref = lk.get("reference")
+    return f"""<!doctype html><html><head><meta charset="utf-8"><meta name="robots" content="noindex">
+<title>How it looks: {html.escape(str(p['foot']))} insole, {html.escape(p['capture'])}</title><style>{LOOK_PAGE_CSS}</style></head><body>
+<h1>How it looks: {html.escape(str(p['foot']))} insole, capture {html.escape(p['capture'])}</h1>
+{"<p class=flag>SYNTHETIC test geometry, not a foot. Never print or wear it.</p>" if p['synthetic'] else ""}
+<p>NOT A MEDICAL DEVICE. Walking-only break-in; no sport until a clinician has signed the summary sheet.</p>
+<p>Made {html.escape(p['made'])}. {p['insole']['length_mm']} x {p['insole']['width_mm']} x {p['insole']['height_mm']} mm.
+Plain checks: {"<span class=flag>FLAG " + html.escape(", ".join(c['name'] for c in flagged)) + "</span>" if flagged else "all passed"}.
+{html.escape(lk.get('note') or '')}</p>
+{"<h2>Does it touch the foot?</h2><p class=key>" + key + "</p><img src='contact.png' alt='contact map'>"
+ "<p>From above: heel at the left, the foot's left side at the top. Black lines across: where the heel, midfoot and "
+ "ball zones end (shares of the foot's length); dotted: the middle of the foot.</p><table><tr><th>zone</th>"
+ f"<th>over {gap:g} mm off</th><th>over {far:g} mm off</th><th>median gap</th><th>pressing in</th>"
+ f"<th>edge over {gap:g} mm off</th></tr>" + rows
+ + "</table>" if rows else ""}
+<h2>Cuts across, with the foot</h2><p>Orange: the insole. Blue: the scanned sole. Pink: more than {gap:g} mm between
+them.{" Dark outline: " + html.escape(ref['made']) + "." if ref else ""} Seen from behind the heel; cuts at
+{", ".join(f"{s:.0%}" for s in look.SECTION_SHARES)} of the foot's length, heel cut at the top. Grid every 10 mm, drawn 1:1.</p><img src='sections.png' alt='cuts across'>
+<h2>Cut along the arch</h2><p>Heel at the left. Same colours.</p><img src='arch.png' alt='cut along the arch'>
+<h2>Turned round</h2><p>A dark line every {look.LINE_EVERY_MM:g} mm of height (1, 3, 5 ... mm above the bed): lines crowd where the top
+rises, and a flat top has none.</p>{views}
+</body></html>
+"""
 
 
 def run_once(data_dir: Path, spec: dict | None = None, log=print) -> list[Path]:

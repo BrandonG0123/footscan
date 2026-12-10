@@ -68,9 +68,13 @@ def shoe_id(name: str, size: str) -> str:
     are both whole in it (nothing is cut off). Two different shoes can still get one id, when the split between
     name and size moves or only accented or non-Latin letters differ: save() refuses the second (same_shoe)."""
     n, z = slug(name), slug(size)
-    sid = f"{n}-{z}" if n and z else ""
-    if not ID_RE.match(sid):
+    if not n or not z:
         raise ShoeLibraryError("a saved shoe needs a name and a size with some letters or numbers")
+    sid = f"{n}-{z}"
+    if not ID_RE.match(sid):
+        # within NAME_MAX and SIZE_MAX, but some characters spell out as several ("㎑" is "khz", "½" is "1-2")
+        raise ShoeLibraryError("that name and size spell out too long for a saved shoe's id: shorten them, or write "
+                               "symbols such as ½ or ㎏ as plain letters and numbers")
     return sid
 
 

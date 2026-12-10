@@ -2,7 +2,7 @@
 // The survey questions and the scan plan both come from the server
 // (src/footscan/survey.py), so this file only renders them.
 import { readCheckBar } from "./mat-check.js";
-import { Scanner, cameraErrorMessage, loadBoards, requestMotionPermission } from "./scanner.js";
+import { MAT_NOT_LOADED, Scanner, cameraErrorMessage, loadBoards, matDetectionReady, requestMotionPermission } from "./scanner.js";
 import { createStageView } from "./stage-view.js";
 import { renderSteer, wireSoundToggle } from "./scan-ui.js";
 import { DIAGRAM_CSS, matDiagram, phonePathDiagram } from "./diagrams.js";
@@ -144,19 +144,37 @@ function renderSection() {
         const checked = q.type === "single" ? a === v : (a || []).includes(v);
         return `<label class="choice"><input type="${type}" name="${q.id}" value="${esc(v)}"${checked ? " checked" : ""}><span>${esc(label)}</span></label>`;
       }).join("");
-      return `<fieldset class="q" data-q="${q.id}"><legend>${esc(q.label)}</legend>${hint}<div class="choices">${opts}</div><p class="q-error"></p></fieldset>`;
+      const status = q.max_select ? `<p class="hint q-status" id="q-status-${q.id}" role="status"></p>` : "";
+      return `<fieldset class="q" data-q="${q.id}"><legend>${esc(q.label)}</legend>${hint}${qError(q)}<div class="choices">${opts}</div>${status}</fieldset>`;
     }
     if (q.type === "confirm") {
-      return `<div class="q" data-q="${q.id}"><label class="confirm"><input type="checkbox" name="${q.id}"${a ? " checked" : ""}><span>${esc(q.label)}</span></label><p class="q-error"></p></div>`;
+      return `<div class="q" data-q="${q.id}">${qError(q)}<label class="confirm"><input type="checkbox" name="${q.id}"${a ? " checked" : ""}><span>${esc(q.label)}</span></label></div>`;
     }
     const attrs = q.type === "number"
       ? `type="number" inputmode="decimal" min="${q.min}" max="${q.max}" step="0.1"`
       : `type="text" maxlength="${q.max || 200}"`;
     return `<div class="q field" data-q="${q.id}"><label class="q-label" for="q-${q.id}">${esc(q.label)}</label>${hint}
-      <input id="q-${q.id}" name="${q.id}" ${attrs} value="${esc(a ?? "")}"><p class="q-error"></p></div>`;
+      ${qError(q)}<input id="q-${q.id}" name="${q.id}" ${attrs} value="${esc(a ?? "")}"></div>`;
   }).join("");
+  // Answers kept from an earlier visit to this part come back ticked: turn off the boxes past a limit again.
+  for (const q of section.questions) if (q.type === "multi") applyMaxSelect(q);
   syncVisibility();
   show("survey", "survey", dir);
+}
+
+// A question's error line sits under its title, where it is seen before the answers (a long list of boxes would
+// push a line under them off the screen). Its id ties it to the question's inputs (aria-describedby).
+const qError = (q) => `<p class="q-error" id="q-error-${q.id}"></p>`;
+
+// With max_select boxes ticked, the rest of that question's boxes are turned off until one is unticked, and the
+// line under the boxes says so (greyed-out boxes alone don't say why they can't be ticked).
+function applyMaxSelect(q) {
+  if (!q.max_select) return;
+  const boxes = [...$("survey-form").querySelectorAll(`input[name="${q.id}"]`)];
+  const n = boxes.filter((b) => b.checked).length;
+  for (const b of boxes) b.disabled = !b.checked && n >= q.max_select;
+  const status = $(`q-status-${q.id}`);
+  if (status) status.textContent = n >= q.max_select ? `${n} picked. Untick one to choose another.` : "";
 }
 
 function readAnswer(q) {
@@ -188,16 +206,15 @@ $("survey-form").addEventListener("change", (e) => {
     if (q.exclusive && e.target.checked) {
       for (const b of boxes) if ((e.target.value === q.exclusive) !== (b.value === q.exclusive)) b.checked = false;
     }
-    if (q.max_select) {
-      const n = boxes.filter((b) => b.checked).length;
-      for (const b of boxes) b.disabled = !b.checked && n >= q.max_select;
-    }
+    applyMaxSelect(q);
   }
   const el = e.target.closest(".q");
-  el?.classList.remove("invalid");
-  if (el) el.querySelector(".q-error").textContent = "";
+  if (el) markQuestion(el, "");
   syncVisibility();
 });
+
+// One wording each, whichever check finds it: the page's own here, or the studio's (survey.py sends "required").
+const requiredMessage = (q) => q.type === "confirm" ? "Please tick this to carry on." : "Please answer this one.";
 
 function sectionErrors() {
   const errors = {};
@@ -205,22 +222,64 @@ function sectionErrors() {
     if (!applies(q)) continue;
     const a = flow.answers[q.id];
     const empty = a === undefined || (Array.isArray(a) && !a.length);
-    if (q.required && empty) errors[q.id] = q.type === "confirm" ? "Please tick this to carry on." : "Please answer this one.";
+    if (q.required && empty) errors[q.id] = requiredMessage(q);
     else if (q.type === "number" && !empty && !(a >= q.min && a <= q.max)) errors[q.id] = `Enter a number between ${q.min} and ${q.max}.`;
+    else if (q.type === "multi" && q.max_select && (a || []).length > q.max_select) errors[q.id] = `Pick up to ${q.max_select}.`;   // survey.py's words
   }
   return errors;
 }
 
+// The studio checks the answers again (src/footscan/survey.py validate). If it refuses some, go to the first
+// part with one and show its words on those questions, rather than only "go back through the questions".
+function showServerFieldErrors(fields) {
+  const at = flow.sections.findIndex((s) => s.questions.some((q) => fields[q.id]));
+  if (at < 0) return false;
+  flow.sectionIndex = at;
+  renderSection();
+  const errors = {};
+  for (const q of flow.sections[at].questions) {
+    const msg = fields[q.id];
+    if (msg) errors[q.id] = msg === "required" ? requiredMessage(q) : msg;   // survey.py's own plain words
+  }
+  showErrors(errors);
+  $("survey-error").textContent = CHECK_BELOW;
+  return true;
+}
+
+const CHECK_BELOW = "Please check the answers marked below.";
+
+// Marks one question as needing another look (msg) or not (""): its line under the title, and on its inputs
+// aria-invalid and aria-describedby, so a screen reader says what is wrong when the input is reached.
+function markQuestion(el, msg) {
+  el.classList.toggle("invalid", !!msg);
+  const line = el.querySelector(".q-error");
+  line.textContent = msg;
+  for (const input of el.querySelectorAll("input")) {
+    if (msg) {
+      input.setAttribute("aria-invalid", "true");
+      input.setAttribute("aria-describedby", line.id);
+    } else {
+      input.removeAttribute("aria-invalid");
+      input.removeAttribute("aria-describedby");
+    }
+  }
+}
+
+// The first question with a problem is brought to the top of the screen (its scroll-margin keeps it clear of the
+// sticky header) and its first input takes the focus, so the message is seen and heard, not left under the
+// Back/Next bar.
 function showErrors(errors) {
   let first = null;
   for (const el of $("survey-form").querySelectorAll(".q")) {
-    const msg = errors[el.dataset.q];
-    el.classList.toggle("invalid", !!msg);
-    el.querySelector(".q-error").textContent = msg || "";
+    const msg = errors[el.dataset.q] || "";
+    markQuestion(el, msg);
     if (msg) fx.shake(el);
     if (msg && !first) first = el;
   }
-  first?.scrollIntoView({ block: "center", behavior: "smooth" });
+  if (!first) return;
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  first.scrollIntoView({ block: "start", behavior: still ? "auto" : "smooth" });
+  first.querySelector("input:not(:disabled)")?.focus({ preventScroll: true });
 }
 
 $("btn-survey-back").addEventListener("click", () => {
@@ -235,7 +294,7 @@ $("btn-survey-next").addEventListener("click", async () => {
   const errors = sectionErrors();
   showErrors(errors);
   if (Object.keys(errors).length) {
-    $("survey-error").textContent = "Please answer the questions marked in red.";
+    $("survey-error").textContent = CHECK_BELOW;
     return;
   }
   if (flow.sectionIndex < flow.sections.length - 1) {
@@ -250,6 +309,7 @@ $("btn-survey-next").addEventListener("click", async () => {
     flow.evaluation = evaluation;
     renderPlan();
   } catch (err) {
+    if (err.data?.fields && showServerFieldErrors(err.data.fields)) return;
     $("survey-error").textContent = err.data?.fields
       ? "Some answers need another look. Go back through the questions."
       : `Something went wrong: ${err.message}`;
@@ -334,7 +394,8 @@ $("btn-plan-back").addEventListener("click", () => {
 });
 
 // The mat prints two check bars (10 cm and 4 in) so any ruler works. A
-// printer's "fit to page" is out by 3-6%, far more than a ruler's error.
+// printer's "fit to page" shrinks it by 2.7% (a Letter page on A4) to 5.9% (A4 on Letter), more with the
+// printer's margins: far more than a ruler's error.
 let matBars = null;
 async function loadMatBars() {
   if (!matBars) {
@@ -453,7 +514,23 @@ function beginCapture() {
   $("btn-pause").textContent = "Pause";
 }
 
+// One camera at a time: a second tap while the first is still opening does nothing, and a scanner left over
+// from before is closed first.
+let startingScan = false;
 async function startScan(simulated) {
+  if (startingScan) return;
+  startingScan = true;
+  try {
+    await openScanner(simulated);
+  } finally {
+    startingScan = false;
+  }
+}
+
+async function openScanner(simulated) {
+  flow.scanner?.close();
+  flow.scanner = null;
+  $("setup-error").textContent = "";
   await requestMotionPermission();
   const scan = currentScan();
   $("scan-eyebrow").textContent = scan.label;
@@ -462,6 +539,11 @@ async function startScan(simulated) {
   flow.matLostAt = null;
   flow.doneShown = false;
   const boards = await loadBoards();
+  // The scan only keeps photos with the mat in view: without its details it would never keep one.
+  if (!matDetectionReady(boards)) {
+    $("setup-error").textContent = MAT_NOT_LOADED;
+    return;
+  }
   const scanner = new Scanner({
     stage: $("stage"), simulated, boards, requireMat: true, foot: scan.foot,
     onUpdate: (s) => {
@@ -483,6 +565,7 @@ async function startScan(simulated) {
   try {
     await scanner.open();
   } catch (err) {
+    scanner.close();
     $("setup-error").textContent = cameraErrorMessage(err);
     return;
   }
@@ -564,7 +647,10 @@ async function saveScan() {
     flow.scanIndex++;
     setTimeout(() => (flow.scanIndex < flow.evaluation.plan.length ? openSetup() : openSend()), fx.enabled() ? 1100 : 500);
   } catch (err) {
-    $("saving-error").textContent = `The photos did not send (${err.message}). Check your Wi-Fi, then tap Try again.`;
+    // Nothing to do with the Wi-Fi when the phone itself couldn't get the photos ready (scanner.ready).
+    $("saving-error").textContent = err.encoding
+      ? "This phone couldn't get the photos ready to send. Tap Try again. If it happens again, start this foot over."
+      : `The photos did not send (${err.message}). Check your Wi-Fi, then tap Try again.`;
     $("saving-actions").hidden = false;
   }
 }

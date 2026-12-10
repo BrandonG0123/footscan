@@ -38,6 +38,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 from dataclasses import dataclass, replace
@@ -48,8 +49,12 @@ import numpy as np
 TARGET_MM = 1.0          # the goal: two scans of one foot give insoles within this on arch height and heel cup
 EDGE_MM = 3.0            # the top is compared this far in from both outlines (the rounded edge falls steeply)
 GRID_MM = 1.0
-DEFAULT_LENGTH_MM = 275.0  # one length for both insoles, so their outlines are the same shape: review-spec.json's
-                           # target_length_mm, the owner's ASICS US men's 9.5 (27.5 cm on its size chart)
+# One length for both insoles, so their outlines are the same shape: the owner's shoe's insole length, the same
+# number review-spec.json checks every new insole against (ASICS Gel Resolution X, US men's 9.5: 27.5 cm on the
+# size chart; a chart number, not a ruler measurement of the stock insole, which would settle it). Prints from
+# 18 Nov to 4 Dec 2026 were made at 280 mm, a working length nothing recorded a source for; 275 has one, and an
+# insole a little short still drops into the shoe where one a little long rides up at the toe.
+DEFAULT_LENGTH_MM = 275.0
 
 
 @dataclass(frozen=True)
@@ -135,6 +140,9 @@ def same_scan(scan: Scan, work: Path, runs: int = 3, length_mm: float | None = D
     runs_hashes, shapes = [], []
     for i in range(runs):
         out = work / f"run-{i + 1}"
+        # a kept folder (footscan repeat --keep) may hold an earlier run's files: a file this run doesn't write
+        # would be compared as if it had, so each run starts from an empty folder
+        shutil.rmtree(out, ignore_errors=True)
         env = dict(os.environ, PYTHONHASHSEED=str(i))
         done = subprocess.run([sys.executable, "-m", "footscan.insole_repeat", spec, str(out)], env=env,
                               capture_output=True, text=True, encoding="utf-8")

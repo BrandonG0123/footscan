@@ -54,11 +54,12 @@ def read_rows(paths) -> list[dict]:
     for p in paths:
         with io.StringIO(_csv_text(p), newline="") as fh:
             for r in csv.DictReader(fh):
-                if r.get("value", "").strip() == "":
+                # a row cut short (a hand-filled sheet) has None, not "", for the columns it lacks
+                if (r.get("value") or "").strip() == "":
                     continue
                 r["value"] = float(r["value"])
                 r["pick"] = int(r.get("pick") or 1)
-                r["load_kg"] = float(r["load_kg"]) if r.get("load_kg", "").strip() else None
+                r["load_kg"] = float(r["load_kg"]) if (r.get("load_kg") or "").strip() else None
                 rows.append(r)
     return rows
 
