@@ -732,3 +732,14 @@ def test_footscan_insole_flat_ball_keeps_the_ball_flat_and_says_so_off_the_desig
     assert cli.main(["insole", str(foot), "--foot", "right", "-o", str(tmp_path / "scan"), "--length", "275",
                      "--surface", "scan", "--flat-ball"]) == 0
     assert "--flat-ball changes only the designed top" in capsys.readouterr().err
+
+
+def test_the_sheets_ball_line_without_a_side_to_report_gives_the_raised_cap_and_where_it_comes_back_down():
+    """When no side of the ball is found to report, the sheet still says what build() capped: forefoot_sides_mm along
+    the ball's sides, back down to forefoot_cap_mm by the toes (FOREFOOT_SIDES_TO), not 5.3 mm on to the toe."""
+    p = insole.InsoleParams(surface="designed", target_length_mm=275.0)
+    line = insole.ball_row({}, p)
+    assert f"no more than {p.forefoot_sides_mm:g} mm above the base from 72%" in line
+    assert f"back down to {p.forefoot_cap_mm:g} mm by 88%" in line
+    flat = insole.ball_row({}, insole.InsoleParams(surface="designed", forefoot_sides_mm=None))
+    assert "no more than 3 mm above the base from 72%" in flat and "back down" not in flat

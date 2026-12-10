@@ -2313,8 +2313,11 @@ def ball_row(r: dict, p: InsoleParams) -> str:
     if p.forefoot_cap_mm is None:
         return ""
     cap = p.forefoot_cap_mm
-    if p.surface == "designed" and p.forefoot_sides_mm:   # as build() caps it, where no side was found to report
-        cap = max(cap, p.forefoot_sides_mm)
+    if p.surface == "designed" and p.forefoot_sides_mm and p.forefoot_sides_mm > cap:
+        # as build() caps it where no side was found to report: raised along the ball's sides, back down by the toes
+        return (f"the top no more than {p.forefoot_sides_mm:g} mm above the base from {p.forefoot_full_at:.0%} of the "
+                f"foot's length to {FOREFOOT_SIDES_TO[0]:.0%}, back down to {cap:g} mm by {FOREFOOT_SIDES_TO[1]:.0%} "
+                f"(drawn down to it from {p.forefoot_from:.0%}): no lip where the ball spreads standing")
     return (f"the top no more than {cap:g} mm above the base from {p.forefoot_full_at:.0%} of the foot's "
             f"length (drawn down to it from {p.forefoot_from:.0%}): no lip where the ball spreads standing")
 
