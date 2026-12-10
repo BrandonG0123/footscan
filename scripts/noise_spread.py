@@ -97,7 +97,22 @@ def row(label: str, base, other) -> dict:
                top_p95_mm=c["top_mm"]["p95"], top_largest_mm=c["top_mm"]["largest"],
                arch_b_mm=c["arch_support_mm"]["b"], rims_b_mm=c["heel_cup_rim_mm"]["b"])
     print(f"  {label}: {rep.verdict(c)}", flush=True)
+    if DETAIL:
+        out["detail"] = detail(other)
+        print(f"    {out['detail']}", flush=True)
     return out
+
+
+DETAIL = False
+
+
+def detail(ins) -> dict:
+    """Where the arch support's highest point is and what the designed top measured (--detail)."""
+    f = ins.report.get("arch_fill") or {}
+    return dict(arch=dict(max_mm=f.get("max_mm"), x=f.get("x"), y=f.get("y"), share=f.get("share"),
+                          off_table_mm=f.get("off_table_mm")),
+                design=ins.report.get("design"), rims=ins.report.get("heel_cup_rim_mm"),
+                foot_length_mm=(ins.report.get("scan") or {}).get("footprint_length_mm"))
 
 
 def main(argv=None) -> int:
@@ -113,8 +128,14 @@ def main(argv=None) -> int:
     ap.add_argument("--seeds", type=int, default=3)
     ap.add_argument("--cut", type=float, nargs="*", default=[5.0, 10.0, 16.0])
     ap.add_argument("--turns", type=float, nargs="*", default=[-25.0, 40.0])
+    ap.add_argument("--detail", action="store_true", help="also print where each arch support peaks and what the "
+                                                          "designed top measured (its height, fitted and room)")
+    ap.add_argument("--only", choices=["turn", "front", "noise"], nargs="*", help="run only these changes")
     ap.add_argument("--json")
     a = ap.parse_args(argv)
+    global DETAIL
+    DETAIL = a.detail
+    only = set(a.only or ["turn", "front", "noise"])
 
     if a.synthetic:
         foot, up, kind, label = "right", "y", "sole_up", "SYNTHETIC curved foot"
@@ -138,15 +159,18 @@ def main(argv=None) -> int:
                             rims_mm=base.report.get("heel_cup_rim_mm")), rows=[])
     print(f"  the scan's own roughness: {result['roughness_mm']['scan']} mm; base insole arch "
           f"{result['base']['arch_mm']} mm, rims {result['base']['rims_mm']}", flush=True)
-    for t in a.turns:
+    if DETAIL:
+        result["base"]["detail"] = detail(base)
+        print(f"    {result['base']['detail']}", flush=True)
+    for t in (a.turns if "turn" in only else []):
         result["rows"].append(row(f"turned {t:g} deg", base, make(to_capture(fine, 63.0 + t), foot, "y", "sole_up",
                                                                  a.length)))
     L = float(fine.vertices[:, 0].max())
-    for c in a.cut:
+    for c in (a.cut if "front" in only else []):
         cut = fine.slice_plane([L - c, 0.0, 0.0], [-1.0, 0.0, 0.0], cap=True)   # closed flat, as synth.cut_ends
         result["rows"].append(row(f"front cut {c:g} mm", base, make(to_capture(cut, 63.0), foot, "y", "sole_up",
                                                                     a.length)))
-    for sg in a.sigma:
+    for sg in (a.sigma if "noise" in only else []):
         noisy0 = synth.speckle(fine, sg, grain_mm=a.grain, seed=0)
         result["roughness_mm"][f"sigma {sg:g}"] = roughness(noisy0, foot)
         print(f"  roughness with SYNTHETIC noise sigma {sg:g} mm: {result['roughness_mm'][f'sigma {sg:g}']} mm",
