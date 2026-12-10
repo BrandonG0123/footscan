@@ -764,9 +764,11 @@ can be asked of one scan and copies of it changed in known ways, each made
 into an insole as Make insole makes it (275 mm, designed top, standard build)
 and compared with the first: SYNTHETIC noise on the scan as the app sent it
 (`synth.speckle`: offsets along the surface, blurred to 2 mm across), the
-scan turned on the mat, and the foot's front cut off and closed flat, as when
-the phone misses the toe tips. Every copy is SYNTHETIC; the scan file is only
-read.
+scan turned on the mat, and, for sole-up scans only, the prepared foot's front
+cut off by a plane across it and handed over again as a sole-up scan, as when
+the phone misses the toe tips (the cut is capped flat where the mesh round it
+is closed). A copy the studio would refuse is a "not measured" row and the run
+goes on. Every copy is SYNTHETIC; the scan file is only read.
 
 ```bash
 .venv/bin/python scripts/noise_spread.py data/captures/<id> --sigma 0.25 0.5 1.0 --seeds 3 [--detail] [--json out.json]

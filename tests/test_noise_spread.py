@@ -11,7 +11,8 @@ import synth  # noqa: E402
 
 def test_a_left_foot_handed_over_again_is_still_a_left_foot_with_its_arch():
     """The prepared foot (y toward the inner side) went back in as a right foot's shape, and the left foot's arch
-    support was looked for on its outer side: 0.14 mm instead of 12.07 (10 Dec 2026)."""
+    support was looked for on its outer side: 0.14 mm instead of 12.07 on the SYNTHETIC curved left foot (cloud,
+    10 Dec 2026, the script's first version on main 9c9c057)."""
     scan = synth.sole_up_capture(synth.curved_foot("left"))
     own = ns.make(scan, "left", "y", "sole_up", 275.0)
     again = ns.make(ns.to_capture(ns.foot_frame(scan, "left", "y", "sole_up"), "left", 63.0), "left", "y", "sole_up",
@@ -59,3 +60,19 @@ def test_synthetic_takes_no_scan_or_foot(capsys):
     with pytest.raises(SystemExit):
         ns.main(["--synthetic", "--foot", "left"])
     assert "--synthetic makes its own right sole-up foot" in capsys.readouterr().err
+
+
+def test_a_fault_in_the_code_is_raised_not_reported_as_a_refused_copy(monkeypatch):
+    import pytest
+
+    real, calls = ns.make, []
+
+    def make(*a, **k):
+        calls.append(1)
+        if len(calls) == 3:
+            raise ValueError("operands could not be broadcast")
+        return real(*a, **k)
+
+    monkeypatch.setattr(ns, "make", make)
+    with pytest.raises(ValueError, match="broadcast"):
+        ns.main(["--synthetic", "--only", "turn", "--turns", "40"])

@@ -98,14 +98,24 @@ def make(geometry, foot: str, up: str, kind: str, length: float):
 BASELINES = ("the scan file itself (not a copy)", "handed over again (the front cuts' base)")   # not counted as copies
 
 
-def attempt(label: str, base, build) -> dict:
-    """``row`` for the insole ``build()`` makes, or, where that copy can't be made or compared (refused like a real
-    scan would be, or too far off to line up), a row that says so, and the run goes on."""
+def refused(err: Exception) -> bool:
+    """A copy the studio would refuse (InsoleError, foot_prep's FootPrepError and RolledForefootError), or two insoles
+    too far apart to line up (insole_repeat.compare): what a changed copy may meet. Anything else is a fault in the
+    code and is raised, not reported as a copy that couldn't be made."""
     from footscan.insole import InsoleError
 
+    return (isinstance(err, (InsoleError, foot_prep.FootPrepError))
+            or (type(err) is ValueError and str(err).startswith("the two insoles hardly overlap")))
+
+
+def attempt(label: str, base, build) -> dict:
+    """``row`` for the insole ``build()`` makes, or, where that copy is refused or can't be lined up (``refused``),
+    a row that says so, and the run goes on."""
     try:
         return row(label, base, build())
-    except (InsoleError, ValueError, RuntimeError) as err:   # FootPrepError and RolledForefootError are ValueErrors
+    except Exception as err:   # noqa: BLE001 - only the refusals in refused(); the rest is raised again
+        if not refused(err):
+            raise
         print(f"  {label}: not measured ({type(err).__name__}: {err})", flush=True)
         return dict(change=label, within_target=None, error=f"{type(err).__name__}: {err}")
 
@@ -197,7 +207,12 @@ def main(argv=None) -> int:
         for seed in range(a.seeds):
             noisy = synth.speckle(fine, sg, grain_mm=a.grain, seed=seed)
             if seed == 0:
-                result["roughness_mm"][f"sigma {sg:g}"] = roughness(foot_frame(noisy, foot, up, kind), foot)
+                try:
+                    result["roughness_mm"][f"sigma {sg:g}"] = roughness(foot_frame(noisy, foot, up, kind), foot)
+                except Exception as err:   # noqa: BLE001 - only refusals (refused()); its row below says so too
+                    if not refused(err):
+                        raise
+                    result["roughness_mm"][f"sigma {sg:g}"] = None
                 print(f"  roughness with SYNTHETIC noise sigma {sg:g} mm: "
                       f"{result['roughness_mm'][f'sigma {sg:g}']} mm", flush=True)
             result["rows"].append(attempt(f"noise {sg:g} mm seed {seed}", base,
@@ -208,10 +223,18 @@ def main(argv=None) -> int:
         # the front is cut in the foot's own frame (x from heel to toes), so the prepared foot is handed over again as
         # a sole-up scan; the cut copies are compared with that, not with the base (handing over again can change a
         # scan by itself: its own row says how much)
-        again = make(to_capture(fm, foot, 63.0), foot, "y", "sole_up", a.length)
-        result["rows"].append(row(BASELINES[1], base, again))
+        made = {}
+
+        def handed_over():
+            made["again"] = make(to_capture(fm, foot, 63.0), foot, "y", "sole_up", a.length)
+            return made["again"]
+
+        result["rows"].append(attempt(BASELINES[1], base, handed_over))
+        again = made.get("again")
+        if again is None:
+            print("  front cuts: left out (the foot handed over again made no insole)", flush=True)
         L = float(fm.vertices[:, 0].max())
-        for c in a.cut:
+        for c in (a.cut if again is not None else []):
             def cut_copy(c=c):
                 cut = synth.refined(fm.slice_plane([L - c, 0.0, 0.0], [-1.0, 0.0, 0.0], cap=True))
                 return make(to_capture(cut, foot, 63.0), foot, "y", "sole_up", a.length)
@@ -219,8 +242,14 @@ def main(argv=None) -> int:
     copies = [r for r in result["rows"] if r["change"] not in BASELINES]
     k = sum(r["within_target"] is True for r in copies)
     lost = sum(r["within_target"] is None for r in copies)
-    print(f"{k} of {len(copies)} copies within the {rep.TARGET_MM:g} mm target"
-          + (f", {lost} not measured" if lost else "") + f" (all SYNTHETIC changes to {label}).")
+    if copies:
+        print(f"{k} of {len(copies)} copies within the {rep.TARGET_MM:g} mm target"
+              + (f", {lost} not measured" if lost else "") + f" (all SYNTHETIC changes to {label}).")
+    else:
+        print(f"No copies were made of {label}.")
+    for r in result["rows"]:
+        if r["change"] in BASELINES and r["within_target"] is not True:
+            print(f"BASELINE NOT WITHIN THE TARGET: {r['change']}: the rows measured against it say less.")
     if a.json:
         Path(a.json).parent.mkdir(parents=True, exist_ok=True)
         Path(a.json).write_text(json.dumps(result, indent=2), encoding="utf-8")
