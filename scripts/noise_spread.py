@@ -56,7 +56,7 @@ def foot_frame(geometry, foot: str, up: str, kind: str):
     return plantar.run(m, foot)["foot_mesh"]
 
 
-def roughness(foot_mesh, foot: str) -> float:
+def roughness(foot_mesh, foot: str) -> float | None:
     """How rough the scanned sole is (mm): see the module docstring."""
     from scipy import ndimage
     import shapely
@@ -77,6 +77,11 @@ def roughness(foot_mesh, foot: str) -> float:
     w = ndimage.gaussian_filter(seen.astype(float), ROUGH_SIGMA_MM / g)
     smooth = ndimage.gaussian_filter(Hs, ROUGH_SIGMA_MM / g) / np.maximum(w, 1e-6)
     return round(float(np.std((H - smooth)[deep])), 3)
+
+
+def mm(v) -> str:
+    """A roughness for the console: the number, or why there is none."""
+    return "too little sole seen to say" if v is None else f"{v} mm"
 
 
 def to_capture(foot_mesh, foot: str, yaw_deg: float):
@@ -194,7 +199,7 @@ def main(argv=None) -> int:
     result = dict(scan=label, foot=foot, length_mm=a.length, roughness_mm=dict(scan=roughness(fm, foot)),
                   base=dict(arch_mm=(base.report.get("arch_fill") or {}).get("max_mm"),
                             rims_mm=base.report.get("heel_cup_rim_mm")), rows=[])
-    print(f"  the scan's own roughness: {result['roughness_mm']['scan']} mm; base insole arch "
+    print(f"  the scan's own roughness: {mm(result['roughness_mm']['scan'])}; base insole arch "
           f"{result['base']['arch_mm']} mm, rims {result['base']['rims_mm']}", flush=True)
     if DETAIL:
         result["base"]["detail"] = detail(base)
@@ -216,7 +221,7 @@ def main(argv=None) -> int:
                         raise
                     result["roughness_mm"][f"sigma {sg:g}"] = None
                 print(f"  roughness with SYNTHETIC noise sigma {sg:g} mm: "
-                      f"{result['roughness_mm'][f'sigma {sg:g}']} mm", flush=True)
+                      f"{mm(result['roughness_mm'][f'sigma {sg:g}'])}", flush=True)
             result["rows"].append(attempt(f"noise {sg:g} mm seed {seed}", base,
                                           lambda: make(noisy, foot, up, kind, a.length)))
     if "front" in only and a.cut and kind != "sole_up":
@@ -237,7 +242,8 @@ def main(argv=None) -> int:
         for c in a.cut:
             label_c = f"front cut {c:g} mm (against handed over again)"
             why = ("the foot handed over again made no insole" if again is None
-                   else f"more than a third of the foot's {L:.0f} mm" if not 0 < c < L / 3 else None)
+                   else "a cut must be more than 0 mm" if c <= 0
+                   else f"a third of the foot's {L:.0f} mm or more" if c >= L / 3 else None)
             if why:
                 print(f"  {label_c}: not measured ({why})", flush=True)
                 result["rows"].append(dict(change=label_c, within_target=None, error=why))
@@ -258,7 +264,8 @@ def main(argv=None) -> int:
     for r in result["rows"]:
         if r["change"] in BASELINES and r["within_target"] is not True:
             state = "NOT MEASURED" if r["within_target"] is None else "NOT WITHIN THE TARGET"
-            then = (": the front cuts are measured against it and say less" if r["change"] == BASELINES[1]
+            then = (": so no front cut was measured" if r["change"] == BASELINES[1] and r["within_target"] is None
+                    else ": the front cuts are measured against it and say less" if r["change"] == BASELINES[1]
                     else ": the scan's triangles, split for the noise, changed its insole by themselves")
             print(f"BASELINE {state}: {r['change']}{then}.")
     if a.json:

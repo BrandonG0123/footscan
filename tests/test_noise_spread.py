@@ -58,12 +58,13 @@ def test_a_copy_the_studio_would_refuse_is_reported_and_the_run_goes_on(tmp_path
 
     _turned_copy_raises(monkeypatch, PlantarError("almost no surface near the floor"))
     out = tmp_path / "spread.json"
-    assert ns.main(["--synthetic", "--only", "turn", "--turns", "40", "--json", str(out)]) == 0
+    assert ns.main(["--synthetic", "--only", "turn", "--turns", "40", "-25", "--json", str(out)]) == 0
     rows = json.loads(out.read_text())["rows"]
     assert rows[1] == dict(change="turned 40 deg", within_target=None,
                            error="PlantarError: almost no surface near the floor")
+    assert rows[2]["change"] == "turned -25 deg" and rows[2]["within_target"] is None   # the next copy is still made
     # the scan file itself is a baseline, not a copy
-    assert "0 of 1 copies within the 1 mm target, 1 not measured" in capsys.readouterr().out
+    assert "0 of 2 copies within the 1 mm target, 2 not measured" in capsys.readouterr().out
 
 
 def test_synthetic_takes_no_scan_or_foot(capsys):
@@ -80,3 +81,24 @@ def test_a_fault_in_the_code_is_raised_not_reported_as_a_refused_copy(monkeypatc
     _turned_copy_raises(monkeypatch, ValueError("operands could not be broadcast"))
     with pytest.raises(ValueError, match="broadcast"):
         ns.main(["--synthetic", "--only", "turn", "--turns", "40"])
+
+
+def test_insoles_too_far_apart_to_line_up_are_a_row_not_a_crash(monkeypatch, capsys):
+    from footscan import insole_repeat
+
+    def apart(a, b):
+        raise insole_repeat.TooFarApart("the two insoles hardly overlap once lined up")
+
+    monkeypatch.setattr(insole_repeat, "compare", apart)
+    assert ns.main(["--synthetic", "--only", "turn", "--turns", "40"]) == 0
+    text = capsys.readouterr().out
+    assert "turned 40 deg: not measured (TooFarApart: the two insoles hardly overlap once lined up)" in text
+    assert "BASELINE NOT MEASURED: the scan file itself" in text
+
+
+def test_a_front_cut_of_a_third_of_the_foot_or_none_is_not_made(tmp_path):
+    out = tmp_path / "spread.json"
+    assert ns.main(["--synthetic", "--only", "front", "--cut", "0", "90", "--json", str(out)]) == 0
+    rows = {r["change"]: r for r in json.loads(out.read_text())["rows"]}
+    assert rows["front cut 0 mm (against handed over again)"]["error"] == "a cut must be more than 0 mm"
+    assert rows["front cut 90 mm (against handed over again)"]["error"].startswith("a third of the foot's")
