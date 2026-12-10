@@ -188,7 +188,7 @@ def cmd_repeat(args) -> int:
     from . import insole_repeat as rep
     from .insole import InsoleError
 
-    length = None if args.from_foot else args.length
+    length = None if args.from_foot else (rep.DEFAULT_LENGTH_MM if args.length is None else args.length)
     try:
         a = rep.scan_from(args.a, args.foot, args.kind, args.up)
         if args.b is None:
@@ -692,8 +692,8 @@ def main(argv=None) -> int:
     rp.add_argument("a", help="a studio capture folder (data/captures/<id>) or a scan file (OBJ/PLY, as the iPhone "
                               "app hands it over; give --foot)")
     rp.add_argument("b", nargs="?", help="a second scan of the same foot: compare the two insoles")
-    rp.add_argument("--length", type=float, default=280.0,
-                    help="the insole's length, mm, the generic outline (default 280): one length for both scans, "
+    rp.add_argument("--length", type=float, default=None,
+                    help="the insole's length, mm, the generic outline (default 275, review-spec.json's): one length for both scans, "
                          "so the outlines are the same shape")
     rp.add_argument("--from-foot", action="store_true", help="size the outline from each foot instead (as Make "
                                                              "insole does with no shoe or length given)")

@@ -123,6 +123,25 @@ def test_footscan_repeat_compares_two_scans_and_exits_zero_within_the_target(sol
     assert r["scans"] == ["right-sole.obj", "moved.obj"] and r["within_target"]
 
 
+def test_repeat_is_made_at_the_review_specs_length_unless_told_otherwise(sole_up_file, tmp_path, monkeypatch):
+    """The insoles are compared at the owner's shoe's length (review-spec.json, 275 mm since 6 Dec), not the
+    280 mm it was before that was decided."""
+    from footscan import review
+
+    assert rep.DEFAULT_LENGTH_MM == review.load_spec()["target_length_mm"] == 275.0
+    asked = []
+
+    def make(scan, length_mm=rep.DEFAULT_LENGTH_MM, **kw):
+        asked.append(length_mm)
+        raise ValueError("stop here")
+
+    monkeypatch.setattr(rep, "make", make)
+    for extra, want in (([], 275.0), (["--length", "262"], 262.0), (["--from-foot"], None)):
+        asked.clear()
+        assert main(["repeat", str(sole_up_file), str(sole_up_file), "--foot", "right", *extra]) == 1
+        assert asked == [want]
+
+
 def test_footscan_repeat_refuses_to_compare_a_left_foot_with_a_right(sole_up_file, tmp_path, capsys):
     cap = tmp_path / "L"
     cap.mkdir()
