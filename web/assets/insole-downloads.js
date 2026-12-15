@@ -9,16 +9,31 @@
 //            that isn't the current insole's, so a page drawn for an older insole can't hand out a newer one's.
 //   failed   {error}: the studio tried and couldn't write it. The plain 3MF is the main button and the line says why.
 //   absent   an insole made before the studio wrote projects ("legacy"): the plain 3MF, and how to get the project.
-// Anything else (no valid id and no error, or a field of the wrong type) is read as failed, in the studio's words
+// Anything else (no valid id and no error, a field missing, a field of the wrong type, another file name, a fractional
+// or out-of-range percentage) is read as failed, in the studio's words
 // that its record can't be read: never a TPU link built from a record that doesn't hold together.
 import { esc } from "./studio.js";
 
 // The project's id as the studio writes it (a hex digest); nothing else goes on the download's ?v=
 const VALID_ID = /^[0-9a-f]{8,64}$/;
+// The project's file name: the download link is built for this name, so a record naming any other file doesn't hold
+const PROJECT_FILE = "insole-tpu.3mf";
 const UNREADABLE = "the studio's record of the TPU project can't be read";
 
-const isPct = (v) => typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 100;
+// An infill percentage as the studio writes it: a whole number from 0 to 100 (no fractions, no strings)
+const isPct = (v) => Number.isInteger(v) && v >= 0 && v <= 100;
 const isText = (v) => typeof v === "string" && v.trim() !== "";
+const has = (o, key) => Object.prototype.hasOwnProperty.call(o, key);
+
+// Every field of a present record, of the type the studio writes (server._write_tpu_project): the file, a valid id,
+// four non-empty names, the base infill, and firm_infill_pct always there, either null (no zone) or a percentage
+function isPresent(tpu) {
+  return tpu.file === PROJECT_FILE
+    && typeof tpu.id === "string" && VALID_ID.test(tpu.id)
+    && ["printer", "process", "filament", "bed_type"].every((k) => isText(tpu[k]))
+    && isPct(tpu.base_infill_pct)
+    && has(tpu, "firm_infill_pct") && (tpu.firm_infill_pct === null || isPct(tpu.firm_infill_pct));
+}
 
 /**
  * Which of the shapes ``tpu`` is: {kind: "present", tpu} | {kind: "legacy"} | {kind: "failed", error}.
@@ -27,10 +42,8 @@ const isText = (v) => typeof v === "string" && v.trim() !== "";
 export function tpuProjectState(tpu) {
   if (tpu === undefined || tpu === null) return { kind: "legacy" };
   if (typeof tpu !== "object" || Array.isArray(tpu)) return { kind: "failed", error: UNREADABLE };
-  if ("error" in tpu) return { kind: "failed", error: isText(tpu.error) ? tpu.error : UNREADABLE };
-  const ok = typeof tpu.id === "string" && VALID_ID.test(tpu.id) && isText(tpu.printer) && isText(tpu.filament)
-    && isPct(tpu.base_infill_pct) && (tpu.firm_infill_pct === null || tpu.firm_infill_pct === undefined || isPct(tpu.firm_infill_pct));
-  return ok ? { kind: "present", tpu } : { kind: "failed", error: UNREADABLE };
+  if (has(tpu, "error")) return { kind: "failed", error: isText(tpu.error) ? tpu.error : UNREADABLE };
+  return isPresent(tpu) ? { kind: "present", tpu } : { kind: "failed", error: UNREADABLE };
 }
 
 // The studio's words as one sentence: first letter upper case, ended once (no "..")
@@ -67,7 +80,7 @@ export function insoleDownloadsHtml(base, tpu, { preview = null, remake = "card"
   let buttons, hint;
   if (state.kind === "present") {
     const t = state.tpu;
-    const zone = isPct(t.firm_infill_pct);
+    const zone = t.firm_infill_pct !== null;
     const tpuHref = `${base}insole-tpu.3mf?v=${encodeURIComponent(t.id)}`;
     buttons = [`<a class="btn" href="${esc(tpuHref)}">TPU project for Bambu Studio${zone ? " (firm arch zone)" : ""}</a>`,
       ...middle, plain("btn secondary"), stl];
