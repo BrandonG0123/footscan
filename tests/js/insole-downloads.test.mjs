@@ -127,6 +127,69 @@ test("a record that can't be read is shown as failed, in the studio's words, nev
   }
 });
 
+// PROJECT with one field taken out altogether (not set to undefined: the key is gone, as in a JSON record without it)
+function without(key) {
+  const { [key]: _gone, ...rest } = PROJECT;
+  return rest;
+}
+
+test("every field of the project's record is checked: a missing, mistyped or out-of-range one is never a TPU link", () => {
+  const bad = {
+    "file false": { ...PROJECT, file: false },
+    "file missing": without("file"),
+    "file another name": { ...PROJECT, file: "insole.3mf" },
+    "file empty": { ...PROJECT, file: "" },
+    "process a number": { ...PROJECT, process: 42 },
+    "process missing": without("process"),
+    "process blank": { ...PROJECT, process: "   " },
+    "bed_type missing": without("bed_type"),
+    "bed_type null": { ...PROJECT, bed_type: null },
+    "bed_type an object": { ...PROJECT, bed_type: { name: "Textured PEI Plate" } },
+    "printer missing": without("printer"),
+    "filament missing": without("filament"),
+    "firm_infill_pct missing": without("firm_infill_pct"),
+    "firm_infill_pct undefined": { ...PROJECT, firm_infill_pct: undefined },
+    "firm_infill_pct fractional": { ...PROJECT, firm_infill_pct: 40.5 },
+    "firm_infill_pct negative": { ...PROJECT, firm_infill_pct: -10 },
+    "firm_infill_pct true": { ...PROJECT, firm_infill_pct: true },
+    "base_infill_pct missing": without("base_infill_pct"),
+    "base_infill_pct fractional": { ...PROJECT, base_infill_pct: 15.5 },
+    "base_infill_pct over 100": { ...PROJECT, base_infill_pct: 101 },
+    "base_infill_pct null": { ...PROJECT, base_infill_pct: null },
+    "base_infill_pct infinite": { ...PROJECT, base_infill_pct: Infinity },
+  };
+  for (const [what, tpu] of Object.entries(bad)) {
+    assert.deepEqual(tpuProjectState(tpu), { kind: "failed", error: "the studio's record of the TPU project can't be read" },
+      what);
+    const html = insoleDownloadsHtml(BASE, tpu, { preview: PREVIEW });
+    const { links, hint, hintHtml } = read(html);
+    assert.deepEqual(primary(links), [{ cls: "btn", href: `${BASE}insole.3mf`, text: "Plain 3MF (one infill)" }], what);
+    assert.ok(!html.includes("TPU project for Bambu Studio") && !html.includes("insole-tpu.3mf"), what);
+    assert.equal(hint, UNREADABLE, what);
+    assert.match(hintHtml, /color:var\(--warn\)/, what);
+  }
+});
+
+test("a whole record at the edges of what the studio writes is still the TPU project", () => {
+  for (const [firm, base, label] of [
+    [100, 15, "TPU project for Bambu Studio (firm arch zone)"],
+    [0, 0, "TPU project for Bambu Studio (firm arch zone)"],
+    [null, 100, "TPU project for Bambu Studio"],
+  ]) {
+    const tpu = { ...PROJECT, firm_infill_pct: firm, base_infill_pct: base };
+    assert.equal(tpuProjectState(tpu).kind, "present", JSON.stringify(tpu));
+    const { links } = read(insoleDownloadsHtml(BASE, tpu));
+    assert.deepEqual(primary(links).map((l) => l.text), [label]);
+  }
+});
+
+test("a record with an error is failed even when it also carries a project's fields", () => {
+  const tpu = { ...PROJECT, error: "the project was written but its check failed" };
+  assert.deepEqual(tpuProjectState(tpu), { kind: "failed", error: "the project was written but its check failed" });
+  const html = insoleDownloadsHtml(BASE, tpu);
+  assert.ok(!html.includes("insole-tpu.3mf"), html);
+});
+
 test("the studio's words are escaped: a hostile reason, printer or filament is shown as text, never as markup", () => {
   const hostile = `<img src=x onerror="alert(1)"> & 'quoted'`;
   const failed = insoleDownloadsHtml(BASE, { error: hostile });
