@@ -14,7 +14,7 @@ reconstructions are; mm, cm or m are detected. It writes:
 
 | File | What |
 |---|---|
-| `right-insole.3mf` | Open in Bambu Studio (or Orca, Prusa). Millimetres, one closed solid, already flat on the bed and centred; turned to the diagonal if it's too long to lie straight. Geometry only: you choose printer and filament settings. |
+| `right-insole.3mf` | Open in Bambu Studio (or Orca, Prusa). Millimetres, one closed solid, already flat on the bed and centred; turned to the diagonal if it's too long to lie straight. Geometry only: you choose printer and filament settings. One infill, no firm arch zone: only a Bambu project carries that (see *A Bambu Studio project with TPU settings* below). |
 | `right-insole.stl` | The same shape, for other tools. |
 | `right-insole-summary.html` | The clinician summary sheet (SAFETY.md requirement 1): device parameters (posting 0°), scan measurements, warnings, sign-off block, and SAFETY.md requirement 2 in full: the break-in schedule (walking only to day 14; sport only from day 15 after the clinician has signed, starting with a short, low-intensity session), the skin check's signs and the stop rule. Print it. |
 | `print-notes.txt` | Starting points for TPU. Untested on this design (that's Phase 5). Starts "SYNTHETIC TEST GEOMETRY" when made from synthetic geometry. |
@@ -227,6 +227,23 @@ settings are starting points, not yet checked on a printed insole. Use the
 profile folder of the Bambu Studio that will open the file, and
 `--app-version` no newer than that app.
 
+**From the studio.** *Make insole* also writes the insole's TPU project,
+`insole-tpu.3mf`, made the same way (`bambu.tpu_project`), with the firm arch
+zone as a modifier. Its id is kept in the insole's `insole.json` and in the
+capture's `capture.json`. The settings are the X1 Carbon 0.4 mm nozzle, Bambu
+TPU 95A HF and the Textured PEI Plate, with the TPU process above. They come
+from Bambu Studio's own profiles: by default those of the Bambu Studio in
+`/Applications` (`BambuStudio.app/Contents/Resources/profiles/BBL`), or the
+folder given with `footscan serve --bambu-profiles <BBL folder>`. As above,
+they are starting points, not checked on a printed insole. The card and the
+3D preview offer it as the main button, **TPU project for Bambu Studio (firm
+arch zone)**, beside **Plain 3MF (one infill)**: the plain file has no firm
+zone and prints at one infill throughout. An insole made before the studio
+wrote this project has none: its card offers the plain 3MF, with a hint to
+*Remake insole* to get one. If the profiles aren't found, or the project
+can't be made, the insole is still made and the card says
+`No TPU project: <why>`.
+
 Give it both insoles (`left.3mf right.3mf -o pair.3mf`) for one project with
 the left on plate 1 and the right on plate 2 (at most two). The project is
 always the `-o` file: it must be a new `.3mf` or an earlier project this made,
@@ -285,7 +302,9 @@ size and shape, but it can't see the sole (see the warning below).
 Scan with Footscan on the iPhone, send it to the studio,
 then in the studio's **Research library** press **Make insole** on that
 scan's card. It shows the size, the arch fill and any warnings, with
-buttons for the 3MF, the summary sheet, the print notes and an STL. The 3MF
+buttons for **TPU project for Bambu Studio (firm arch zone)** (the main one;
+see *From the studio* above), **Plain 3MF (one infill)**, the summary sheet,
+the print notes and an STL. The plain 3MF
 and STL download named by the scan, the foot and the insole's length
 (`<scan>-insole-left-261mm.3mf`), so a pair can't be mixed up; the length is
 the insole's own, and a slicer's box differs when the insole is turned on the
@@ -950,7 +969,8 @@ half of the midfoot, from `FIRM_ZONE_FROM` (22% of the foot's length, past
 the heel cup's middle) to the ball (`forefoot_from`), from the outline's
 middle line out over the inner edge, the arch wall included (`_firm_zone`).
 The insole 3MF carries that zone as a note (`footscan:firm_zone`), and
-`python -m footscan.bambu` turns it into a Bambu Studio modifier: a block
+`python -m footscan.bambu`, or the studio's *Make insole* (its **TPU project
+for Bambu Studio (firm arch zone)** download), turns it into a Bambu Studio modifier: a block
 straight up through the insole over the zone, with its own
 `sparse_infill_density`, so the slicer fills it denser and prints the rest
 at the project's 20%. Another slicer ignores the note and prints the insole

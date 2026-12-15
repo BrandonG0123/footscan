@@ -2,6 +2,7 @@
 past the outline's inner edge (insole._arch_wall, InsoleParams.arch_wall), with the bottom on the bed still the
 outline. SYNTHETIC feet only (tests/synth.py); no number here is from a person."""
 
+import html
 import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
@@ -359,8 +360,8 @@ def test_a_firm_zone_no_firmer_than_the_print_round_it_is_refused():
 
 def test_the_insole_3mf_declares_the_prefix_of_its_firm_zone_note_and_the_sheet_says_where_it_applies(made, tmp_path):
     """A 3MF metadata name with a prefix needs that prefix declared on the model (3MF core spec); a file without the
-    note is as before. The sheet says the zone is only in the Bambu project, so a plain-file print isn't signed off
-    as firm."""
+    note is as before. The sheet and the print notes say the zone is only in a Bambu project (the studio's TPU
+    project download or python -m footscan.bambu), so a plain-file print isn't signed off as firm."""
     walled, _, _ = made
     files = insole.write_outputs(walled, tmp_path, "right-insole", "test", synthetic=True)
     with zipfile.ZipFile(files["threemf"]) as z:
@@ -372,8 +373,15 @@ def test_the_insole_3mf_declares_the_prefix_of_its_firm_zone_note_and_the_sheet_
     with zipfile.ZipFile(plain) as z:
         assert "xmlns:footscan" not in z.read("3D/3dmodel.model").decode()
     sheet = insole.summary_html(walled, "test", synthetic=True)
-    assert "Only the Bambu project made by python -m footscan.bambu carries it" in sheet
+    assert html.escape("Only a Bambu project carries it: the studio's TPU project for Bambu Studio download, or the "
+                       "project made by python -m footscan.bambu from the command line. Printed from the plain .3mf "
+                       "or .stl, the insole is one infill throughout. Record below which was printed.") in sheet
     assert "inner heel cup rim" in sheet
+    notes = Path(files["notes"]).read_text()
+    assert "the studio's \"TPU project for Bambu Studio\" download" in notes
+    assert "python -m footscan.bambu" in notes
+    assert "Printed from the plain .3mf or .stl, the insole is one infill throughout." in notes
+    assert "inner heel cup rim for pressure marks" in notes
     assert "one uniform stiffness" not in sheet           # the sheet doesn't say both
     plain = insole.from_scan(synth.curved_foot("right", leg=False), "right",
                              insole.InsoleParams(surface="designed", target_length_mm=275.0, firm_infill_pct=0))

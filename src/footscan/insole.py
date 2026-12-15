@@ -1897,9 +1897,10 @@ def firm_text(r: dict) -> str:
     return (f"Firm arch zone: the inner half from {z['from_mm']} to {z['to_mm']} mm from the heel (the arch support, "
             f"its wall included, and the heel cup's inner rim where it runs into the arch) set to {z['infill_pct']}% "
             f"infill, the rest at the print's own ({FIRM_ABOVE_PCT}% in the Bambu project); the shape unchanged. Only "
-            "the Bambu project made by python -m footscan.bambu carries it: printed from the plain .3mf or .stl, the "
-            "insole is one infill throughout. Record below which was printed. Where it is used, it is firmer under "
-            "the arch than anywhere else: check the inner arch and the inner heel cup rim for pressure marks.")
+            "a Bambu project carries it: the studio's TPU project for Bambu Studio download, or the project made by "
+            "python -m footscan.bambu from the command line. Printed from the plain .3mf or .stl, the insole is one "
+            "infill throughout. Record below which was printed. Where it is used, it is firmer under the arch than "
+            "anywhere else: check the inner arch and the inner heel cup rim for pressure marks.")
 
 
 def firm_notes(r: dict) -> str:
@@ -1907,10 +1908,13 @@ def firm_notes(r: dict) -> str:
     z = r.get("firm_zone")
     if not z:
         return ""
-    return ("\nFirm arch zone. The Bambu project made from this file (python -m footscan.bambu) carries a modifier\n"
+    return ("\nFirm arch zone. Only a Bambu project carries it: the studio's \"TPU project for Bambu Studio\" download,\n"
+            "or the project python -m footscan.bambu makes from this file on the command line. It has a modifier\n"
             f"over the inner half from {z['from_mm']} to {z['to_mm']} mm from the heel: that part prints at "
             f"{z['infill_pct']}% infill,\n"
-            "the rest at the project's own. In another slicer, add a modifier there by hand, or it prints uniform.\n")
+            "the rest at the project's own. Printed from the plain .3mf or .stl, the insole is one infill throughout.\n"
+            "In another slicer, add a modifier there by hand, or it prints uniform. Record on the summary sheet which\n"
+            "was printed. Where it is used, check the inner arch and the inner heel cup rim for pressure marks.\n")
 
 
 def cover_notes(p: "InsoleParams", walled: bool = False) -> str:
