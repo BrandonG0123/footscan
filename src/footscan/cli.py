@@ -495,7 +495,7 @@ def cmd_serve(args) -> int:
                          daemon=True, name="review-packets").start()
     serve(args.host, args.port, args.https, args.public, data_dir=Path(args.data) if args.data else None,
           allow_indexing=True if args.allow_indexing else None, describe_with_claude=args.describe_with_claude,
-          check_scans_with_claude=args.check_scans_with_claude)
+          check_scans_with_claude=args.check_scans_with_claude, bambu_profiles=args.bambu_profiles)
     return 0
 
 
@@ -747,6 +747,9 @@ def main(argv=None) -> int:
                          "hidden from them (noindex). Without --public it isn't hidden anyway")
     sv.add_argument("--review", action="store_true",
                     help="also write a review packet (checks + pictures) for each new insole: footscan review")
+    sv.add_argument("--bambu-profiles", type=Path, metavar="folder",
+                    help="Bambu Studio's BBL profile folder for the TPU project; by default Bambu Studio's own "
+                         "in /Applications")
     sv.add_argument("--describe-with-claude", action="store_true",
                     help="Make shoe: send a typed description of a shoe to Anthropic's API to be read into settings "
                          "(the typed words only; needs `pip install anthropic` and ANTHROPIC_API_KEY). Without "
