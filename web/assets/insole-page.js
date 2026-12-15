@@ -4,6 +4,7 @@
 import { safetyNote } from "./break-in.js";
 import { MeshViewer } from "./mesh-viewer.js";
 import { rescanHtml } from "./insole-attention.js";
+import { insoleDownloadsHtml } from "./insole-downloads.js";
 import { answer, esc } from "./studio.js";
 import { mergeMeshes, parseViewerBin } from "./viewer-math.js";
 
@@ -116,12 +117,11 @@ async function init() {
       ${safetyNote("Not a medical device. No sport until a clinician has signed the summary sheet.",
         "A clinician here is a podiatrist, sports-medicine physician, physical therapist or certified athletic trainer. "
         + "First fit, no posting.")}
-      <p class="btn-row" style="margin:14px 0 0">
-        <a class="btn" href="${base}insole.3mf">3MF for Bambu Studio</a>
-        <a class="btn secondary" href="${base}summary.html" target="_blank" rel="noopener">Summary sheet</a>
-        <a class="btn secondary" href="${base}print-notes.txt" target="_blank" rel="noopener">Print notes</a>
-        <a class="btn secondary" href="${base}insole.stl">STL</a></p>
+      ${insoleDownloadsHtml(base, report.tpu_project, { remake: "library" })}
     </section>`;
+  // The downloads (the TPU project first, then the plain 3MF for Bambu Studio and the rest) come after the safety
+  // note, drawn by insole-downloads.js as on the library's card. tpu_project is taken from this insole.json alone:
+  // its id is the one the studio checks the download against, so this page never hands out another insole's project.
   try {
     viewer = new MeshViewer($("canvas"));
   } catch (err) {

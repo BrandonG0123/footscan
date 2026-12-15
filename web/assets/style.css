@@ -488,3 +488,7 @@ ol.howto.rail > li.lit::before { background: var(--brand); color: var(--brand-in
 .safety-note { margin: 14px 0 0; padding: 14px 16px; }
 .safety-note p { margin: 0 0 8px; }
 .safety-note .break-in { margin: 0; padding-left: 1.1em; display: grid; gap: 4px; }
+
+/* An insole's download row (insole-downloads.js), under that note: on a phone a long label ("TPU project for
+   Bambu Studio (firm arch zone)") wraps inside its button, centred, and the button never runs past the row. */
+.insole-downloads .btn { max-width: 100%; text-align: center; }
