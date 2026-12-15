@@ -126,11 +126,17 @@ always hidden from search engines (noindex): `--public --allow-indexing` is
 refused and the studio doesn't start.
 
 **First-fit insole (Phase 4, part 1):** *Make insole* in the studio turns a
-foot scan into a 3MF for the slicer plus a clinician summary sheet (see
-[docs/insole.md](docs/insole.md)). Its top is a smooth designed footbed
+foot scan into a clinician summary sheet and files to print (see
+[docs/insole.md](docs/insole.md)). The main download is **TPU project for
+Bambu Studio (firm arch zone)**: a Bambu Studio project made from Bambu
+Studio's own profiles (X1 Carbon 0.4 nozzle, Bambu TPU 95A HF, Textured PEI
+Plate). Its settings are starting points, not checked on a printed insole.
+**Plain 3MF (one infill)** is the shape alone, for any slicer; it prints at
+one infill throughout, with no firm arch zone. The insole's top is a smooth designed footbed
 (heel cup, arch support, flat forefoot) whose arch height and position are
-measured from the scanned sole, never standing above it; no posting or
-stiffness zones, which wait for the Phase 0 repeatability gate and the
+measured from the scanned sole, never standing above it; no posting. The
+only stiffness zone is the firm arch zone (the same shape, printed at a
+firmer infill); others wait for the Phase 0 repeatability gate and the
 Phase 5 material tests.
 
 **The studio's library and Status page.** Each imported 3D model's card shows
