@@ -85,6 +85,7 @@ import ssl
 import subprocess
 import threading
 import urllib.parse
+from contextlib import nullcontext
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -99,6 +100,7 @@ ROOT = Path(__file__).resolve().parents[2]
 WEB_DIR = ROOT / "web"
 PACKAGE_DIR = Path(__file__).resolve().parent  # the studio's own code, for "where in the code" on the Status page
 DATA_DIR = ROOT / "data"
+BAMBU_PROFILES = Path("/Applications/BambuStudio.app/Contents/Resources/profiles/BBL")
 
 # "object" is a scanner test: any object, no mat, no foot. It can't be scaled
 # to millimetres, so it never counts as foot measurement data.
@@ -622,11 +624,24 @@ def own_network(host: str) -> bool:
     return ip in ipaddress.ip_network("fc00::/7") or ip in ipaddress.ip_network("fe80::/10")
 
 
+def bambu_profiles_dir(explicit: Path | str | None = None) -> Path | None:
+    """Find Bambu Studio's BBL folder once when the studio starts."""
+    for candidate in (explicit, os.environ.get("FOOTSCAN_BAMBU_PROFILES"), BAMBU_PROFILES):
+        if candidate:
+            path = Path(candidate)
+            try:
+                if path.is_dir():
+                    return path
+            except OSError:  # an inaccessible folder can't supply presets
+                continue
+    return None
+
+
 def make_handler(web_dir: Path = WEB_DIR, data_dir: Path = DATA_DIR, local_check=is_loopback,
                  studio_key: str | None = None, secure_cookie: bool = False,
                  submissions_per_hour: int = SUBMISSIONS_PER_HOUR, allow_indexing: bool | None = None,
                  public: bool = False, cert_fingerprint: str | None = None, describe_with_claude: bool = False,
-                 second_look=None, tls: bool | None = None):
+                 second_look=None, tls: bool | None = None, bambu_profiles: Path | None = None):
     """``second_look``: None, or what looks at each sole scan that passes the studio's own checks
     (second_look.look where the studio was started with --check-scans-with-claude): see check_completeness.
     ``tls``: this server itself speaks HTTPS (default: as ``secure_cookie``). They differ under --public without
@@ -640,6 +655,7 @@ def make_handler(web_dir: Path = WEB_DIR, data_dir: Path = DATA_DIR, local_check
         allow_indexing = not public
     if tls is None:
         tls = secure_cookie
+    bambu_profiles = bambu_profiles_dir(bambu_profiles)
     runner = recon_jobs.ReconRunner()
     # This computer's Tailscale address, asked of the tailscale command at most once a minute: a stuck
     # tailscaled costs 3 s a try (on Windows up to 5 s more reading Tailscale's adapter), and each "Show the
@@ -1221,20 +1237,33 @@ def make_handler(web_dir: Path = WEB_DIR, data_dir: Path = DATA_DIR, local_check
                 name = rest[0]
                 if name not in INSOLE_FILES:
                     raise FileNotFoundError
-                dmeta = read_json(d / "capture.json")
-                if not insole_downloadable(d, dmeta):
-                    if not dmeta.get("insole"):
-                        raise FileNotFoundError  # none made yet
-                    # a rolled forefoot's words in their parts too, so the 3-D page shows them as the card does
-                    rescan = listed_capture(d, dmeta)["insole"].get("rescan")
-                    return self.send_json({"error": insole_unavailable(d, dmeta), **({"rescan": rescan} if rescan else {})},
-                                          HTTPStatus.CONFLICT)
-                f = out / name
-                if not f.is_file():
-                    raise FileNotFoundError
-                return self.send_file(f, INSOLE_FILES[name], headers={
-                    "Content-Disposition": f'attachment; filename="{insole_download_name(d, out, name)}"'}
-                    if not name.endswith(".html") else None)
+                version = query_param(self.path, "v", keep_blank_values=True) if name == "insole-tpu.3mf" else None
+                # A remake mustn't swap the project between checking its id and opening the file.
+                with capture_lock(d.name) if version is not None else nullcontext():
+                    dmeta = read_json(d / "capture.json")
+                    if not insole_downloadable(d, dmeta):
+                        if not dmeta.get("insole"):
+                            raise FileNotFoundError  # none made yet
+                        # a rolled forefoot's words in their parts too, so the 3-D page shows them as the card does
+                        rescan = listed_capture(d, dmeta)["insole"].get("rescan")
+                        return self.send_json({"error": insole_unavailable(d, dmeta),
+                                               **({"rescan": rescan} if rescan else {})}, HTTPStatus.CONFLICT)
+                    f = out / name
+                    if not f.is_file():
+                        raise FileNotFoundError
+                    if version is not None:
+                        try:
+                            current = read_json(out / "insole.json")["tpu_project"]["id"]
+                        except (OSError, ValueError, KeyError, TypeError):
+                            current = None
+                        if not current or version != current:
+                            return self.send_json({"error": "This insole was made again after this page was opened, "
+                                                            "so this project belongs to a newer insole. Reload the "
+                                                            "page to get the project and files that go together."},
+                                                  HTTPStatus.CONFLICT)
+                    return self.send_file(f, INSOLE_FILES[name], headers={
+                        "Content-Disposition": f'attachment; filename="{insole_download_name(d, out, name)}"'}
+                        if not name.endswith(".html") else None)
             if method == "POST" and not rest:
                 # One build per capture at a time (two studio tabs): the second waits for the first.
                 raw = self.read_body(MAX_JSON_BYTES) if int(self.headers.get("Content-Length") or 0) else b""
@@ -1275,7 +1304,8 @@ def make_handler(web_dir: Path = WEB_DIR, data_dir: Path = DATA_DIR, local_check
                     if build not in insole_mod_builds():
                         raise BadRequest(f"build is one of: {', '.join(insole_mod_builds())}")
                     result = make_insole(d, meta, length_mm=length, shoe=shoe, saved=saved,
-                                         foot_outline=bool(opts.get("foot_outline")), build=build)
+                                         foot_outline=bool(opts.get("foot_outline")), build=build,
+                                         bambu_profiles=bambu_profiles)
                     if (result.get("outline") == "generic" and not opts.get("generic") and not people.person_of(meta)
                             and (length is None or not (shoes_dir / shoes_mod.DEFAULT_FILE).is_file())):
                         # no outline was asked for (at most a length) and there was no default saved shoe: not a
@@ -2109,10 +2139,10 @@ def checkout_version(root: Path) -> dict | None:
     return dict(commit=commit[:7], branch=branch)
 
 
-def query_param(path: str, name: str) -> str | None:
+def query_param(path: str, name: str, *, keep_blank_values: bool = False) -> str | None:
     from urllib.parse import parse_qs, urlsplit
 
-    return (parse_qs(urlsplit(path).query).get(name) or [None])[0]
+    return (parse_qs(urlsplit(path).query, keep_blank_values=keep_blank_values).get(name) or [None])[0]
 
 
 def is_model_file(name: str) -> bool:
@@ -2142,7 +2172,7 @@ def import_mesh(src: Path, dst: Path) -> dict:
 
 
 UP_AXES = ("y", "z")
-INSOLE_FILES = {"insole.3mf": "model/3mf", "insole.stl": "model/stl",
+INSOLE_FILES = {"insole.3mf": "model/3mf", "insole-tpu.3mf": "model/3mf", "insole.stl": "model/stl",
                 "summary.html": "text/html; charset=utf-8", "print-notes.txt": "text/plain; charset=utf-8",
                 "insole.json": "application/json",
                 "insole-preview.bin": "application/octet-stream", "insole-preview-sole.bin": "application/octet-stream"}
@@ -2155,11 +2185,11 @@ def insole_download_name(capture: Path, out: Path, name: str) -> str:
     axis (a slicer's box differs when the insole is turned on the bed to fit). Without a readable report it is
     "<capture>-<file>", as before."""
     stem, _, ext = name.rpartition(".")
-    if stem == "insole" and ext in ("3mf", "stl"):
+    if name in ("insole.3mf", "insole-tpu.3mf", "insole.stl"):
         try:
             report = read_json(out / "insole.json")
             foot = {"left": "left", "right": "right"}[report["foot"]]
-            return f"{capture.name}-insole-{foot}-{round(float(report['length_mm']))}mm.{ext}"
+            return f"{capture.name}-{stem}-{foot}-{round(float(report['length_mm']))}mm.{ext}"
         except (OSError, ValueError, KeyError, TypeError, OverflowError):
             pass
     return f"{capture.name}-{name}"
@@ -2429,9 +2459,37 @@ def sole_scan_read_as_standing(folder: Path, meta: dict) -> str | None:
             "side: posting, which a first fit never has). Import the sole scan instead")
 
 
+def _write_tpu_project(tmp: Path, profiles: Path | None, firm_zone: dict | None) -> dict:
+    """Keep the plain insole even when its Bambu project can't be made or lost the firm arch zone."""
+    if profiles is None:
+        return dict(error="Bambu Studio's printer profiles weren't found on this computer, so no TPU project "
+                          "was written. Install Bambu Studio, or start the studio with --bambu-profiles and "
+                          "its profiles/BBL folder, then make the insole again.")
+
+    project = tmp / "insole-tpu.3mf"
+    try:
+        from . import bambu
+
+        info = bambu.tpu_project(tmp / "insole.3mf", project, profiles, printer="Bambu Lab X1 Carbon 0.4 nozzle",
+                                 process="0.20mm Standard @BBL X1C", filament="Bambu TPU 95A HF @BBL X1C",
+                                 bed_type="Textured PEI Plate")
+        firm = info["plates"][0]["firm_infill_pct"]
+        if firm_zone is not None and firm != firm_zone["infill_pct"]:
+            raise ValueError("the firm arch zone didn't reach the project")
+        base = int(bambu.TPU_INSOLE_PROCESS["sparse_infill_density"].removesuffix("%"))
+        return dict(file=project.name, id=secrets.token_hex(8), printer=info["printer"], process=info["process"],
+                    filament=info["filament"], bed_type=info["bed_type"], firm_infill_pct=firm, base_infill_pct=base)
+    except Exception as e:  # noqa: BLE001 - a bad preset or a failed write mustn't cost the plain insole
+        project.unlink(missing_ok=True)  # a partial project must never be offered for download
+        reason = " ".join(str(e).split()).rstrip(".") or "the project could not be created"
+        if isinstance(e, KeyError):
+            reason = f"missing preset setting {reason}"
+        return dict(error=f"No TPU project was written: {reason}.")
+
+
 def make_insole(folder: Path, meta: dict, length_mm: float | None = None, shoe: Path | None = None,
                 saved: tuple[str, dict, str | None] | None = None, foot_outline: bool = False,
-                build: str = STUDIO_BUILD) -> dict:
+                build: str = STUDIO_BUILD, bambu_profiles: Path | None = None) -> dict:
     """First-fit insole for a foot capture: an imported model (iPhone app) or a footscan reconstruction.
 
     With none of the below, the outline is the generic insole outline (insole.generic_outline), sized from the
@@ -2442,6 +2500,7 @@ def make_insole(folder: Path, meta: dict, length_mm: float | None = None, shoe: 
     foot (recon/shoe.py). Not with ``length_mm``.
     ``saved``: (id, saved shoe, stamp) from <data>/shoes (footscan/shoes.py): the same, from the outline kept for
     that shoe model and size. Not with the others.
+    ``bambu_profiles``: the BBL folder found at startup, or None if unavailable.
     Files go to <capture>/insole/. Returns a short report (or {"error": ...}).
     """
     import shutil
@@ -2506,6 +2565,12 @@ def make_insole(folder: Path, meta: dict, length_mm: float | None = None, shoe: 
     try:
         insole_mod.write_outputs(ins, tmp, "insole", f"{meta.get('capture_id', folder.name)}, {source}")
         (tmp / "insole-summary.html").rename(tmp / "summary.html")  # fixed names, so the studio can link them
+        # The report and the project it identifies must change together, even before capture.json is saved.
+        report = read_json(tmp / "insole.json")
+        tpu_project = _write_tpu_project(tmp, bambu_profiles, report.get("firm_zone"))
+        report["tpu_project"] = tpu_project
+        write_json(tmp / "insole.json", report)
+        files = sorted(name for name in INSOLE_FILES if (tmp / name).is_file())
         old = folder / f"insole.old-{secrets.token_hex(4)}"
         if out.exists():
             atomic.replace(out, old)  # tried again while a download has a file in it open (Windows)
@@ -2520,7 +2585,8 @@ def make_insole(folder: Path, meta: dict, length_mm: float | None = None, shoe: 
     r = ins.report
     return dict(made=now_iso(), foot=foot, length_mm=r["length_mm"], width_mm=r["width_mm"], height_mm=r["height_mm"],
                 max_fill_mm=r["max_fill_mm"], foot_max_fill_mm=r["foot_max_fill_mm"], sole=r["sole"], bed=r["bed_fit"], warnings=r["warnings"],
-                files=sorted(INSOLE_FILES), source=stamp, prep=foot_prep.prep_version(meta.get("scan_kind")), shoe_length_mm=length_mm,
+                files=files, tpu_project=tpu_project, source=stamp, prep=foot_prep.prep_version(meta.get("scan_kind")),
+                shoe_length_mm=length_mm,
                 surface=r["surface"], build=build, stack=r["stack"],
                 # which outline was asked for, so the studio shows the same choice after a reload: a saved shoe,
                 # a shoe's-insole scan, or the foot's own (lengthened or not)
@@ -3124,7 +3190,8 @@ PUBLIC_INDEXING_REFUSED = ("--allow-indexing can't be used with --public: the pu
 
 def serve(host: str = "127.0.0.1", port: int = 8765, https: bool = False, public: bool = False,
           data_dir: Path | None = None, allow_indexing: bool | None = None,
-          describe_with_claude: bool = False, check_scans_with_claude: bool = False) -> None:
+          describe_with_claude: bool = False, check_scans_with_claude: bool = False,
+          bambu_profiles: Path | None = None) -> None:
     """Run the site. ``public``: reachable from the internet through a tunnel or
     proxy, so nothing is trusted for being "local" and only the studio key
     opens the studio, and search engines are kept out (``allow_indexing`` True
@@ -3164,7 +3231,7 @@ def serve(host: str = "127.0.0.1", port: int = 8765, https: bool = False, public
     handler = make_handler(data_dir=(data_dir or DATA_DIR).resolve(), studio_key=studio_key,
                            secure_cookie=https or public, local_check=never_local if public else is_loopback,
                            allow_indexing=allow_indexing, public=public, cert_fingerprint=cert_fp,
-                           describe_with_claude=describe_with_claude,
+                           describe_with_claude=describe_with_claude, bambu_profiles=bambu_profiles,
                            second_look=_second_look_by_claude if check_scans_with_claude else None, tls=https)
     ctx = None
     if https:
