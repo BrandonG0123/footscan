@@ -263,25 +263,24 @@ struct OnboardingView: View {
                     .frame(width: 64)
                     .accessibilityLabel("Back")
             }
-            if page == .camera && camera == .notDetermined {
-                Button("Allow the camera") { askCamera() }
-                    .buttonStyle(PrimaryButtonStyle())
-            } else {
-                Button(nextTitle) { next() }
-                    .buttonStyle(PrimaryButtonStyle())
-                    .disabled(page == .safety && acks.count < Self.acknowledgments.count)
+            Button(nextTitle) {
+                if page == .camera && Self.cameraStep(camera) == .ask { askCamera() } else { next() }
             }
-        }
-        .overlay(alignment: .top) {
-            if page == .camera && camera == .notDetermined {
-                Button("Not now") { next() }
-                    .font(.subheadline.weight(.semibold))
-                    .offset(y: -34)
-            }
+            .buttonStyle(PrimaryButtonStyle())
+            .disabled(page == .safety && acks.count < Self.acknowledgments.count)
         }
     }
 
-    /// Ask once; if allowed, carry straight on.
+    /// What the camera page's one button ("Continue") does. Before iOS has asked, it shows iOS's own camera prompt,
+    /// where the person says yes or no. There is no "Not now" past it: App Review (guideline 5.1.1(iv)) turns away
+    /// a page shown before the system prompt that lets the person skip the prompt or nudges the answer, so this page
+    /// only explains and leads on. Once iOS has asked, whatever the answer, it moves on to the next page.
+    enum CameraStep: Equatable { case ask, moveOn }
+    static func cameraStep(_ status: AVAuthorizationStatus) -> CameraStep {
+        status == .notDetermined ? .ask : .moveOn
+    }
+
+    /// Ask once; if allowed, carry straight on. If not, the page stays to say where to turn it on, and Continue moves on.
     private func askCamera() {
         AVCaptureDevice.requestAccess(for: .video) { granted in
             Task { @MainActor in

@@ -114,7 +114,7 @@ struct HomeView: View {
     @State private var deleting: Scan?
     /// The scan started building or sending while Delete was being confirmed: it wasn't deleted, and the person is told.
     @State private var deleteRefused = false
-    /// The camera is off for this app (the intro's "Not now", or turned off in Settings): say so, with the way to
+    /// The camera is off for this app (said no at iOS's prompt, or turned off in Settings): say so, with the way to
     /// turn it on, instead of opening a capture that can't see.
     @State private var cameraOff: CameraAccess?
     /// iOS is asking whether Footscan may use the camera: the Scan button waits for the answer.
@@ -537,7 +537,7 @@ struct HomeView: View {
             UINotificationFeedbackGenerator().notificationOccurred(.warning)
             return
         default:
-            // never asked (the intro's "Not now"): iOS asks now, and the scan starts if it's allowed and nothing else
+            // never asked (iOS's camera permissions were reset, or the intro was left another way): iOS asks now, and the scan starts if it's allowed and nothing else
             // was started or chosen meanwhile
             guard !askingCamera else { return }
             askingCamera = true

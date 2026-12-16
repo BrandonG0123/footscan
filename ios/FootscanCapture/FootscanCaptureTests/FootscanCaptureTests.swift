@@ -1307,6 +1307,22 @@ struct Ring {
 
 // MARK: - the scale reading
 
+// MARK: - the intro's camera page
+
+// App Review 5.1.1(iv): a page before iOS's permission prompt may only lead to it. Its one button asks while iOS
+// hasn't asked yet (there is no "Not now" round the prompt), and moves on once it has, whatever the answer.
+@Suite("The intro's camera page")
+struct IntroCameraPage {
+    @Test func beforeIOSHasAskedTheButtonShowsTheSystemPrompt() {
+        #expect(OnboardingView.cameraStep(.notDetermined) == .ask)
+    }
+
+    @Test(arguments: [AVAuthorizationStatus.authorized, .denied, .restricted])
+    func onceIOSHasAskedTheButtonMovesOnWhateverTheAnswer(_ status: AVAuthorizationStatus) {
+        #expect(OnboardingView.cameraStep(status) == .moveOn)
+    }
+}
+
 // MARK: - the safety points
 
 @Suite("The safety points the person ticks")
