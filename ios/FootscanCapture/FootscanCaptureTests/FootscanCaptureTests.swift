@@ -1309,17 +1309,29 @@ struct Ring {
 
 // MARK: - the intro's camera page
 
-// App Review 5.1.1(iv): a page before iOS's permission prompt may only lead to it. Its one button asks while iOS
-// hasn't asked yet (there is no "Not now" round the prompt), and moves on once it has, whatever the answer.
+// App Review 5.1.1(iv): a page before iOS's permission prompt may only lead to it. Going forward from the camera page
+// (Continue, or a swipe: both call goForward) asks while iOS hasn't asked yet, and Back is gone until it has.
 @Suite("The intro's camera page")
 struct IntroCameraPage {
-    @Test func beforeIOSHasAskedTheButtonShowsTheSystemPrompt() {
-        #expect(OnboardingView.cameraStep(.notDetermined) == .ask)
+    @Test func beforeIOSHasAskedGoingForwardShowsTheSystemPrompt() {
+        #expect(OnboardingView.forwardStep(from: .camera, camera: .notDetermined) == .ask)
     }
 
     @Test(arguments: [AVAuthorizationStatus.authorized, .denied, .restricted])
-    func onceIOSHasAskedTheButtonMovesOnWhateverTheAnswer(_ status: AVAuthorizationStatus) {
-        #expect(OnboardingView.cameraStep(status) == .moveOn)
+    func onceIOSHasAskedGoingForwardMovesOnWhateverTheAnswer(_ status: AVAuthorizationStatus) {
+        #expect(OnboardingView.forwardStep(from: .camera, camera: status) == .moveOn)
+    }
+
+    @Test(arguments: [OnboardingView.Page.welcome, .safety, .howTo, .studio])
+    func otherPagesNeverAsk(_ page: OnboardingView.Page) {
+        #expect(OnboardingView.forwardStep(from: page, camera: .notDetermined) == .moveOn)
+    }
+
+    @Test func theCameraPageCantBeLeftBackwardsBeforeIOSHasAsked() {
+        #expect(!OnboardingView.canGoBack(from: .camera, camera: .notDetermined))
+        #expect(OnboardingView.canGoBack(from: .camera, camera: .denied))
+        #expect(OnboardingView.canGoBack(from: .studio, camera: .notDetermined))
+        #expect(!OnboardingView.canGoBack(from: .welcome, camera: .authorized))
     }
 }
 
