@@ -36,6 +36,13 @@ Flat (the insole's bottom is already at z = 0), centred, straight if it fits,
 otherwise turned to the angle that leaves the most room to the bed edges and
 to the printer's no-print corner (``bed_exclude_area``, the front-left corner
 an X1/P1 uses for its nozzle wipe and flow check). Nothing is scaled.
+
+Two firmnesses of one piece
+---------------------------
+Use ``--firmness-pair A,B`` to compare how the arch feels at two infills.
+The same arch trial or whole insole goes on both plates, softer first.
+Only the infill inside the arch zone changes. Nothing about the shape changes.
+A zero leaves the whole piece at the project's usual infill.
 """
 from __future__ import annotations
 
@@ -271,7 +278,7 @@ def place_on_bed(vertices, printable_area, bed_exclude_area=(), clearance: float
 # ---------------------------------------------------------------------------
 # the file
 # ---------------------------------------------------------------------------
-from .insole import THREEMF_CORE as _CORE  # noqa: E402 - the one 3MF core namespace
+from .insole import FIRM_ABOVE_PCT, THREEMF_CORE as _CORE  # noqa: E402
 _PROD = "http://schemas.microsoft.com/3dmanufacturing/production/2015/06"
 _BBS = "http://schemas.bambulab.com/package/2021"
 _REL_MODEL = "http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"
@@ -486,14 +493,14 @@ def _firm(zone):
     import shapely
 
     poly, pct = zone.get("polygon"), zone.get("infill_pct")
-    if isinstance(pct, bool) or not isinstance(pct, (int, float)) or not np.isfinite(pct) or pct != int(pct):
+    if isinstance(pct, bool) or not isinstance(pct, (int, float)) or not 0 < pct <= 100 or pct != int(pct):
         return None                                  # a whole percentage, not rounded from something else
     pct = int(pct)
     try:
         pts = np.asarray(poly, float)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
-    if pts.ndim != 2 or pts.shape[1] != 2 or len(pts) < 3 or not np.isfinite(pts).all() or not 0 < pct <= 100:
+    if pts.ndim != 2 or pts.shape[1] != 2 or len(pts) < 3 or not np.isfinite(pts).all():
         return None
     shape = shapely.Polygon(pts)
     if not shape.is_valid or shape.area <= 0:        # crossing itself, or flat: no block to fill
@@ -501,7 +508,16 @@ def _firm(zone):
     return dict(polygon=pts.tolist(), infill_pct=pct)
 
 
-def _load_insole(mesh_path: Path):
+def _insole_report(mesh_path: Path) -> dict:
+    """The JSON beside the mesh, if there is one."""
+    try:
+        report = json.loads(mesh_path.with_suffix(".json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return report if isinstance(report, dict) else {}
+
+
+def _load_insole(mesh_path: Path, *, stl_report: dict | None = None):
     """An insole file -> (vertices, faces, name, notes, firm zone or None). A 3MF must be the plain one ``footscan insole``
     writes: one object with its own mesh, placed by a turn about z (no mirror, no scale). Any other 3MF
     (a Bambu project, several objects) is refused, since reading only its vertices would be wrong."""
@@ -535,18 +551,12 @@ def _load_insole(mesh_path: Path):
     m = trimesh.load(mesh_path, force="mesh")
     # an STL has no notes; footscan insole writes <name>.json beside it, which says which foot and whether
     # the shape is synthetic test geometry (labelled so in the project, as the 3MF is)
-    notes, name = "", mesh_path.stem
-    try:
-        report = json.loads(mesh_path.with_suffix(".json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        report = {}
-    if isinstance(report, dict):
-        tag = "SYNTHETIC TEST GEOMETRY, not a foot. " if report.get("synthetic") else ""
-        foot = report.get("foot") if report.get("foot") in ("left", "right") else None
-        notes = tag + (f"Footscan first-fit insole ({foot} foot)." if foot else "")
-        name = tag + name
-    zone = report.get("firm_zone") if isinstance(report, dict) else None
-    return np.asarray(m.vertices), np.asarray(m.faces), name, notes.strip(), _firm(zone)
+    report = _insole_report(mesh_path) if stl_report is None else stl_report
+    tag = "SYNTHETIC TEST GEOMETRY, not a foot. " if report.get("synthetic") else ""
+    foot = report.get("foot") if report.get("foot") in ("left", "right") else None
+    notes = tag + (f"Footscan first-fit insole ({foot} foot)." if foot else "")
+    zone = _firm(report.get("firm_zone"))
+    return np.asarray(m.vertices), np.asarray(m.faces), tag + mesh_path.stem, notes.strip(), zone
 
 
 def check_output(out: Path, inputs) -> None:
@@ -579,6 +589,20 @@ def check_output(out: Path, inputs) -> None:
                              f"project")
 
 
+def _project_report(parts, out, cfg, filament_changes):
+    plates = []
+    for number, part in enumerate(parts, 1):
+        V, placement, firm = part["vertices"], part["placement"], part["firm"]
+        size = V.max(0) - V.min(0)
+        plates.append(dict(name=part["name"], plate=number, length_mm=round(float(size.max()), 1),
+                           size_mm=[round(float(x), 1) for x in size], angle_deg=placement["angle_deg"],
+                           room_mm=placement["room_mm"], firm_infill_pct=firm["infill_pct"] if firm else None))
+    return dict(path=str(out), plates=plates, printer=cfg["printer_settings_id"], process=cfg["print_settings_id"],
+                filament=cfg["filament_settings_id"][0], bed_type=cfg["curr_bed_type"],
+                changed=sorted(TPU_INSOLE_PROCESS), filament_changed=filament_changes or {},
+                **{k: plates[0][k] for k in ("length_mm", "size_mm", "angle_deg", "room_mm")})
+
+
 def tpu_project(mesh_paths, out: Path, profiles: Path, *, printer: str, process: str, filament: str,
                 bed_type: str, filament_changes: dict[str, str] | None = None,
                 app_version: str = DEFAULT_APP_VERSION) -> dict:
@@ -593,15 +617,11 @@ def tpu_project(mesh_paths, out: Path, profiles: Path, *, printer: str, process:
     check_output(out, mesh_paths)
     cfg = project_config(profiles, printer, process, filament, bed_type=bed_type,
                          filament_changes=filament_changes, app_version=app_version)
-    parts, report, descriptions, feet = [], [], [], []
+    parts, descriptions, feet = [], [], []
     for mp in mesh_paths:
         V, F, name, description, firm = _load_insole(mp)
         placement = place_on_bed(V, cfg["printable_area"], cfg.get("bed_exclude_area") or [])
         parts.append(dict(vertices=V, faces=F, name=name, placement=placement, firm=firm))
-        size = V.max(0) - V.min(0)
-        report.append(dict(name=name, plate=len(parts), length_mm=round(float(size.max()), 1),
-                           size_mm=[round(float(x), 1) for x in size], angle_deg=placement["angle_deg"],
-                           room_mm=placement["room_mm"], firm_infill_pct=firm["infill_pct"] if firm else None))
         if description and description not in descriptions:
             descriptions.append(description)
         feet.append(m.group(1) if (m := re.search(r"\((left|right) foot\)", description)) else None)
@@ -612,10 +632,75 @@ def tpu_project(mesh_paths, out: Path, profiles: Path, *, printer: str, process:
     # otherwise lose the break-in and clinician lines (docs/SAFETY.md)
     if not any(SAFETY_NOTE in d for d in descriptions):  # e.g. from an STL, which has no notes
         descriptions.append(SAFETY_NOTE)
+    report = _project_report(parts, out, cfg, filament_changes)
     write_project(parts, out, cfg, title=title, description=" ".join(descriptions))
-    return dict(path=str(out), plates=report, printer=printer, process=process, filament=filament,
-                bed_type=bed_type, changed=sorted(TPU_INSOLE_PROCESS), filament_changed=filament_changes or {},
-                **{k: report[0][k] for k in ("length_mm", "size_mm", "angle_deg", "room_mm")})
+    return report
+
+
+_PAIR_RULE = (f"--firmness-pair needs two different whole numbers, each 0 or above {FIRM_ABOVE_PCT} "
+              "and at most 100 (for example 60,100)")
+
+
+def _pair_infills(infills) -> list[int]:
+    try:
+        a, b = infills
+    except (TypeError, ValueError):
+        raise ValueError(_PAIR_RULE) from None
+    for pct in (a, b):
+        if (isinstance(pct, bool) or not isinstance(pct, (int, float))
+                or not (pct == 0 or FIRM_ABOVE_PCT < pct <= 100) or pct != int(pct)):
+            raise ValueError(_PAIR_RULE)
+    if a == b:
+        raise ValueError(_PAIR_RULE)
+    return sorted((int(a), int(b)))
+
+
+def firmness_pair(mesh_path: Path, out: Path, profiles: Path, *, infills, printer: str, process: str, filament: str,
+                  bed_type: str, filament_changes: dict[str, str] | None = None,
+                  app_version: str = DEFAULT_APP_VERSION) -> dict:
+    """Print the same piece twice. Keep its arch outline and change only the infill inside it.
+
+    A zero leaves off the modifier, so the arch prints like the rest of the piece.
+    """
+    infills = _pair_infills(infills)
+    mesh_path = Path(mesh_path)
+    check_output(out, [mesh_path])
+    report = _insole_report(mesh_path)
+    V, F, name, notes, firm = _load_insole(mesh_path, stl_report=report)
+    if firm is None:
+        raise ValueError("No readable firm zone. Make the piece again without --firm-infill 0 "
+                         "so the file includes the arch zone's outline.")
+    # A whole insole's report can include its trial's measurements under the same key.
+    is_3mf = mesh_path.suffix.lower() == ".3mf"
+    trial = report.get("arch_trial") is True or (is_3mf and "arch trial" in name.lower())
+    if trial and not is_3mf:
+        notes = notes.replace("first-fit insole", "arch trial")
+
+    cfg = project_config(profiles, printer, process, filament, bed_type=bed_type,
+                         filament_changes=filament_changes, app_version=app_version)
+    placement = place_on_bed(V, cfg["printable_area"], cfg.get("bed_exclude_area") or [])
+    base = TPU_INSOLE_PROCESS["sparse_infill_density"]
+    parts = []
+    for pct in infills:
+        label = f"arch zone {pct}% infill" if pct else f"one infill ({base} everywhere)"
+        zone = dict(firm, infill_pct=pct) if pct else None
+        parts.append(dict(vertices=V, faces=F, name=f"{name}, {label}", placement=placement, firm=zone))
+
+    lines = [notes] if notes else []
+    if SAFETY_NOTE not in notes:
+        lines.append(SAFETY_NOTE)
+    first = f"{infills[0]}%" if infills[0] else f"{base} everywhere"
+    lines.append(f"Two prints of the same piece for the same foot. Only the arch zone's infill changes "
+                 f"(plate 1 at {first}, plate 2 at {infills[1]}%). They look identical, so mark each one's "
+                 "underside with its infill as it comes off the plate.")
+    if trial:
+        lines.append("Test piece only. Press the arch with a thumb. Never stand or walk on it.")
+    else:
+        lines.append("Stand on each in turn, in the shoe, for a few minutes only. "
+                     "Don't wear one on each foot as a pair.")
+    info = _project_report(parts, out, cfg, filament_changes)
+    write_project(parts, out, cfg, title=f"{name}, two arch firmnesses", description="\n".join(lines))
+    return dict(info, infills=infills, arch_trial=trial)
 
 
 def main(argv=None) -> int:
@@ -634,6 +719,9 @@ def main(argv=None) -> int:
     ap.add_argument("--process", default="0.20mm Standard @BBL X1C")
     ap.add_argument("--filament", default="Bambu TPU 95A HF @BBL X1C")
     ap.add_argument("--bed-type", default="Textured PEI Plate", choices=BED_TYPES)
+    ap.add_argument("--firmness-pair", metavar="A,B",
+                    help="print one arch trial or insole twice, softer first (e.g. 60,100 or 0,100 for one "
+                         "infill everywhere on the first plate)")
     ap.add_argument("--max-flow", type=float, default=None,
                     help=f"filament max volumetric speed (mm^3/s), lower for a slower spool "
                          f"(more than 0, at most {MAX_FLOW_LIMIT:g})")
@@ -643,9 +731,18 @@ def main(argv=None) -> int:
     if a.max_flow is not None and not 0 < a.max_flow <= MAX_FLOW_LIMIT:
         ap.error(f"--max-flow must be more than 0 and at most {MAX_FLOW_LIMIT:g} mm^3/s, not {a.max_flow:g}")
     fil = {"filament_max_volumetric_speed": f"{a.max_flow:g}"} if a.max_flow is not None else None
-    try:  # tpu_project's refusals (file count, output, presets, the bed) are one-line errors, not tracebacks
-        info = tpu_project(a.files, a.output, a.profiles, printer=a.printer, process=a.process, filament=a.filament,
-                           bed_type=a.bed_type, filament_changes=fil, app_version=a.app_version)
+    settings = dict(printer=a.printer, process=a.process, filament=a.filament, bed_type=a.bed_type,
+                    filament_changes=fil, app_version=a.app_version)
+    try:  # refusals (file count, output, presets, the bed) are one-line errors, not tracebacks
+        if a.firmness_pair is None:
+            info = tpu_project(a.files, a.output, a.profiles, **settings)
+        else:
+            if len(a.files) != 1:
+                ap.error("--firmness-pair needs exactly one file, an arch trial or a whole insole")
+            values = a.firmness_pair.split(",")
+            if len(values) != 2 or not all(v.strip().isdecimal() for v in values):
+                ap.error(_PAIR_RULE)
+            info = firmness_pair(a.files[0], a.output, a.profiles, infills=list(map(int, values)), **settings)
     except (ValueError, FileNotFoundError) as e:
         ap.error(str(e))
     except KeyError as e:
