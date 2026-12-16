@@ -292,10 +292,19 @@ def test_the_top_stays_close_under_the_arch_where_its_inner_border_rises_steeply
     assert float((S["sole"] - S["fill"])[steep].max()) <= 0.6
 
 
-def test_the_arch_walls_rim_reaches_the_foots_scanned_edge_and_no_further_than_its_margin(made):
+@pytest.fixture(scope="module")
+def wide():
+    """The curved foot, designed, its arch wall let reach 16 mm past the outline (as before 16 Dec 2026): far enough
+    that the foot's edge, not the reach, ends it."""
+    return insole.from_scan(synth.curved_foot("right", leg=False), "right",
+                            insole.InsoleParams(surface="designed", target_length_mm=275.0, arch_wall_reach_mm=16.0))
+
+
+def test_the_arch_walls_rim_reaches_the_foots_scanned_edge_and_no_further_than_its_margin(wide):
     """The wall stopped 1.5-3 mm inside the foot's edge (SYNTHETIC curved foot), so its rounded rim, and the arch's
-    highest part, were left without support: it now reaches the edge, at most ARCH_WALL_PAST_FOOT_MM past it."""
-    walled, _, _ = made
+    highest part, were left without support: it now reaches the edge, at most ARCH_WALL_PAST_FOOT_MM past it, where
+    its reach (arch_wall_reach_mm) lets it get that far."""
+    walled = wide
     S = walled.surface
     xs, ys = S["xs"], S["ys"]
     x0, x1 = walled.report["base_taper_x_mm"]
@@ -743,3 +752,41 @@ def test_the_sheets_ball_line_without_a_side_to_report_gives_the_raised_cap_and_
     assert f"back down to {p.forefoot_cap_mm:g} mm by 88%" in line
     flat = insole.ball_row({}, insole.InsoleParams(surface="designed", forefoot_sides_mm=None))
     assert "no more than 3 mm above the base from 72%" in flat and "back down" not in flat
+
+
+def _furthest_past_the_outline(ins):
+    """How far the insole reaches past its outline, seen from above (mm): the arch wall's bump."""
+    V = np.asarray(ins.mesh.vertices)
+    return float(shapely.distance(ins.surface["outline"], shapely.points(V[:, 0], V[:, 1])).max())
+
+
+def test_seen_from_above_the_arch_wall_reaches_no_further_past_the_outline_than_asked(made, wide):
+    """From the top the insole keeps a shoe's shape: by default (8 mm, the owner's 16 Dec 2026 ask) the arch wall's
+    bump stands no further past the outline than that; 16, as before, lets it follow the curved foot's arch further
+    out (SYNTHETIC: about 11 mm)."""
+    walled, _, _ = made
+    assert insole.InsoleParams().arch_wall_reach_mm == 8.0
+    assert walled.report["arch_wall"]["reach_mm"] <= 8.0
+    assert _furthest_past_the_outline(walled) <= 8.0 + 0.05
+    assert _furthest_past_the_outline(wide) > 8.0 + 2.0
+    assert wide.report["arch_fill"]["off_table_mm"] > walled.report["arch_fill"]["off_table_mm"]
+
+
+def test_footscan_insole_arch_wall_reach_sets_how_far_the_wall_reaches_and_refuses_none(tmp_path, capsys):
+    import json
+
+    from footscan import cli
+
+    foot = tmp_path / "foot.stl"
+    synth.curved_foot("right", leg=False).export(foot)
+    reach = {}
+    for name, extra in (("default", []), ("wide", ["--arch-wall-reach", "16"])):
+        out = tmp_path / name
+        assert cli.main(["insole", str(foot), "--foot", "right", "-o", str(out), "--length", "275",
+                         "--surface", "designed", *extra]) == 0
+        reach[name] = json.loads((out / "right-insole.json").read_text())["arch_wall"]["reach_mm"]
+    assert reach["default"] <= 8.0 < reach["wide"] - 2.0
+    capsys.readouterr()
+    assert cli.main(["insole", str(foot), "--foot", "right", "-o", str(tmp_path / "none"), "--length", "275",
+                     "--surface", "designed", "--arch-wall-reach", "0"]) == 1
+    assert "--no-arch-wall for none" in capsys.readouterr().err
