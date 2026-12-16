@@ -17,6 +17,8 @@ struct OnboardingView: View {
     @State private var acks = Set<Int>()
     @State private var camera = AVCaptureDevice.authorizationStatus(for: .video)
     @State private var showStudio = false
+    /// iOS's camera prompt is up: a second Continue or swipe waits for its answer instead of asking again.
+    @State private var askingCamera = false
     /// The full break-in under the break-in point: open from the start, so nobody ticks and agrees without the
     /// day-by-day schedule, the skin check and the stop rule in front of them; it can be closed.
     @State private var breakInOpen = true
@@ -59,7 +61,7 @@ struct OnboardingView: View {
             .frame(maxHeight: .infinity)
             .clipped()
             .gesture(DragGesture(minimumDistance: 30).onEnded { g in
-                if g.translation.width < -60 { next() } else if g.translation.width > 60 { back() }
+                if g.translation.width < -60 { goForward() } else if g.translation.width > 60 { back() }
             })
             controls
                 .padding(.horizontal, 24).padding(.bottom, 16)
@@ -219,7 +221,7 @@ struct OnboardingView: View {
                 }
             }
             .card()
-            if camera == .denied || camera == .restricted {
+            if camera == .denied {
                 Button("Open Settings") {
                     if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
                 }
@@ -257,34 +259,46 @@ struct OnboardingView: View {
 
     private var controls: some View {
         HStack(spacing: 12) {
-            if page != .welcome {
+            if Self.canGoBack(from: page, camera: camera) {
                 Button { back() } label: { Image(systemName: "chevron.left").font(.headline) }
                     .buttonStyle(SecondaryButtonStyle())
                     .frame(width: 64)
                     .accessibilityLabel("Back")
             }
-            if page == .camera && camera == .notDetermined {
-                Button("Allow the camera") { askCamera() }
-                    .buttonStyle(PrimaryButtonStyle())
-            } else {
-                Button(nextTitle) { next() }
-                    .buttonStyle(PrimaryButtonStyle())
-                    .disabled(page == .safety && acks.count < Self.acknowledgments.count)
-            }
-        }
-        .overlay(alignment: .top) {
-            if page == .camera && camera == .notDetermined {
-                Button("Not now") { next() }
-                    .font(.subheadline.weight(.semibold))
-                    .offset(y: -34)
-            }
+            Button(nextTitle) { goForward() }
+            .buttonStyle(PrimaryButtonStyle())
+            .disabled(page == .safety && acks.count < Self.acknowledgments.count)
         }
     }
 
-    /// Ask once; if allowed, carry straight on.
+    /// Going forward, by Continue or by a swipe: on the camera page before iOS has asked, it shows iOS's own camera
+    /// prompt, where the person says yes or no; everywhere else it moves on. App Review (guideline 5.1.1(iv), and
+    /// Apple's privacy guidance) turns away a page shown before the system prompt that can be left without seeing
+    /// the prompt, so there is no "Not now", a swipe asks just as Continue does, and Back is gone from that page
+    /// until iOS has asked (``canGoBack(from:camera:)``). Once iOS has asked, whatever the answer, it moves on.
+    enum CameraStep: Equatable { case ask, moveOn }
+    static func forwardStep(from page: Page, camera status: AVAuthorizationStatus) -> CameraStep {
+        page == .camera && status == .notDetermined ? .ask : .moveOn
+    }
+
+    /// Back (the button, or a swipe the other way): not from the first page, and not from the camera page while it
+    /// stands before iOS's prompt, which may only lead to the prompt.
+    static func canGoBack(from page: Page, camera status: AVAuthorizationStatus) -> Bool {
+        page != .welcome && forwardStep(from: page, camera: status) == .moveOn
+    }
+
+    private func goForward() {
+        guard Self.forwardStep(from: page, camera: camera) == .ask else { next(); return }
+        askCamera()
+    }
+
+    /// Ask once; if allowed, carry straight on. If not, the page stays to say where to turn it on, and Continue moves on.
     private func askCamera() {
+        guard !askingCamera else { return }
+        askingCamera = true
         AVCaptureDevice.requestAccess(for: .video) { granted in
             Task { @MainActor in
+                askingCamera = false
                 camera = AVCaptureDevice.authorizationStatus(for: .video)
                 if granted {
                     try? await Task.sleep(for: .milliseconds(650)) // let the tick land first
@@ -340,14 +354,17 @@ struct OnboardingView: View {
     private var cameraTitle: String {
         switch camera {
         case .authorized: "Camera allowed"
-        case .denied, .restricted: "Camera is off for this app"
+        case .denied: "Camera is off for this app"
+        case .restricted: "Camera is blocked on this iPhone"
         default: "Not asked yet"
         }
     }
     private var cameraDetail: String {
         switch camera {
         case .authorized: "You're ready to scan."
-        case .denied, .restricted: "Turn it on in Settings > Footscan > Camera."
+        case .denied: "Turn it on in Settings > Footscan > Camera."
+        // Screen Time or the phone's management: Footscan's own switch can't lift it, so no Open Settings either
+        case .restricted: CameraAccess.blockedMessage
         default: "iOS will ask once."
         }
     }
@@ -364,7 +381,7 @@ struct OnboardingView: View {
     }
 
     private func back() {
-        guard let p = Page(rawValue: page.rawValue - 1) else { return }
+        guard Self.canGoBack(from: page, camera: camera), let p = Page(rawValue: page.rawValue - 1) else { return }
         forward = false
         withAnimation(.spring(duration: 0.5, bounce: 0.15)) { page = p }
     }
