@@ -273,31 +273,36 @@ def test_each_plate_uses_its_own_objects_modifier_density(tmp_path, profiles):
     assert [r.zones[0]["asked_pct"] for r in (soft, firm)] == [60, 100]
 
 
-@pytest.mark.parametrize("infills, exported", [((60, 100), 2), ((60, 100), 1), ((40, 70), 2)])
-def test_two_modified_plates_reject_each_others_gcode(tmp_path, profiles, capsys, infills, exported):
+def test_a_firm_arch_can_read_low_and_still_clear_its_plates_minimum(tmp_path, profiles, capsys):
+    """Reproduce the SYNTHETIC readings in docs/gcode-check.md with whole lines on the bed grid."""
+    project = tmp_path / "both.3mf"
+    bambu.firmness_pair(_oval_file(tmp_path), project, profiles, infills=(50, 70), bed_type="High Temp Plate", **X1C)
+    zones = gcode_check.zones_from_project(project, 2)
+    layers = []
+    for k, (arch, rest) in enumerate([(55, 20)] * 3 + [(60, 20), (60, 25)], 1):
+        z = 0.2 * k
+        layers.append(_patch_lines(zones["firm arch zone"], arch, z)
+                      + _patch_lines(zones["rest of the insole"], rest, z))
+    path = tmp_path / "arch.gcode"
+    path.write_text(gcode(layers, settings=SETTINGS + "; sparse_infill_density = 20%\n"))
+    status = gcode_check.main([str(path), "--project", str(project), "--plate", "2"])
+    out = capsys.readouterr().out
+    assert "zone firm arch zone: asked 70%, firmness 57%" in out
+    assert "zone rest of the insole: asked 20%, firmness 21%" in out
+    assert status == 0, out
+
+
+@pytest.mark.parametrize("infills", [(60, 100), (70, 100)])
+def test_the_other_modifier_neither_raises_the_minimum_nor_caps_the_increase(tmp_path, profiles, infills):
     project = tmp_path / "both.3mf"
     bambu.firmness_pair(_oval_file(tmp_path), project, profiles, infills=infills, bed_type="High Temp Plate", **X1C)
-    path = tmp_path / "arch.gcode"
-    path.write_text(_pair_gcode(project, infills[exported - 1]))
-    args = [str(path), "--project", str(project), "--plate"]
-    assert gcode_check.main([*args, str(exported)]) == 0
-    capsys.readouterr()
-    assert gcode_check.main([*args, str(3 - exported)]) == 1
-    out = capsys.readouterr().out
-    assert "PROBLEM: the arch zone" in out and "other plate's G-code" in out
-
-
-def test_two_modified_plates_split_at_halfway_between_their_asked_increases(tmp_path, profiles):
-    project = tmp_path / "both.3mf"
-    bambu.firmness_pair(_oval_file(tmp_path), project, profiles, infills=(60, 100), bed_type="High Temp Plate", **X1C)
     soft, firm = (gcode_check.zones_from_project(project, p) for p in (1, 2))
-    # Half sparse at the softer setting and half solid is exactly in the middle. Neither plate wins a tie.
-    middle = _pair_gcode(project, 60, 100)
     for zones in (soft, firm):
-        r = gcode_check.check(middle, zones=zones)
-        assert r.ok and r.zones[0]["firmness"] == pytest.approx(0.8)
-    assert not gcode_check.check(_pair_gcode(project, 65, 100), zones=soft).ok
-    assert not gcode_check.check(_pair_gcode(project, 55, 100), zones=firm).ok
+        assert gcode_check.check(_pair_gcode(project, zones["firm arch zone"].asked_pct), zones=zones).ok
+        assert not gcode_check.check(_pair_gcode(project, 20), zones=zones).ok
+    assert not gcode_check.check(_pair_gcode(project, 55), zones=firm).ok
+    assert gcode_check.check(_pair_gcode(project, 60), zones=firm).ok
+    assert gcode_check.check(_pair_gcode(project, 100), zones=soft).ok
 
 
 def test_a_different_sliced_base_infill_is_a_problem_only_with_the_project(pair):
