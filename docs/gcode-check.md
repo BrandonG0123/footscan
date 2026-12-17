@@ -55,5 +55,17 @@ infill, not as infill. Use the figures to compare zones of one file, not as lab 
 `--plate` counts from 1 (`--plate 0` is refused), and a `--zones` file that isn't an object of point rings, or a
 `--project` that isn't one of footscan's Bambu projects, is a one-line error.
 
+## Checking a firmness pair
+
+Export each plate's sliced file separately. Check each file with the same `--project` and its own `--plate`.
+Beside each zone's **asked** infill, **firmness** gives the share of the space between the shells filled with
+plastic. It counts the solid infill plus the sparse infill in the space left over.
+
+The check flags a different base infill in the sliced file's settings or a zone it couldn't measure. On a
+plate with a modifier, the arch must read firmer than the rest by at least half the difference the project
+asked for. A smaller increase suggests a lost modifier or the wrong file. On a plate with one infill, the
+check uses the other plate's arch outline on the identical piece. An increase above that same threshold
+suggests the other plate's G-code. The halfway cutoff is a judgment based on the SYNTHETIC comparison above.
+
 Not verified yet: it has not been run on G-code that Bambu Studio itself sliced (its command line crashes on the
 Mac, 02.04.00.70, so that needs a file exported from the app), and nothing it passed has been printed.
