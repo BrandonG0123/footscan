@@ -38,8 +38,8 @@ it ran on. No doc records a clinician review of any of them, so none is
 approved for sport (SAFETY.md, Requirement 1).
 
 'Which length (decided 6 Dec 2026)' says the pairs printed from 18 Nov to
-4 Dec were made at 280 mm. The docs describe no print between 28 Oct and
-2 Dec, so there is no entry for one. Since 6 Dec, insoles for the owner's
+4 Dec were made at 280 mm. No doc describes a print made on 18 Nov, or any
+other between 28 Oct and 2 Dec, so there is no entry for one. Since 6 Dec, insoles for the owner's
 shoe are made at 275 mm.
 
 Two lines in docs/insole.md read as if nothing was printed. 'What's been
@@ -86,18 +86,49 @@ written before the 2 Dec print. The entries below go by the dated sections.
 - **Source:** docs/insole.md, 'The arch: total contact and the arch wall'
   (its first paragraph and list); 'The arch trial' for why the insole was
   printed and not the trial; 'Which length (decided 6 Dec 2026)' for the
-  length.
+  length; 'The outline is the shoe's: saved shoes', 'Without a saved shoe:
+  the generic insole outline' and 'How the shape is made' for the
+  measurements behind the outline and the top.
 - **Built from:** the right-foot sole-up scan
   `LIDAR_nwb_relaxed_R_20261027-151404-2349`; the generic insole outline;
   the designed top; 280 mm, "a working length nothing recorded a source
   for", and the review flagged the length every time. Build: not recorded.
   How the left insole was made: not recorded. Phase 0: not passed.
 - **Parameter changes vs the print before:**
-  - outline: the foot's own → the generic insole outline
-  - top: scan → designed
-  - length: not recorded → 280 mm
-- **Measurement that motivated the change:** not recorded as coming from
-  test print 1.
+  - outline: the foot's own → the generic insole outline. Why: a foot's own
+    outline carries the scan's size error into the insole, and the outline
+    belongs to the shoe. No saved shoe exists (the stock insole hasn't been
+    scanned), so the outline is the generic one.
+  - top: scan → designed. Why: the scan top carried every bump in the
+    phone's model; the designed top is smooth and never stands into the
+    foot.
+  - length: not recorded → 280 mm. Why: not recorded ("a working length
+    nothing recorded a source for").
+- **Measurement that motivated the change:** none from test print 1; no
+  doc ties either change to how it felt. Both rest on measurements of the
+  scan, not of a print:
+  - outline ('The outline is the shoe's: saved shoes'): the scan
+    `LIDAR_nwb_relaxed_R_20261027-151404-2349` measured 244.3 mm long and
+    94.3 mm wide, against the owner's ruler reading of the same foot,
+    10.5 x 4 in (266.7 x 101.6 mm, 2026-11-01): 8.4% and 7.2% small. The
+    doc gives no date or computer for the scan's reading. 'Without a saved
+    shoe: the generic insole outline' adds: the same scan, 243.7 mm, read
+    about 12 mm, 5%, short of the owner's careful ruler measurement of
+    2026-11-05, 256 mm seated in the same sock.
+  - top ('How the shape is made'): read straight off the scan, slopes up
+    to 11.6 mm per mm and 367 grid cells steeper than 2 mm per mm past the
+    heel, and a flat slab out to the outline beyond the scanned foot.
+    Brandon compared it with a commercial custom insole and called it a
+    major problem (the doc's words, not quoted as his). On the same scan,
+    generic outline at 280 mm (2026-11-30, the Mac): roughness past the
+    heel zone (RMS of the top's Laplacian) 1.448 per mm for scan, 0.051 for
+    designed; steepest slope 11.6 and 0.94 mm per mm (367 and 0 cells
+    steeper than 2). Designed: arch support 9.10 mm as printed at 39% of
+    the foot's length on the inner side (fitted 11.09, room 9.52); the top
+    at most 0.5 mm above the seen sole less the relief. The doc says the
+    choice "rests on the measured smoothness and on its never standing into
+    the foot", and that whether it fits and feels better is not known until
+    one is worn.
 - **Print:** printed instead of the 50 mm arch trial piece, because the
   trial's notes didn't say where it goes ('The arch trial'). Printer,
   material and infill not recorded.
@@ -231,14 +262,41 @@ What to write down:
   2026)').
 - **Each plate's infill**, marked on its underside as it comes off the
   plate. The two look the same.
-- **The G-code check's reading for each plate**, before printing it. In
-  Bambu Studio: Slice all, then File > Export > Export plate sliced file
-  (don't press Print). Then
-  `.venv/bin/python -m footscan.gcode_check <file>.gcode.3mf --plate 1 --project pair.3mf`,
-  and again with `--plate 2`. Copy what it prints for the arch zone and the
-  rest: infill, solid infill, all plastic, and any problem it reports. A
-  zone set to 100% shows as solid infill, near 100%, not as infill
-  (docs/gcode-check.md).
+- **The G-code check's reading for each plate**, before printing it
+  (docs/gcode-check.md, 'Checking a firmness pair'). In Bambu Studio:
+  Slice all, then File > Export > Export plate sliced file (don't press
+  Print). Export each plate's sliced file separately, one file per plate.
+  Check each file with the same `--project` and its own `--plate`:
+
+  ```bash
+  .venv/bin/python -m footscan.gcode_check <plate 1 file>.gcode.3mf --plate 1 --project pair.3mf
+  .venv/bin/python -m footscan.gcode_check <plate 2 file>.gcode.3mf --plate 2 --project pair.3mf
+  ```
+
+  Never give both commands the same file. If it answers that the file has
+  no `Metadata/plate_2.gcode` (or `plate_1`), that file is not the plate's
+  own export: export that plate again. A plate is not printed until its
+  own file has been checked.
+
+  Write down, for each plate: the file's name, the Bambu Studio version
+  that sliced it, and every line the check prints. For each zone (`firm
+  arch zone` and `rest of the insole`) that is: **asked** (the infill the
+  project asked for: the arch 60% on plate 1 and 100% on plate 2, the rest
+  the project's 20% on both), **firmness** (the share of the space between
+  the shells filled with plastic: the solid infill plus the sparse infill
+  in the space left over), infill, solid infill and all plastic. A zone
+  set to 100% shows as solid infill, near 100%, not as infill. Copy every
+  `PROBLEM:` and `note:` line, and the last line, `OK to send` or
+  `NOT OK: fix the problems above before printing`. The check flags a
+  different base infill in the sliced file's settings, a zone it couldn't
+  measure, and an arch that reads firmer than the rest by less than half
+  the difference the project asked for (a lost modifier or the wrong
+  file). A plate that reads NOT OK is not printed; write down why.
+
+  docs/gcode-check.md says the check has not yet been run on G-code that
+  Bambu Studio itself sliced, and nothing it passed has been printed. So
+  these readings may be its first: use them to compare the zones and the
+  two plates, not as lab numbers, and set them beside how each plate felt.
 - **Which one felt like support:**
   - arch trial: pressed with a thumb. It is a test piece: never stand or
     walk on it.
@@ -246,12 +304,14 @@ What to write down:
     Never one on each foot.
 
   Write which plate, and the owner's own words.
-- **The skin check afterwards, both feet:** redness that has not faded
+- **The skin check, after every wear session, both feet** (the few
+  minutes standing on each insole included): redness that has not faded
   after 20 minutes, blisters, hot spots, calluses forming, or pressure marks
   at the arch edge, heel cup rim, the outer border of the midfoot, and under
   the met heads. Being the firmest part, the inner arch is the place to
   check the skin (SAFETY.md, Requirement 2; docs/insole.md, 'A firm arch
-  zone (4 Dec 2026)').
+  zone (4 Dec 2026)'). Write what you found for each foot, or "nothing
+  found", under *Break-in*.
 - **The stop rule:** stop wearing it immediately and do not resume until
   reviewed if any of these occur (SAFETY.md, Requirement 2):
   - any new pain (foot, ankle, shin, knee, hip or back) that was not
@@ -262,8 +322,24 @@ What to write down:
 
   Write it under *What failed / stop rule triggered?*. A stop is not a
   failure; it is a data point for this log.
-- **After the pair:** whichever is worn is worn under the break-in protocol:
-  walking only, 1 hour on day 1, ramping as SAFETY.md's table says through
-  day 14. No sport until a clinician has reviewed it and signed the summary
-  sheet. Fill in *Clinician review* only from a signed sheet; until then
-  write "not reviewed".
+- **After the pair:** any wear beyond the few minutes' stand, of either
+  one, follows the break-in protocol from day 1 (SAFETY.md, Requirement 2).
+  Default schedule. A clinician may replace it; nobody else may shorten it.
+
+  | Day   | Wear time                      | Activity                         |
+  |-------|--------------------------------|----------------------------------|
+  | 1     | 1 hour                         | Walking only                     |
+  | 2–3   | 2 hours                        | Walking only                     |
+  | 4–5   | 3 hours                        | Walking only                     |
+  | 6–7   | 4 hours                        | Walking only                     |
+  | 8–10  | 6 hours                        | Walking only                     |
+  | 11–14 | All day                        | Walking only                     |
+  | 15+   | —                              | Sport **only** after clinician sign-off, starting with a short, low-intensity hitting session |
+
+  The skin check above, after every wear session, both feet, and the stop
+  rule above hold all through it. Nothing is worn for tennis (or any sport) until a podiatrist,
+  sports-medicine physician, physical therapist, or certified athletic
+  trainer has reviewed it and signed the handoff sheet (SAFETY.md,
+  Requirement 1). If no clinician is available, it is not approved for
+  sport. Fill in *Clinician review* only from a signed sheet; until then
+  write "not reviewed". Write the days completed under *Break-in*.
