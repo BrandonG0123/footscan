@@ -207,6 +207,13 @@ def pair(tmp_path, profiles):
     return project
 
 
+@pytest.fixture
+def both_arches(tmp_path, profiles):
+    project = tmp_path / "both.3mf"
+    bambu.firmness_pair(_oval_file(tmp_path), project, profiles, infills=(60, 100), bed_type="High Temp Plate", **X1C)
+    return project
+
+
 def _patch_lines(rings, pct, z):
     """A grid-aligned square inside the zone on the bed. Its side fits a whole number of lines at each spacing."""
     import shapely
@@ -219,13 +226,13 @@ def _patch_lines(rings, pct, z):
     return lines(x, y, 36, 0.45 * 100 / pct, z, feature=feature)
 
 
-def _pair_gcode(project, *arch_layers, base=20):
+def _pair_gcode(project, *arch_layers, base=20, rest=20):
     zones = gcode_check.zones_from_project(project, plate=2)
     layers = []
     for k, pct in enumerate(arch_layers, 1):
         z = 0.2 * k
         arch = _patch_lines(zones["firm arch zone"], pct, z) if pct else []
-        layers.append(arch + _patch_lines(zones["rest of the insole"], 20, z))
+        layers.append(arch + _patch_lines(zones["rest of the insole"], rest, z))
     return gcode(layers, settings=SETTINGS + f"; sparse_infill_density = {base}%\n")
 
 
@@ -240,15 +247,16 @@ def test_a_solid_arch_counts_as_the_firm_infill_the_plate_asked_for(pair):
 @pytest.mark.parametrize("pct", [20, 50])
 def test_a_lost_modifier_or_too_small_an_increase_over_the_rest_fails(pair, pct):
     r = gcode_check.check(_pair_gcode(pair, pct), zones=gcode_check.zones_from_project(pair, 2))
-    assert r.problems == [f"the arch zone was printed no firmer than the rest (read {pct}% against 20%, "
+    assert r.problems == [f"firm arch zone was printed no firmer than the rest (read {pct}% against 20%, "
                           "asked 100% against 20%): the modifier was lost, or this G-code is from another plate"]
 
 
 def test_the_plate_with_one_infill_checks_the_same_arch_and_catches_the_other_plates_gcode(pair):
     zones = gcode_check.zones_from_project(pair, 1)
     wrong = gcode_check.check(_pair_gcode(pair, 100), zones=zones)
-    assert wrong.problems == ["this plate asks for one infill but its arch zone reads firmer: "
-                              "is this the other plate's G-code?"]
+    assert wrong.problems == ["arch zone (one infill on this plate) reads firmer than this plate asks "
+                              "(read 100% against 20%, asked 20%; the other plate asks 100%): "
+                              "this G-code looks like the other plate's"]
     right = gcode_check.check(_pair_gcode(pair, 20), zones=zones)
     assert right.ok, right.problems
     arch, rest = right.zones
@@ -292,8 +300,15 @@ def test_a_firm_arch_can_read_low_and_still_clear_its_plates_minimum(tmp_path, p
     assert status == 0, out
 
 
+def test_only_the_softer_arch_gets_the_other_plates_infill_as_a_limit(pair, both_arches):
+    borrowed = gcode_check.zones_from_project(pair, 1)["arch zone (one infill on this plate)"]
+    firm = gcode_check.zones_from_project(pair, 2)["firm arch zone"]
+    soft, firmer = (gcode_check.zones_from_project(both_arches, p)["firm arch zone"] for p in (1, 2))
+    assert (borrowed.other_pct, firm.other_pct, soft.other_pct, firmer.other_pct) == (100, None, 100, None)
+
+
 @pytest.mark.parametrize("infills", [(60, 100), (70, 100)])
-def test_the_other_modifier_neither_raises_the_minimum_nor_caps_the_increase(tmp_path, profiles, infills):
+def test_the_other_modifier_caps_the_softer_arch_without_raising_either_minimum(tmp_path, profiles, infills):
     project = tmp_path / "both.3mf"
     bambu.firmness_pair(_oval_file(tmp_path), project, profiles, infills=infills, bed_type="High Temp Plate", **X1C)
     soft, firm = (gcode_check.zones_from_project(project, p) for p in (1, 2))
@@ -302,7 +317,33 @@ def test_the_other_modifier_neither_raises_the_minimum_nor_caps_the_increase(tmp
         assert not gcode_check.check(_pair_gcode(project, 20), zones=zones).ok
     assert not gcode_check.check(_pair_gcode(project, 55), zones=firm).ok
     assert gcode_check.check(_pair_gcode(project, 60), zones=firm).ok
-    assert gcode_check.check(_pair_gcode(project, 100), zones=soft).ok
+    wrong = gcode_check.check(_pair_gcode(project, 100), zones=soft)
+    assert not wrong.ok
+    assert wrong.problems == ["firm arch zone reads firmer than this plate asks "
+                              f"(read 100% against 20%, asked {infills[0]}%; the other plate asks 100%): "
+                              "this G-code looks like the other plate's"]
+
+
+@pytest.mark.parametrize("rest", [20, 25])
+def test_the_softer_arch_passes_at_the_halfway_ceiling_and_fails_above_it(both_arches, rest):
+    """The ceiling is 60 points above the measured rest, even when the rest reads high."""
+    soft = gcode_check.zones_from_project(both_arches, 1)
+    at = gcode_check.check(_pair_gcode(both_arches, rest + 60, rest=rest), zones=soft)
+    above = gcode_check.check(_pair_gcode(both_arches, rest + 65, rest=rest), zones=soft)
+    assert at.ok and not above.ok
+
+
+def test_the_command_line_refuses_the_firm_plates_gcode_on_the_softer_plate(both_arches, tmp_path, capsys):
+    path = tmp_path / "wrong.gcode.3mf"
+    with zipfile.ZipFile(path, "w") as z:
+        z.writestr("Metadata/plate_1.gcode", _pair_gcode(both_arches, 100))
+    status = gcode_check.main([str(path), "--project", str(both_arches), "--plate", "1"])
+    out = capsys.readouterr().out
+    assert status == 1, out
+    assert "NOT OK" in out
+    assert any(line.startswith("PROBLEM: firm arch zone") and "this G-code looks like the other plate's" in line
+               for line in out.splitlines())
+    assert "OK to send" not in out
 
 
 def test_a_different_sliced_base_infill_is_a_problem_only_with_the_project(pair):
@@ -450,7 +491,8 @@ def test_the_command_line_gives_a_one_line_error_for_a_missing_plate_or_an_unsai
     assert "say which plate" in capsys.readouterr().out
 
 
-def test_a_firm_zone_covering_the_whole_insole_leaves_no_rest_zone_rather_than_failing(tmp_path, profiles):
+@pytest.fixture
+def whole_insole_project(tmp_path, profiles):
     oval = trimesh.creation.cylinder(radius=1.0, height=8.0, sections=64)
     oval.apply_scale([60.0, 30.0, 1.0])
     oval.apply_translation([100.0, 0.0, 4.0])
@@ -459,8 +501,21 @@ def test_a_firm_zone_covering_the_whole_insole_leaves_no_rest_zone_rather_than_f
     write_3mf(oval, f, title="right", notes="Footscan first-fit insole.", metadata={"footscan:firm_zone": json.dumps(zone)})
     out = tmp_path / "p.3mf"
     bambu.tpu_project([f], out, profiles, bed_type="High Temp Plate", **X1C)
-    zones = gcode_check.zones_from_project(out, plate=1)
+    return out
+
+
+def test_a_firm_zone_covering_the_whole_insole_leaves_no_rest_zone_rather_than_failing(whole_insole_project):
+    zones = gcode_check.zones_from_project(whole_insole_project, plate=1)
     assert list(zones) == ["firm arch zone"]
+
+
+def test_a_firm_arch_with_no_rest_of_the_insole_to_compare_against_fails(whole_insole_project):
+    zones = gcode_check.zones_from_project(whole_insole_project, plate=1)
+    text = gcode([_patch_lines(zones["firm arch zone"], 70, 0.2)])
+    r = gcode_check.check(text, zones=zones)
+    assert not r.ok
+    assert r.problems == ["no rest of the insole to compare firm arch zone against "
+                          "(the arch zone covers the whole insole): can't tell whether it printed firmer than the rest"]
 
 
 def test_a_purge_temperature_never_lowered_before_the_model_is_a_problem():
