@@ -36,7 +36,7 @@ import numpy as np
 FILAMENT_DIAMETER_MM = 1.75
 
 # A judgment from the SYNTHETIC PrusaSlicer comparison in docs/gcode-check.md. Allow for walls and the grid
-# reading a firm zone low. Use the same halfway point to distinguish the two increases in a firmness pair.
+# reading a firm zone low by requiring only half the requested increase over the rest.
 MIN_ARCH_INCREASE_FRACTION = 0.5
 
 # Feature labels: Bambu Studio and OrcaSlicer write "; FEATURE: Sparse infill", PrusaSlicer ";TYPE:Internal infill".
@@ -495,7 +495,7 @@ class ProjectZone(list):
         super().__init__(rings)
         self.base_pct = base_pct
         self.asked_pct = asked_pct
-        self.other_pct = other_pct  # what the other plate asks for over this same arch, if it has a modifier
+        self.other_pct = other_pct  # only set when a plate with one infill borrows the other plate's arch
 
 
 def _density(value) -> float:
@@ -534,8 +534,8 @@ def zones_from_project(project: Path, plate: int = 1, rest_clear_mm: float = 6.0
     bed coordinates: ``firm arch zone`` (the modifier's plan: the union of its triangles seen from above) and
     ``rest of the insole`` (the insole's plan away from the firm zone by ``rest_clear_mm``, so the walls and the
     zone's edge don't blur the two). With one infill, measure the same arch as the other plate of a firmness
-    pair, otherwise just ``insole``. Each list of rings carries its ``asked_pct`` and, for a matching modifier
-    on the other plate, ``other_pct``. Plates count from 1."""
+    pair, otherwise just ``insole``. Each list of rings carries its ``asked_pct``. A borrowed arch also carries
+    the other plate's requested infill as ``other_pct``. Plates count from 1."""
     import shapely
     from shapely.ops import unary_union
 
@@ -561,20 +561,17 @@ def zones_from_project(project: Path, plate: int = 1, rest_clear_mm: float = 6.0
     modifiers = part["modifiers"]
     densities = _modifier_densities(settings, plate, len(modifiers))
     other_densities: list[float | None] = [None] * len(modifiers)
-    for i, other in enumerate(r["parts"]):
-        if other is part or not other["modifiers"] or not same_mesh(part, other):
-            continue
-        if not np.allclose(transform, bed_transform(i), rtol=0, atol=1e-9):
-            continue
-        # A uniform plate borrows the other plate's outline. With two modifiers the outlines must match too.
-        if not modifiers:
+    if not modifiers:
+        # Only borrow an arch outline when it falls on the same piece in the same place on the bed.
+        for i, other in enumerate(r["parts"]):
+            if not other["modifiers"] or not same_mesh(part, other):
+                continue
+            if not np.allclose(transform, bed_transform(i), rtol=0, atol=1e-9):
+                continue
             modifiers = other["modifiers"]
             densities = [base] * len(modifiers)
-        elif len(modifiers) != len(other["modifiers"]) or not all(
-                same_mesh(a, b) for a, b in zip(modifiers, other["modifiers"])):
-            continue
-        other_densities = _modifier_densities(settings, i + 1, len(modifiers))
-        break
+            other_densities = _modifier_densities(settings, i + 1, len(modifiers))
+            break
 
     def plan(vertices, faces):
         P = bambu.placed_vertices(transform, vertices)[:, :2]
@@ -647,20 +644,10 @@ def _infill_problems(settings: dict, zones: dict, reports: list[dict]) -> list[s
             problems.append(f"the arch zone was printed no firmer than the rest (read {firmness:.0%} against "
                             f"{rest:.0%}, asked {pct:g}% against {base:g}%): the modifier was lost, "
                             "or this G-code is from another plate")
-            continue
-        if other is None or other <= base or other == pct:
-            continue
-        # Both files can clear the minimum. Compare the increase with the point halfway between the two
-        # requested increases over the base. An exact tie doesn't identify the other plate.
-        midpoint = pct - base + MIN_ARCH_INCREASE_FRACTION * (other - pct)
-        if (other > pct and increase > midpoint) or (other < pct and increase < midpoint):
-            if pct == base:
-                problems.append("this plate asks for one infill but its arch zone reads firmer: "
-                                "is this the other plate's G-code?")
-            else:
-                problems.append(f"the arch zone reads closer to the other plate (read {firmness:.0%} against "
-                                f"{rest:.0%}, this plate asks {pct:g}% and the other asks {other:g}%): "
-                                "is this the other plate's G-code?")
+        elif (pct == base and other is not None and other > base
+              and increase > MIN_ARCH_INCREASE_FRACTION * (other - base)):
+            problems.append("this plate asks for one infill but its arch zone reads firmer: "
+                            "is this the other plate's G-code?")
     return problems
 
 
