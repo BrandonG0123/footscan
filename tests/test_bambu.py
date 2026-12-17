@@ -543,3 +543,139 @@ def test_the_projects_safety_note_names_the_skin_check_and_the_stop_rule():
     for words in ("numbness, tingling or burning", "a red mark, blister or other skin finding still there the next day",
                   "an existing pain getting worse", "don't wear it again until reviewed"):
         assert words in note, words
+
+
+_ZONE = dict(infill_pct=70, polygon=[[60, 0], [160, 0], [145, 40], [80, 35]])
+
+
+def _firm_3mf(tmp_path, title="right", notes="Footscan first-fit insole (right foot)."):
+    path = tmp_path / "right.3mf"
+    write_3mf(_insole_like(), path, title=title, notes=notes, metadata={"footscan:firm_zone": json.dumps(_ZONE)})
+    return path
+
+
+def test_a_firmness_pair_keeps_the_shape_placement_and_zone_and_puts_the_softer_arch_first(tmp_path, profiles):
+    import xml.etree.ElementTree as ET
+
+    from footscan.insole import read_3mf
+
+    src, out = _firm_3mf(tmp_path), tmp_path / "pair.3mf"
+    original = read_3mf(src)
+    info = bambu.firmness_pair(src, out, profiles, infills=(100, 60), bed_type="High Temp Plate", **X1C)
+    assert info["infills"] == [60, 100] and info["arch_trial"] is False
+    assert [p["plate"] for p in info["plates"]] == [1, 2]
+    assert [p["firm_infill_pct"] for p in info["plates"]] == [60, 100]
+    assert info["plates"][0]["name"] != info["plates"][1]["name"]
+    assert info["path"] == str(out) and info["bed_type"] == "High Temp Plate"
+    assert all(info[key] == value for key, value in X1C.items())
+
+    r = bambu.read_project(out)
+    settings = ET.fromstring(r["model_settings"])
+    assert len(settings.findall("plate")) == len(settings.findall("object")) == len(r["parts"]) == 2
+    bed = r["config"]["printable_area"]
+    at = bambu.place_on_bed(original["vertices"], bed, r["config"]["bed_exclude_area"])
+    for k, pct in enumerate((60, 100)):
+        part = r["parts"][k]
+        for key in ("length_mm", "size_mm", "angle_deg", "room_mm"):
+            assert info["plates"][k][key] == info[key]
+        assert len(part["vertices"]) == len(original["vertices"])
+        assert np.allclose(part["vertices"], original["vertices"])
+        assert np.array_equal(part["faces"], original["faces"])
+        transform = np.array(at["transform"])
+        transform[9:11] += bambu.plate_offset(bed, k)
+        assert np.allclose(part["transform"], transform, atol=1e-6)
+        [mod] = part["modifiers"]
+        assert {tuple(v) for v in mod["vertices"][:, :2]} == set(map(tuple, _ZONE["polygon"]))
+        obj, plate = settings.findall("object")[k], settings.findall("plate")[k]
+        name = info["plates"][k]["name"]
+        assert f"{pct}%" in name and plate.find("metadata[@key='plater_name']").get("value") == name
+        assert obj.find("part[@subtype='normal_part']/metadata[@key='name']").get("value") == name
+        density = obj.find("part[@subtype='modifier_part']/metadata[@key='sparse_infill_density']")
+        assert density.get("value") == f"{pct}%"
+    notes = r["metadata"]["Description"]
+    assert notes.startswith(original["metadata"]["Description"])
+    assert notes.index(bambu.SAFETY_NOTE) < notes.lower().index("same piece")
+    assert "same foot" in notes.lower() and "look identical" in notes.lower()
+    assert "mark each" in notes.lower() and "underside" in notes
+    assert "plate 1 at 60%" in notes and "plate 2 at 100%" in notes
+
+
+def test_zero_in_a_firmness_pair_leaves_one_infill_everywhere_and_the_trial_title_rules_out_standing(tmp_path, profiles):
+    src = _firm_3mf(tmp_path, title="Right Arch Trial", notes=f"Test piece. {bambu.SAFETY_NOTE}")
+    out = tmp_path / "pair.3mf"
+    info = bambu.firmness_pair(src, out, profiles, infills=(0, 100), bed_type="High Temp Plate", **X1C)
+    r = bambu.read_project(out)
+    assert info["arch_trial"] is True
+    assert [p["firm_infill_pct"] for p in info["plates"]] == [None, 100]
+    assert "one infill (20% everywhere)" in info["plates"][0]["name"]
+    assert r["config"]["sparse_infill_density"] == "20%"
+    assert r["parts"][0]["modifiers"] == [] and len(r["parts"][1]["modifiers"]) == 1
+    notes = r["metadata"]["Description"]
+    assert notes.count(bambu.SAFETY_NOTE) == 1 and "20% everywhere" in notes and "100%" in notes
+    assert "never stand or walk" in notes.lower() and "stand on each" not in notes.lower()
+
+
+@pytest.mark.parametrize("trial", [True, None, {"length_mm": 50}])
+def test_a_firmness_pair_from_stl_says_to_press_a_trial_or_stand_on_each_whole_insole_in_turn(tmp_path, profiles, trial):
+    src, out = _stl(tmp_path), tmp_path / "pair.3mf"
+    report = dict(foot="right", firm_zone=_ZONE, synthetic=True)
+    if trial is not None:
+        report["arch_trial"] = trial  # a whole insole can carry its trial's measurements
+    _write(src.with_suffix(".json"), report)
+    info = bambu.firmness_pair(src, out, profiles, infills=(60, 100), bed_type="High Temp Plate", **X1C)
+    notes = bambu.read_project(out)["metadata"]["Description"]
+    assert "SYNTHETIC TEST GEOMETRY" in notes and "right foot" in notes
+    assert bambu.SAFETY_NOTE in notes and "mark each" in notes.lower()
+    assert info["arch_trial"] is (trial is True)
+    if trial is True:
+        assert "thumb" in notes and "never stand or walk" in notes.lower() and "stand on each" not in notes.lower()
+    else:
+        assert "stand on each in turn" in notes.lower() and "in the shoe" in notes and "few minutes only" in notes
+        assert "one on each foot" in notes and "never stand or walk" not in notes.lower()
+
+
+@pytest.mark.parametrize("infills", [(), (60,), (0, 60, 100), (60, 60), (60.5, 100), (False, 60), ("60", 100),
+                                     (float("nan"), 100), (60, float("inf")), (-1, 100), (20, 100), (60, 101), None])
+def test_a_firmness_pair_needs_two_different_whole_infills_in_range(tmp_path, profiles, infills):
+    src, out = _firm_3mf(tmp_path), tmp_path / "pair.3mf"
+    with pytest.raises(ValueError, match="two different whole numbers.*20.*100") as err:
+        bambu.firmness_pair(src, out, profiles, infills=infills, bed_type="High Temp Plate", **X1C)
+    assert "\n" not in str(err.value) and not out.exists()
+
+
+@pytest.mark.parametrize("zone", [None, "not json", {"polygon": [[0, 0], [1, 0]], "infill_pct": 60},
+                                  dict(_ZONE, infill_pct=10**400), dict(_ZONE, polygon=[[0, 0], [1, 0], [0, 10**400]])])
+def test_a_firmness_pair_needs_a_readable_zone_even_for_a_uniform_first_plate(tmp_path, profiles, zone):
+    src, out = _stl(tmp_path), tmp_path / "pair.3mf"
+    if zone is not None:
+        _write(src.with_suffix(".json"), {"firm_zone": zone})
+    with pytest.raises(ValueError, match="without --firm-infill 0") as err:
+        bambu.firmness_pair(src, out, profiles, infills=(0, 100), bed_type="High Temp Plate", **X1C)
+    assert "\n" not in str(err.value) and not out.exists()
+
+
+def test_a_firmness_pair_protects_its_input_and_other_files(tmp_path, profiles):
+    src, other = _firm_3mf(tmp_path), _plain_3mf(tmp_path, "other.3mf")
+    for out, message in ((src, "one of the insole files"), (other, "already exists"), (tmp_path / "p.stl", "must be")):
+        before = out.read_bytes() if out.exists() else None
+        with pytest.raises(ValueError, match=message):
+            bambu.firmness_pair(src, out, profiles, infills=(60, 100), bed_type="High Temp Plate", **X1C)
+        assert (out.read_bytes() if out.exists() else None) == before
+
+
+def test_the_command_line_writes_a_firmness_pair_from_one_file(tmp_path, profiles, capsys):
+    src, out = _firm_3mf(tmp_path), tmp_path / "pair.3mf"
+    assert bambu.main([str(src), "-o", str(out), "--profiles", str(profiles), "--firmness-pair", "60,100"]) == 0
+    assert json.loads(capsys.readouterr().out)["infills"] == [60, 100]
+    assert len(bambu.read_project(out)["parts"]) == 2
+
+
+@pytest.mark.parametrize("files,value,message", [(2, "60,100", "exactly one file"), (1, "60", "two different"),
+                                                  (1, "60.5,100", "whole numbers"), (1, "20,100", "above 20")])
+def test_the_command_line_explains_a_bad_firmness_pair(tmp_path, profiles, capsys, files, value, message):
+    src, out = _firm_3mf(tmp_path), tmp_path / "pair.3mf"
+    with pytest.raises(SystemExit) as err:
+        bambu.main([str(src)] * files + ["-o", str(out), "--profiles", str(profiles), "--firmness-pair", value])
+    error = capsys.readouterr().err
+    assert err.value.code == 2 and message in error.splitlines()[-1] and "Traceback" not in error
+    assert not out.exists()
