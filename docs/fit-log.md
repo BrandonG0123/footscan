@@ -254,6 +254,52 @@ docs/insole.md sections named below. Fill the fields in after the print.
 - **What failed / stop rule triggered?:**
 - **Next change:**
 
+Read these safety rules before trying either one. They are copied
+word for word from docs/SAFETY.md and not changed here; SAFETY.md is the
+source.
+
+From 'Requirement 1 — Clinician review before any on-court use':
+
+> Nothing produced by this pipeline is worn for tennis (or any sport) until a
+> podiatrist, sports-medicine physician, physical therapist, or certified
+> athletic trainer has reviewed it and signed the handoff sheet.
+
+> If no clinician is available, the device is **not approved for sport**. The
+> pipeline can still be used for measurement and research, and the device can
+> be worn for walking under the break-in protocol below.
+
+From 'Requirement 2 — Break-in protocol (shown in the UI)':
+
+> Default schedule. A clinician may replace it; nobody else may shorten it.
+>
+> | Day   | Wear time                      | Activity                         |
+> |-------|--------------------------------|----------------------------------|
+> | 1     | 1 hour                         | Walking only                     |
+> | 2–3   | 2 hours                        | Walking only                     |
+> | 4–5   | 3 hours                        | Walking only                     |
+> | 6–7   | 4 hours                        | Walking only                     |
+> | 8–10  | 6 hours                        | Walking only                     |
+> | 11–14 | All day                        | Walking only                     |
+> | 15+   | —                              | Sport **only** after clinician sign-off, starting with a short, low-intensity hitting session |
+>
+> **Skin check — after every wear session, both feet:**
+> look for redness that has not faded after 20 minutes, blisters, hot spots,
+> calluses forming, or pressure marks at the arch edge, heel cup rim, the outer
+> border of the midfoot, and under the met heads. Log it (Phase 5 comfort log).
+>
+> **Stop rule — explicit:**
+> Stop wearing the device immediately and do not resume until reviewed if any
+> of the following occur:
+>
+> - **any new pain** — foot, ankle, shin, knee, hip or back — that was not
+>   present before starting to wear the device
+> - a skin check finding that has not resolved by the next day
+> - numbness, tingling, or burning
+> - any existing pain that gets worse
+>
+> "Push through it" is never the right answer for a new device. A stop is not a
+> failure; it is a data point for `docs/fit-log.md`.
+
 What to write down:
 
 - **The piece:** arch trial or whole insole; which foot; the scan ID,
@@ -304,42 +350,16 @@ What to write down:
     Never one on each foot.
 
   Write which plate, and the owner's own words.
-- **The skin check, after every wear session, both feet** (the few
-  minutes standing on each insole included): redness that has not faded
-  after 20 minutes, blisters, hot spots, calluses forming, or pressure marks
-  at the arch edge, heel cup rim, the outer border of the midfoot, and under
-  the met heads. Being the firmest part, the inner arch is the place to
-  check the skin (SAFETY.md, Requirement 2; docs/insole.md, 'A firm arch
-  zone (4 Dec 2026)'). Write what you found for each foot, or "nothing
-  found", under *Break-in*.
-- **The stop rule:** stop wearing it immediately and do not resume until
-  reviewed if any of these occur (SAFETY.md, Requirement 2):
-  - any new pain (foot, ankle, shin, knee, hip or back) that was not
-    present before starting to wear it
-  - a skin check finding that has not resolved by the next day
-  - numbness, tingling, or burning
-  - any existing pain that gets worse
-
-  Write it under *What failed / stop rule triggered?*. A stop is not a
-  failure; it is a data point for this log.
-- **After the pair:** any wear beyond the few minutes' stand, of either
-  one, follows the break-in protocol from day 1 (SAFETY.md, Requirement 2).
-  Default schedule. A clinician may replace it; nobody else may shorten it.
-
-  | Day   | Wear time                      | Activity                         |
-  |-------|--------------------------------|----------------------------------|
-  | 1     | 1 hour                         | Walking only                     |
-  | 2–3   | 2 hours                        | Walking only                     |
-  | 4–5   | 3 hours                        | Walking only                     |
-  | 6–7   | 4 hours                        | Walking only                     |
-  | 8–10  | 6 hours                        | Walking only                     |
-  | 11–14 | All day                        | Walking only                     |
-  | 15+   | —                              | Sport **only** after clinician sign-off, starting with a short, low-intensity hitting session |
-
-  The skin check above, after every wear session, both feet, and the stop
-  rule above hold all through it. Nothing is worn for tennis (or any sport) until a podiatrist,
-  sports-medicine physician, physical therapist, or certified athletic
-  trainer has reviewed it and signed the handoff sheet (SAFETY.md,
-  Requirement 1). If no clinician is available, it is not approved for
-  sport. Fill in *Clinician review* only from a signed sheet; until then
-  write "not reviewed". Write the days completed under *Break-in*.
+- **The skin check, after the stand and after every wear session, both
+  feet.** The signs and places are in the safety rules above. Being the
+  firmest part, the inner arch is the place to check the skin
+  (docs/insole.md, 'A firm arch zone (4 Dec 2026)'). Write what you found
+  for each foot, or "nothing found", under *Break-in*.
+- **The stop rule.** If any of its triggers above occurs, write which one,
+  when, and on which plate under *What failed / stop rule triggered?*.
+- **Break-in.** Wearing either one for more than the few minutes' stand
+  starts the schedule above at day 1. Write the days completed under
+  *Break-in*.
+- **Clinician review.** Fill it in only from a signed handoff sheet: name,
+  credential, date and what it is approved for. Until then write "not
+  reviewed".
