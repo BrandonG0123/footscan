@@ -322,7 +322,7 @@ What to write down:
   Never give both commands the same file. If it answers that the file has
   no `Metadata/plate_2.gcode` (or `plate_1`), that file is not the plate's
   own export: export that plate again. A plate is not printed until its
-  own file has been checked.
+  own file has been checked and the two plates' readings compared (below).
 
   Write down, for each plate: the file's name, the Bambu Studio version
   that sliced it, and every line the check prints. For each zone (`firm
@@ -338,6 +338,17 @@ What to write down:
   measure, and an arch that reads firmer than the rest by less than half
   the difference the project asked for (a lost modifier or the wrong
   file). A plate that reads NOT OK is not printed; write down why.
+
+  Then, before printing either plate, set the two plates' readings side
+  by side. Each plate's check holds it only to its own minimum, and
+  docs/gcode-check.md ('Checking a firmness pair') says "The same file can
+  clear both minimums, so a pass alone can't tell you which plate the file
+  came from." So both can read `OK to send` and still be the same plate's
+  G-code, or swapped. Plate 2's `firm arch zone` must read a higher
+  **firmness** than plate 1's. If it reads the same, or lower, print
+  neither. Look at what went wrong: the two file names, which plate each
+  file was exported from, and the `--plate` each command was given. Export both plates again, check both
+  again and compare again. Write down both readings and what you found.
 
   docs/gcode-check.md says the check has not yet been run on G-code that
   Bambu Studio itself sliced, and nothing it passed has been printed. So
@@ -357,9 +368,8 @@ What to write down:
   for each foot, or "nothing found", under *Break-in*.
 - **The stop rule.** If any of its triggers above occurs, write which one,
   when, and on which plate under *What failed / stop rule triggered?*.
-- **Break-in.** Wearing either one for more than the few minutes' stand
-  starts the schedule above at day 1. Write the days completed under
-  *Break-in*.
+- **Break-in.** Write the days of the schedule above completed, for each
+  plate, under *Break-in*.
 - **Clinician review.** Fill it in only from a signed handoff sheet: name,
   credential, date and what it is approved for. Until then write "not
   reviewed".
