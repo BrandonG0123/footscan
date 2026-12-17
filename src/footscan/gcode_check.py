@@ -25,6 +25,7 @@ from __future__ import annotations
 import io
 import math
 import re
+import xml.etree.ElementTree as ET
 import zipfile
 from dataclasses import dataclass, field
 from itertools import zip_longest
@@ -33,6 +34,10 @@ from pathlib import Path
 import numpy as np
 
 FILAMENT_DIAMETER_MM = 1.75
+
+# A judgment from the SYNTHETIC PrusaSlicer comparison in docs/gcode-check.md. Allow for walls and the grid
+# reading a firm zone low, but require this share of the requested increase over the rest.
+MIN_ARCH_INCREASE_FRACTION = 0.5
 
 # Feature labels: Bambu Studio and OrcaSlicer write "; FEATURE: Sparse infill", PrusaSlicer ";TYPE:Internal infill".
 # Moves under these labels are the printer's own sequences, not the model.
@@ -444,7 +449,8 @@ def zone_fill(samples: dict, zone, layer_heights: dict[int, float], top_layers: 
     np.maximum.at(top_z, c, z)
     a_fil = math.pi * (filament_mm / 2) ** 2
     area = cell_mm * cell_mm
-    solid = float(e.sum()) * a_fil / float((top_z * area).sum())
+    total = float((top_z * area).sum())
+    solid = round(float(e.sum()) * a_fil / total, 3) if total else None
     # the space: (layer, square) pairs between the shells, less those a wall runs through; of those, the ones solid
     # infill runs through are measured apart (solid_infill), and the sparse infill over the rest
     walled = set(zip(layer[wall].tolist(), c[wall].tolist()))
@@ -460,6 +466,8 @@ def zone_fill(samples: dict, zone, layer_heights: dict[int, float], top_layers: 
     base_z = np.array([lz.get(int(F), 0.0) - layer_heights.get(int(F), lz.get(int(F), 0.0)) for F in first_layer])
     space = []
     for L in sorted(layer_heights):
+        if layer_heights[L] <= 0:
+            continue
         z_L = lz.get(L, 0.0)
         above_bottom = (L - first_layer >= bottom_layers) & (z_L - layer_heights[L] - base_z >= bottom_mm - eps)
         under_top = above_bottom & (top_layer - L >= top_layers) & (top_z_of - z_L >= top_mm - eps)
@@ -477,15 +485,56 @@ def zone_fill(samples: dict, zone, layer_heights: dict[int, float], top_layers: 
             key = layer.astype(np.int64) * (k + 1) + c
             ok = np.isin(key, sp[:, 0].astype(np.int64) * (k + 1) + sp[:, 1]) & fill
             infill = round(float(e[ok].sum()) * a_fil / volume(sparse), 3)
-    return dict(infill=infill, solid_infill=solid_infill, solid=round(solid, 3), layers=layers)
+    return dict(infill=infill, solid_infill=solid_infill, solid=solid, layers=layers)
 
 
-def zones_from_project(project: Path, plate: int = 1, rest_clear_mm: float = 6.0) -> dict:
+class ProjectZone(list):
+    """The same list of bed rings as a hand-drawn zone, with the plate's infill settings in percent."""
+
+    def __init__(self, rings, base_pct: float, asked_pct: float, other_pct: float | None = None):
+        super().__init__(rings)
+        self.base_pct = base_pct
+        self.asked_pct = asked_pct
+        self.other_pct = other_pct  # on a uniform plate, the density of the modifier whose outline we borrowed
+
+
+def _density(value) -> float:
+    """A project density, sometimes repeated for each nozzle kind."""
+    values = value if isinstance(value, list) else [value]
+    try:
+        pct, = {float(str(v).strip().removesuffix("%")) for v in values}
+        if 0 <= pct <= 100:
+            return pct
+    except ValueError:
+        pass
+    raise ValueError(f"expected one sparse_infill_density percentage, got {value!r}")
+
+
+def _modifier_densities(settings: ET.Element, plate: int, count: int) -> list[float]:
+    """Follow the plate's model instance to its object. A plate without a modifier has no density override."""
+    instance = settings.find(f"plate/metadata[@key='plater_id'][@value='{plate}']/../model_instance/"
+                             "metadata[@key='object_id']")
+    obj = settings.find(f"object[@id='{instance.get('value')}']") if instance is not None else None
+    if obj is None:
+        raise ValueError(f"could not find the object for plate {plate} in model_settings.config")
+    modifiers = obj.findall("part[@subtype='modifier_part']")
+    if len(modifiers) != count:
+        raise ValueError(f"plate {plate} has {count} modifier volumes but settings for {len(modifiers)}")
+    densities = []
+    for mod in modifiers:
+        setting = mod.find("metadata[@key='sparse_infill_density']")
+        if setting is None:
+            raise ValueError(f"no sparse_infill_density for the modifier on plate {plate}")
+        densities.append(_density(setting.get("value")))
+    return densities
+
+
+def zones_from_project(project: Path, plate: int = 1, rest_clear_mm: float = 6.0) -> dict[str, ProjectZone]:
     """The zones to measure in G-code sliced from one of our Bambu projects (bambu.write_project), in that plate's
     bed coordinates: ``firm arch zone`` (the modifier's plan: the union of its triangles seen from above) and
     ``rest of the insole`` (the insole's plan away from the firm zone by ``rest_clear_mm``, so the walls and the
-    zone's edge don't blur the two). No firm zone in the project: only the second, as ``insole``. A zone with
-    nothing left in it is left out. ``plate`` counts from 1, as Bambu Studio does."""
+    zone's edge don't blur the two). With one infill, measure the same arch as the other plate of a firmness
+    pair, otherwise just ``insole``. Each list of rings carries its ``asked_pct``. Plates count from 1."""
     import shapely
     from shapely.ops import unary_union
 
@@ -494,11 +543,30 @@ def zones_from_project(project: Path, plate: int = 1, rest_clear_mm: float = 6.0
     r = bambu.read_project(Path(project))
     if not 1 <= plate <= len(r["parts"]):
         raise ValueError(f"{Path(project).name} has {len(r['parts'])} plate(s), not a plate {plate}")
+    base = _density(r["config"].get("sparse_infill_density"))
+    settings = ET.fromstring(r["model_settings"])
+
+    def bed_transform(index):
+        # Undo only the shift between plates in project space, keeping the piece's turn and position on its bed.
+        transform = np.array(r["parts"][index]["transform"])
+        transform[9:11] -= bambu.plate_offset(r["config"]["printable_area"], index)
+        return transform
+
     part = r["parts"][plate - 1]
-    dx, dy = bambu.plate_offset(r["config"]["printable_area"], plate - 1)
+    transform = bed_transform(plate - 1)
+    modifiers = part["modifiers"]
+    densities = _modifier_densities(settings, plate, len(modifiers))
+    if not modifiers:
+        for i, other in enumerate(r["parts"]):
+            if (other["modifiers"] and np.array_equal(part["vertices"], other["vertices"])
+                    and np.array_equal(part["faces"], other["faces"])
+                    and np.allclose(transform, bed_transform(i), rtol=0, atol=1e-9)):
+                modifiers = other["modifiers"]
+                densities = _modifier_densities(settings, i + 1, len(modifiers))
+                break
 
     def plan(vertices, faces):
-        P = bambu.placed_vertices(part["transform"], vertices)[:, :2] - (dx, dy)
+        P = bambu.placed_vertices(transform, vertices)[:, :2]
         tris = [shapely.Polygon(P[f]) for f in np.asarray(faces)]
         return unary_union([t for t in tris if t.area > 1e-9]).buffer(0)
 
@@ -507,13 +575,21 @@ def zones_from_project(project: Path, plate: int = 1, rest_clear_mm: float = 6.0
         return [[list(map(float, pt)) for pt in ring.coords] for p_ in polys for ring in (p_.exterior, *p_.interiors)]
 
     whole = plan(part["vertices"], part["faces"])
-    if not part["modifiers"]:
-        zones = {"insole": rings(whole)}
-    else:
-        firm = unary_union([plan(m["vertices"], m["faces"]) for m in part["modifiers"]])
-        zones = {"firm arch zone": rings(firm.intersection(whole)),
-                 "rest of the insole": rings(whole.difference(firm.buffer(rest_clear_mm)))}
-    return {k: v for k, v in zones.items() if v}
+    if not modifiers:
+        return {"insole": ProjectZone(rings(whole), base, base)}
+
+    plans = [plan(m["vertices"], m["faces"]) for m in modifiers]
+    zones = {}
+    for i, (shape, pct) in enumerate(zip(plans, densities, strict=True), 1):
+        name = "firm arch zone" if part["modifiers"] else "arch zone (one infill on this plate)"
+        if len(plans) > 1:
+            name += f" {i}"
+        arch = rings(shape.intersection(whole))
+        zones[name] = ProjectZone(arch, base, pct) if part["modifiers"] else ProjectZone(arch, base, base, pct)
+    rest = rings(whole.difference(unary_union(plans).buffer(rest_clear_mm)))
+    if rest:
+        zones["rest of the insole"] = ProjectZone(rest, base, base)
+    return zones
 
 
 def _flows(moves: list[Move], a_fil: float) -> list[tuple[float, Move]]:
@@ -529,10 +605,50 @@ def _flows(moves: list[Move], a_fil: float) -> list[tuple[float, Move]]:
     return out
 
 
+def _infill_problems(settings: dict, zones: dict, reports: list[dict]) -> list[str]:
+    """Compare only project zones. Hand-drawn outlines have no requested infill, even with the same names."""
+    measured = {r["name"]: r["firmness"] for r in reports if "asked_pct" in r}
+    if not measured:
+        return []
+    problems = []
+    base = next(zone.base_pct for zone in zones.values() if isinstance(zone, ProjectZone))
+    if "sparse_infill_density" in settings:
+        try:
+            sliced = _density(settings["sparse_infill_density"])
+        except ValueError as e:
+            problems.append(f"could not read the G-code's infill setting: {e}")
+        else:
+            if sliced != base:
+                problems.append(f"sliced with {sliced:g}% infill, the project asks {base:g}%")
+
+    rest = measured.get("rest of the insole")
+    for name, firmness in measured.items():
+        zone = zones[name]
+        if firmness is None:
+            problems.append(f"could not tell whether {name} got its infill")
+            continue
+        pct = zone.other_pct if zone.other_pct is not None else zone.asked_pct
+        if rest is None or pct <= base:
+            continue
+        # Both inputs to firmness have three decimal places. Drop only floating-point noise at the cutoff.
+        increase = round((firmness - rest) * 100, 4)
+        cutoff = MIN_ARCH_INCREASE_FRACTION * (pct - base)
+        if zone.other_pct is not None:
+            if increase > cutoff:
+                problems.append("this plate asks for one infill but its arch zone reads firmer: "
+                                "is this the other plate's G-code?")
+        elif increase < cutoff:
+            problems.append(f"the arch zone was printed no firmer than the rest (read {firmness:.0%} against "
+                            f"{rest:.0%}, asked {pct:g}% against {base:g}%): the modifier was lost, "
+                            "or this G-code is from another plate")
+    return problems
+
+
 def check(text: str, limits: Limits | None = None, zones: dict[str, list] | None = None,
           cell_mm: float = 4.0) -> Report:
     """Check G-code text against ``limits`` (defaults: the file's own settings) and measure each named zone's
-    infill fill fraction. -> Report (``ok`` when there are no problems)."""
+    infill. With zones_from_project, check the base setting and the arch's increase over the rest.
+    ``firmness`` is the fraction of space between shells filled with plastic, ``asked_pct`` is in percent."""
     import shapely
 
     p = parse(text)
@@ -642,7 +758,16 @@ def check(text: str, limits: Limits | None = None, zones: dict[str, list] | None
         for name, poly in zones.items():
             r = zone_fill(samples, poly, heights, top, bottom, cell_mm, top_mm=top_mm, bottom_mm=bottom_mm,
                           layer_z=p.layer_z, filament_mm=diameter)
+            # Solid infill fills its whole share of the space. Sparse infill fills a fraction of what remains.
+            solid = r["solid_infill"]
+            r["firmness"] = None
+            if r["layers"] and (solid is not None or r["infill"] is not None):
+                solid = solid or 0.0
+                r["firmness"] = solid + (1 - solid) * (r["infill"] or 0.0)
+            if isinstance(poly, ProjectZone):
+                r["asked_pct"] = poly.asked_pct
             zone_reports.append(dict(name=name, **r))
+        problems.extend(_infill_problems(p.settings, zones, zone_reports))
     return Report(problems, notes, round(max_flow, 2), zone_reports)
 
 
@@ -659,7 +784,7 @@ def main(argv=None) -> int:
     ap.add_argument("--zones", help='JSON file: {"name": [[x, y], ...], ...} (or a list of rings per name, holes '
                                      'included), plan outlines in bed mm')
     ap.add_argument("--project", help="the Bambu project (ours, from footscan.bambu) the G-code was sliced from: "
-                                      "measure its firm arch zone and the rest of the insole")
+                                      "check the infill each zone on this plate asked for")
     ap.add_argument("--max-flow", type=float, help="a lower flow limit, mm^3/s, than the file's filament setting")
     args = ap.parse_args(argv)
     try:
@@ -701,6 +826,9 @@ def main(argv=None) -> int:
     print(f"fastest flow (allowing for the file's rounding): {r.max_flow_mm3s} mm^3/s")
     for z in r.zones:
         fill = "no sparse infill between the shells" if z["infill"] is None else f"infill {z['infill'] * 100:.0f}%"
+        if "asked_pct" in z:
+            firmness = "unknown" if z["firmness"] is None else f"{z['firmness']:.0%}"
+            fill = f"asked {z['asked_pct']:g}%, firmness {firmness}, {fill}"
         if z.get("solid_infill"):
             fill += f", solid infill in {z['solid_infill'] * 100:.0f}% of the space between the shells"
         solid = "" if z["solid"] is None else f", all plastic {z['solid'] * 100:.0f}% of its volume"
