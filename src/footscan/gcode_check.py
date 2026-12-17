@@ -35,8 +35,8 @@ import numpy as np
 
 FILAMENT_DIAMETER_MM = 1.75
 
-# A judgment from the SYNTHETIC PrusaSlicer comparison in docs/gcode-check.md. Allow for walls and the grid
-# reading a firm zone low by requiring only half the requested increase over the rest.
+# Judgments from the SYNTHETIC PrusaSlicer comparison in docs/gcode-check.md. Walls and the grid can read a
+# firm zone low. Require half the requested increase and allow up to halfway to the next firmer plate.
 MIN_ARCH_INCREASE_FRACTION = 0.5
 
 # Feature labels: Bambu Studio and OrcaSlicer write "; FEATURE: Sparse infill", PrusaSlicer ";TYPE:Internal infill".
@@ -495,7 +495,7 @@ class ProjectZone(list):
         super().__init__(rings)
         self.base_pct = base_pct
         self.asked_pct = asked_pct
-        self.other_pct = other_pct  # only set when a plate with one infill borrows the other plate's arch
+        self.other_pct = other_pct  # the borrowed arch's infill, or the next higher request for this same zone
 
 
 def _density(value) -> float:
@@ -534,8 +534,9 @@ def zones_from_project(project: Path, plate: int = 1, rest_clear_mm: float = 6.0
     bed coordinates: ``firm arch zone`` (the modifier's plan: the union of its triangles seen from above) and
     ``rest of the insole`` (the insole's plan away from the firm zone by ``rest_clear_mm``, so the walls and the
     zone's edge don't blur the two). With one infill, measure the same arch as the other plate of a firmness
-    pair, otherwise just ``insole``. Each list of rings carries its ``asked_pct``. A borrowed arch also carries
-    the other plate's requested infill as ``other_pct``. Plates count from 1."""
+    pair, otherwise just ``insole``. Each list of rings carries its ``asked_pct``. For a borrowed arch, ``other_pct``
+    is the other plate's request. For a modifier it is the next higher infill requested for the same zone
+    on an identical piece in the same place, or None if no plate asks for more. Plates count from 1."""
     import shapely
     from shapely.ops import unary_union
 
@@ -561,17 +562,25 @@ def zones_from_project(project: Path, plate: int = 1, rest_clear_mm: float = 6.0
     modifiers = part["modifiers"]
     densities = _modifier_densities(settings, plate, len(modifiers))
     other_densities: list[float | None] = [None] * len(modifiers)
-    if not modifiers:
-        # Only borrow an arch outline when it falls on the same piece in the same place on the bed.
-        for i, other in enumerate(r["parts"]):
-            if not other["modifiers"] or not same_mesh(part, other):
-                continue
-            if not np.allclose(transform, bed_transform(i), rtol=0, atol=1e-9):
-                continue
+    # Only compare arches on the same piece in the same place on the bed.
+    for i, other in enumerate(r["parts"]):
+        if i + 1 == plate or not other["modifiers"] or not same_mesh(part, other):
+            continue
+        if not np.allclose(transform, bed_transform(i), rtol=0, atol=1e-9):
+            continue
+        if not modifiers:
+            # With one infill, borrow the other plate's outline and measure it against our base.
             modifiers = other["modifiers"]
             densities = [base] * len(modifiers)
             other_densities = _modifier_densities(settings, i + 1, len(modifiers))
             break
+        if len(modifiers) != len(other["modifiers"]):
+            continue
+        if not all(same_mesh(a, b) for a, b in zip(modifiers, other["modifiers"], strict=True)):
+            continue
+        for j, pct in enumerate(_modifier_densities(settings, i + 1, len(modifiers))):
+            if pct > densities[j] and (other_densities[j] is None or pct < other_densities[j]):
+                other_densities[j] = pct
 
     def plan(vertices, faces):
         P = bambu.placed_vertices(transform, vertices)[:, :2]
@@ -630,24 +639,31 @@ def _infill_problems(settings: dict, zones: dict, reports: list[dict]) -> list[s
                 problems.append(f"sliced with {sliced:g}% infill, the project asks {base:g}%")
 
     rest = measured.get("rest of the insole")
+    report_missing_rest = "rest of the insole" not in measured
     for name, firmness in measured.items():
         zone = zones[name]
         if firmness is None:
             problems.append(f"could not tell whether {name} got its infill")
             continue
         if rest is None:
+            if report_missing_rest and zone.asked_pct > base:
+                problems.append(f"no rest of the insole to compare {name} against (the arch zone covers the whole "
+                                "insole): can't tell whether it printed firmer than the rest")
+                report_missing_rest = False  # one problem even if several modifiers cover the insole together
             continue
         pct, other = zone.asked_pct, zone.other_pct
         # Both inputs to firmness have three decimal places. Drop only floating-point noise at the cutoff.
         increase = round((firmness - rest) * 100, 4)
         if pct > base and increase < MIN_ARCH_INCREASE_FRACTION * (pct - base):
-            problems.append(f"the arch zone was printed no firmer than the rest (read {firmness:.0%} against "
+            problems.append(f"{name} was printed no firmer than the rest (read {firmness:.0%} against "
                             f"{rest:.0%}, asked {pct:g}% against {base:g}%): the modifier was lost, "
                             "or this G-code is from another plate")
-        elif (pct == base and other is not None and other > base
-              and increase > MIN_ARCH_INCREASE_FRACTION * (other - base)):
-            problems.append("this plate asks for one infill but its arch zone reads firmer: "
-                            "is this the other plate's G-code?")
+        if other is not None and other > pct:
+            ceiling = (pct - base) + MIN_ARCH_INCREASE_FRACTION * (other - pct)
+            if increase > ceiling:
+                problems.append(f"{name} reads firmer than this plate asks (read {firmness:.0%} against "
+                                f"{rest:.0%}, asked {pct:g}%; the other plate asks {other:g}%): "
+                                "this G-code looks like the other plate's")
     return problems
 
 
