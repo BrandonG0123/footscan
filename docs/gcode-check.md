@@ -55,5 +55,36 @@ infill, not as infill. Use the figures to compare zones of one file, not as lab 
 `--plate` counts from 1 (`--plate 0` is refused), and a `--zones` file that isn't an object of point rings, or a
 `--project` that isn't one of footscan's Bambu projects, is a one-line error.
 
-Not verified yet: it has not been run on G-code that Bambu Studio itself sliced (its command line crashes on the
-Mac, 02.04.00.70, so that needs a file exported from the app), and nothing it passed has been printed.
+## Checking a firmness pair
+
+Export the two sliced files separately and check each with the same `--project` and **its own `--plate` number**.
+The check can catch a firm file on the softer plate. The reverse can still pass.
+
+The report shows each zone's **asked** infill beside its measured **firmness**. Firmness counts the space
+between the shells filled by solid infill plus the sparse infill in the space left over. In this SYNTHETIC
+example the project asks for a 20% base and the rest of the insole reads 20%.
+
+| Plate | Arch infill asked for | Lowest arch firmness that passes | Highest allowed by the pair check |
+| --- | --- | --- | --- |
+| 1 (softer) | 60% | 40% | 80% |
+| 2 (firmer) | 100% | 60% | No ceiling |
+
+An arch reading 100% on plate 1 fails with a message saying the G-code looks like the other plate's.
+An arch reading 60% on plate 2 lands exactly on that plate's minimum, so the softer file passes there.
+
+The check compares the arch with the **measured rest of the insole** in the same file. Both cutoffs are
+judgments from the SYNTHETIC PrusaSlicer comparison above.
+
+- Each firm arch must gain at least half the difference between its requested infill and the base infill.
+  A smaller gain can mean the slicer lost the modifier.
+- On the softer plate the ceiling is halfway between the two requested arch infills, measured as an increase
+  over the base. In the example, the arch may read up to 60 percentage points above the rest. Only a larger
+  increase fails. If the softer plate has one infill throughout, the check borrows the arch outline from the
+  identical piece in the same position and uses the base as the softer arch's request.
+
+Infill problems name the zone. If the firm arch leaves no rest of the insole to compare against, the check
+fails. It also flags a zone it couldn't measure or a sliced base setting that differs from the project's.
+
+This check has yet to run on G-code sliced by Bambu Studio. Bambu Studio's command line crashes on the Mac
+(version 02.04.00.70), so export the sliced file from the app with **Slice**, then
+**File > Export > Export plate sliced file**. Nothing it passed has been printed.
