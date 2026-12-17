@@ -65,7 +65,12 @@ The check flags a different base infill in the sliced file's settings or a zone 
 plate with a modifier, the arch must read firmer than the rest by at least half the difference the project
 asked for. A smaller increase suggests a lost modifier or the wrong file. On a plate with one infill, the
 check uses the other plate's arch outline on the identical piece. An increase above that same threshold
-suggests the other plate's G-code. The halfway cutoff is a judgment based on the SYNTHETIC comparison above.
+suggests the other plate's G-code.
+
+When both plates have a modifier over the same arch, both files can clear the minimum. The check also
+flags an increase over the rest that's closer to what the other plate asked for. An exact tie gives no
+evidence of a swap. The halfway rule is a judgment informed by the SYNTHETIC comparison above. Small
+differences between settings can be hard to tell apart.
 
 Not verified yet: it has not been run on G-code that Bambu Studio itself sliced (its command line crashes on the
 Mac, 02.04.00.70, so that needs a file exported from the app), and nothing it passed has been printed.
