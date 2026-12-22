@@ -8,6 +8,9 @@ slicer wrote, before it goes to the printer, and measures how firm each zone was
 .venv/bin/python -m footscan.gcode_check insole.gcode.3mf --plate 1 --project insole-pair-...-2plates.3mf
 ```
 
+That looks at one plate. Before printing a firmness pair, check both plates in one command ('Checking a
+firmness pair', below).
+
 What it checks, on every extruding move of the model (the printer's own start and end sequences, such as the
 X1's purge into the chute at negative x, are left out):
 
@@ -55,5 +58,96 @@ infill, not as infill. Use the figures to compare zones of one file, not as lab 
 `--plate` counts from 1 (`--plate 0` is refused), and a `--zones` file that isn't an object of point rings, or a
 `--project` that isn't one of footscan's Bambu projects, is a one-line error.
 
-Not verified yet: it has not been run on G-code that Bambu Studio itself sliced (its command line crashes on the
-Mac, 02.04.00.70, so that needs a file exported from the app), and nothing it passed has been printed.
+## Checking a firmness pair
+
+Check both plates in one command. In Bambu Studio, export each plate's sliced file separately (Slice all,
+then File > Export > Export plate sliced file, once per plate). Give **plate 1's file first**, then plate 2's,
+and the pair project:
+
+```bash
+.venv/bin/python -m footscan.gcode_check <plate 1 file>.gcode.3mf <plate 2 file>.gcode.3mf --project pair.3mf
+```
+
+The order says which plate is which, so leave out `--plate`. The first file is checked against plate 1 of the
+project, the second against plate 2. Plain `.gcode` files work the same way. A `.gcode.3mf` that holds both
+plates can be given twice.
+
+It prints each plate's full report under a `plate 1: <file name>` or `plate 2: <file name>` line. Then one
+`pair:` line gives each plate's arch against the rest of its own insole. The last line is exactly one of:
+
+- `OK to send both plates`: both plates pass their own checks and the pair comparison.
+- `NOT OK: fix the problems above before printing either plate`: a problem on either plate, or in the pair
+  comparison (a `PROBLEM: pair:` line). One bad plate stops both.
+
+The command exits 0, 1 or 2: OK, NOT OK, or an input error.
+
+To look at one plate on its own, give its one file and its own `--plate` number:
+
+```bash
+.venv/bin/python -m footscan.gcode_check <plate 2 file>.gcode.3mf --plate 2 --project pair.3mf
+```
+
+That ends `OK to send` or `NOT OK: fix the problems above before printing`. It holds the plate only to its
+own limits, so it can't tell which plate a file came from. It is not the go-ahead for a pair.
+
+The report shows each zone's **asked** infill beside its measured **firmness**. Firmness counts the space
+between the shells filled by solid infill plus the sparse infill in the space left over. In this SYNTHETIC
+example the project asks for a 20% base and the rest of the insole reads 20%.
+
+| Plate | Arch infill asked for | Lowest arch firmness that passes | Highest that passes on that plate |
+| --- | --- | --- | --- |
+| 1 (softer) | 60% | 40% | 80% |
+| 2 (firmer) | 100% | 60% | No ceiling |
+
+An arch reading 100% on plate 1 fails with a message saying the G-code looks like the other plate's.
+An arch reading 60% on plate 2 lands exactly on that plate's minimum, so the softer file passes there.
+
+So one plate checked alone catches a firm file on the softer plate, but not a soft file on the firmer plate.
+The pair comparison adds that. A file that clears both plates' own limits now fails as a pair. For example,
+the same G-code exported twice, once for each plate: in the example above its 60% arch passes plate 1 and
+plate 2 alone. Plate 2's arch must read firmer than plate 1's, each measured over that file's own rest of the
+insole, by at least half the difference between the two asked infills. In the example that is 20 percentage
+points (half of 100 less 60). The same arch twice is 0 points apart, so the pair fails with a `PROBLEM: pair:`
+line ending `the two files look like the same plate's G-code, or swapped`. Plate 1's arch firmer than plate
+2's fails the same way. If the two files' G-code is identical to the byte, it is refused outright (below); if
+it differs at all, even in one comment, this comparison is what catches it. If either arch or either rest
+couldn't be measured, the pair fails with this line:
+
+```
+PROBLEM: pair: could not compare the arches without a reading for each arch and the rest of each insole
+```
+
+Some inputs are refused before anything is checked. Each prints one `error:` line and no OK or NOT OK line:
+
+- the same G-code for both plates, even under two names:
+  `the two plates have identical G-code. Export plate 1 and plate 2 separately.`
+- `--plate` with two files: `omit --plate with two files. Give plate 1 first and plate 2 second.`
+- two files without a project: `with two files, give the firmness pair project with --project`
+- more than two files: `give one G-code file or two files for a firmness pair`
+- a project that isn't a firmness pair (two plates, the same piece in the same place, plate 2's arch asked
+  firmer than plate 1's): `<project file> is not a firmness pair. Use --plate to check each plate on its own.`
+- a `.gcode.3mf` without its plate's G-code, for example plate 1's export given second:
+  `<file name> has no Metadata/plate_2.gcode (it has: ...)`. Export that plate again, or fix the order.
+
+The check compares the arch with the **measured rest of the insole** in the same file. Both cutoffs are
+judgments from the SYNTHETIC PrusaSlicer comparison above. The pair cutoff is the same half-the-difference
+judgment (`MIN_ARCH_INCREASE_FRACTION` in src/footscan/gcode_check.py).
+
+- Each firm arch must gain at least half the difference between its requested infill and the base infill.
+  A smaller gain can mean the slicer lost the modifier.
+- On the softer plate the ceiling is halfway between the two requested arch infills, measured as an increase
+  over the base. In the example, the arch may read up to 60 percentage points above the rest. Only a larger
+  increase fails. If the softer plate has one infill throughout, the check borrows the arch outline from the
+  identical piece in the same position and uses the base as the softer arch's request.
+- Between the plates, plate 2's arch must read firmer over its own rest than plate 1's arch over its own
+  rest, by at least half the difference between the two requested arch infills. A smaller gap can mean the
+  same plate's G-code twice, or the two files swapped.
+
+Infill problems name the zone. If the arch zone covers the whole insole, there is no rest to compare it
+against and the check fails, saying what it couldn't tell: on a firm plate, whether the arch printed firmer; on
+the one-infill plate of a pair, whether the file is that plate's or the other's. It also flags a zone it
+couldn't measure or a sliced base setting that differs from the project's.
+
+This check has yet to run on G-code sliced by Bambu Studio. Bambu Studio's command line crashes on the Mac
+(version 02.04.00.70), so export the sliced file from the app with **Slice**, then
+**File > Export > Export plate sliced file**. Nothing it passed has been printed.
