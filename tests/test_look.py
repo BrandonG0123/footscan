@@ -129,12 +129,18 @@ def test_the_not_touching_limit_is_the_one_asked_for(made):
     assert not ok and "more than 1.5 mm under" in found
 
 
-def test_zones_are_shares_of_the_foots_length_so_a_longer_outline_doesnt_move_them(made):
+def test_zones_are_shares_of_the_foots_length_so_a_longer_outline_doesnt_move_them():
     """The same foot on a 300 mm outline: the shape under the foot is the same, so its zones read the same when
-    they are cut along the foot (report base_taper_x_mm), not along the longer insole."""
-    ins, sole = made
-    long = insole.from_scan(synth.curved_foot("right", leg=False), "right",
-                            insole.InsoleParams(surface="designed", target_length_mm=300.0))
+    they are cut along the foot (report base_taper_x_mm), not along the longer insole. Both with the arch wall, so
+    the inner midfoot's sole is over the insole out to the foot's edge on both: without it the zone ends at the
+    outline's inner edge, and the longer outline, a little wider too, takes in more of it (since 23 Dec 2026, when
+    the wall went off by default, 3313 points against 3506 on the curved foot, SYNTHETIC)."""
+    foot = synth.curved_foot("right", leg=False)
+    ins = insole.from_scan(foot, "right", insole.InsoleParams(surface="designed", target_length_mm=275.0,
+                                                              arch_wall=True))
+    sole = insole.sole_in_place(ins.sole, ins.params, ins.report)
+    long = insole.from_scan(foot, "right",
+                            insole.InsoleParams(surface="designed", target_length_mm=300.0, arch_wall=True))
     long_sole = insole.sole_in_place(long.sole, long.params, long.report)
     assert long.report["base_taper_x_mm"] == ins.report["base_taper_x_mm"]
     a = look.zones(look.grid(ins.mesh, sole), "right", along=ins.report["base_taper_x_mm"])
