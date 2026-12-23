@@ -115,7 +115,7 @@ test("an insole whose top is from before the designed footbed is counted under i
   const server = readFileSync(new URL("../../src/footscan/server.py", import.meta.url), "utf8");
   const block = server.slice(server.indexOf("STALE_MESSAGES = {"), server.indexOf("None:", server.indexOf("STALE_MESSAGES = {")));
   const reasons = [...block.matchAll(/^ {4}"(\w+)":/gm)].map((m) => m[1]);
-  assert.deepEqual(reasons, ["model", "shoe", "prep", "outline", "surface", "rolled", "standing"]);
+  assert.deepEqual(reasons, ["model", "shoe", "prep", "outline", "surface", "arch_wall", "rolled", "standing"]);
   for (const reason of reasons) assert.ok(reason === "rolled" || STALE_SHORT[reason], reason);
 });
 

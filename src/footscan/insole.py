@@ -176,8 +176,15 @@ class InsoleParams:
     # (server.STUDIO_SURFACE) and `footscan insole` make "designed"; "scan" here keeps the generator's own tests on it
     surface: str = "scan"
     # "designed" only: along the inner side of the midfoot the top climbs on past the outline's edge, up the inside of
-    # the shoe, following the scanned arch (_arch_wall). The bottom stays the outline: only the wall leans out over it
-    arch_wall: bool = True
+    # the shoe, following the scanned arch (_arch_wall). The bottom stays the outline: only the wall leans out over it.
+    # Off by default since 23 Dec 2026, the owner's choice: seen from the top the insole is to look like the large
+    # brands' insoles, a plain outline with nothing past its edge, though that leaves the arch where the outline's
+    # inner edge cuts the scanned sole (right sole-up scan LIDAR_nwb_relaxed_R_20261027-151404-2349, 275 mm, standard,
+    # cloud, 16 Dec 2026: 11.5 mm off the table; with the wall 21.7, its bump 16 mm past the outline seen from above)
+    arch_wall: bool = False
+    # with arch_wall, how far past the outline's edge the wall may reach, seen from above (mm). 16: as it was from
+    # 4 Dec to 23 Dec 2026 (on that scan: 8 mm gives the arch 17.3 mm off the table)
+    arch_wall_reach_mm: float = 16.0
     # "designed" only: total contact across the whole width of the heel-to-ball, the outer side included (held to the
     # "scan" top there), as the owner's first print followed it; False: the inner side and the middle only
     contact_outer: bool = True
@@ -457,7 +464,6 @@ ARCH_WALL_ALONG = (0.24, 0.32, 0.58)  # grows in from 24% to 32% of the foot's l
                                       # under the sole, where the first print's was about 19%; full to 58%: 23%
                                       # (right sole-up scan LIDAR_nwb_relaxed_R_20261027-151404-2349, 275 mm,
                                       # standard, cloud, 9 Dec 2026), the wall 5.2 mm out at 62%, none by 66%
-ARCH_WALL_REACH_MM = 16.0   # at most this far past the outline's edge
 ARCH_WALL_RISE = 1.0        # its underside rises this many mm per mm out from the edge: 45 degrees, an overhang FDM
                             # prints without supports
 ARCH_WALL_MIN_MM = 3.0      # it ends where it would be thinner than this, top to underside straight up (2.1 mm
@@ -770,7 +776,7 @@ def _arch_wall(outline, in_out, in_sil, top, X, Y, x0, length, foot, p):
     never above it) and its underside rising ARCH_WALL_RISE mm per mm out from the edge (45 degrees: it prints
     without supports and lies along the curve where a shoe's footbed meets its upper). It reaches out as far as it
     stays at least ARCH_WALL_MIN_MM thick (measured straight up) over the foot and up to ARCH_WALL_PAST_FOOT_MM past
-    its scanned edge (so the rim's rounding is beside the arch's border, not under it), at most ARCH_WALL_REACH_MM,
+    its scanned edge (so the rim's rounding is beside the arch's border, not under it), at most p.arch_wall_reach_mm,
     along ARCH_WALL_ALONG.
 
     Why: a shoe's outline is narrower than the foot under the arch. On a flat foot the arch's border hangs past the
@@ -793,7 +799,7 @@ def _arch_wall(outline, in_out, in_sil, top, X, Y, x0, length, foot, p):
     xs = X[0]
     sign = 1.0 if foot == "right" else -1.0     # the inner side is the foot's left (+y) for a right foot
     s = (xs - x0) / length
-    allowed = ARCH_WALL_REACH_MM * _arch_wall_along(s, p)
+    allowed = p.arch_wall_reach_mm * _arch_wall_along(s, p)
     e = np.where(in_out, 0.0, shapely.distance(outline, shapely.points(X, Y)))   # how far outside the outline
     thick = top - ARCH_WALL_RISE * e
     past_foot = ndimage.distance_transform_edt(~in_sil) * GRID_MM   # how far past the foot's scanned edge

@@ -2417,7 +2417,8 @@ def test_an_insole_whose_source_cant_be_read_is_not_downloadable_and_the_review_
         (d / "insole" / "insole.json").write_text("{}", encoding="utf-8")
         server.write_json(d / "capture.json", {"capture_id": cid, "insole": {"made": "x", "source": "m",
                                                                              "outline_shape": "generic",
-                                                                             "surface": server.STUDIO_SURFACE}})
+                                                                             "surface": server.STUDIO_SURFACE,
+                                                                             "arch_wall": False}})
 
     def source(folder, meta):
         if folder.name == "A":
@@ -2771,10 +2772,32 @@ def test_an_insole_made_before_the_designed_top_is_stale(tmp_path):
         meta["insole"]["surface"] = "scan"
         assert insole_stale_reason(tmp_path, meta) == "surface"
         meta["insole"]["surface"] = STUDIO_SURFACE
+        meta["insole"]["arch_wall"] = False
         assert insole_stale_reason(tmp_path, meta) is None
     finally:
         server.source_stamp, server.insole_source = orig
     assert "designed" in STALE_MESSAGES["surface"]
+
+
+def test_a_designed_insole_made_with_the_arch_wall_is_stale_now_that_the_studio_keeps_the_plain_outline(tmp_path):
+    """From 4 to 23 Dec 2026 the designed top had the arch wall, a bump past the outline seen from the top; the
+    owner chose the plain outline. One made with it, or before whether it had one was recorded, is out of date; one
+    made without it is not."""
+    from footscan.server import STALE_MESSAGES, STUDIO_SURFACE, insole_stale_reason
+    import footscan.server as server
+
+    meta = {"insole": {"made": "x", "outline_shape": "generic", "source": "s", "surface": STUDIO_SURFACE}}
+    orig = server.source_stamp, server.insole_source
+    server.source_stamp, server.insole_source = (lambda path: "s"), (lambda folder, meta: None)
+    try:
+        assert insole_stale_reason(tmp_path, meta) == "arch_wall"                  # before the wall was recorded
+        meta["insole"]["arch_wall"] = True
+        assert insole_stale_reason(tmp_path, meta) == "arch_wall"
+        meta["insole"]["arch_wall"] = False
+        assert insole_stale_reason(tmp_path, meta) is None
+    finally:
+        server.source_stamp, server.insole_source = orig
+    assert "plain outline" in STALE_MESSAGES["arch_wall"]
 
 
 # ---- uploads that end early, a full disk, the log, and two requests at once (Codex review, 2026-11-17) -----

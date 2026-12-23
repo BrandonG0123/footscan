@@ -71,7 +71,9 @@ held against the insole. The share more than 3 mm under the sole:
 The first print comes up the forefoot's sides, and the shoe-shaped prints are flat there. The ball's edge is held at
 40% (`contact_edge_zones`, `contact_edge_max_share`), a judgment between 3% and 90%. The heel's and the outer
 midfoot's edges aren't held: the first print, the one he liked, is no better there. The inner midfoot's edge is not
-measured on a shoe-shaped outline, because there the arch stands past the outline and the arch wall meets it instead.
+measured on a shoe-shaped outline, because there the arch stands past the outline. The arch wall met it there until
+23 Dec 2026; since then, by Brandon's choice that the insole look like the brands' from the top, there is no wall by
+default and that part of the arch is left without support (docs/insole.md, *Seen from the top*).
 A ball edge at or past the outline is reported, not failed (the shoe's limit). One not seen at all fails as the zones
 do, except on a standing scan.
 
