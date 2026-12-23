@@ -2217,6 +2217,14 @@ def _old_default_outline(ins: dict) -> bool:
     return not (ins.get("outline") == "foot" and ins.get("shoe_length_mm") is None)
 
 
+def _old_arch_wall(ins: dict) -> bool:
+    """Was this designed insole made with the arch wall (seen from the top, a bump past its outline on the arch
+    side), or before whether it had one was recorded? The wall was on by default from 4 Dec to 23 Dec 2026; since
+    then the studio's insoles keep the plain outline (InsoleParams.arch_wall, the owner's choice), so one made with
+    it is out of date. An insole with another top is stale for that instead ("surface")."""
+    return ins.get("surface") == STUDIO_SURFACE and ins.get("arch_wall", True) is not False
+
+
 STUDIO_SURFACE = "designed"   # how the studio's insoles shape their top (insole.SURFACES)
 STUDIO_BUILD = "standard"     # and how they're built (insole.BUILDS): a printed shell under a soft top cover
 
@@ -2248,6 +2256,9 @@ STALE_MESSAGES = {
     "surface": "This insole's top follows the scan's every bump, from before insoles had a smooth designed footbed "
                "(its arch measured from the scan); made again, it gets the designed top.",
     # the headline: rolled_rescan adds what was found and the retake steps, as Make insole's refusal has them
+    "arch_wall": "This insole was made before 23 Dec 2026, when its arch support could bulge past the outline on the "
+                 "arch side (the arch wall); made again, it keeps the plain outline seen from the top, like a shop "
+                 "insole.",
     "rolled": "This insole can't be downloaded: the forefoot was rolled onto one edge in the scan it was made from. "
               "Scan this foot again.",
     # the headline: STANDING_RESCAN adds why and how to scan again (sole_scan_read_as_standing)
@@ -2331,7 +2342,7 @@ def insole_stale_reason(folder: Path, meta: dict) -> str | None:
     since, or can't be read), "prep" (the way a sole scan is prepared changed), "rolled" (made from a sole scan with a rolled forefoot,
     which Make insole refuses now), "shoe" (the shoe it was cut to, a saved shoe or a shoe's scan, changed or is
     gone), "outline" (cut to the foot's outline by the old default), "surface" (its top isn't the shape the studio
-    makes now, STUDIO_SURFACE), or None (it isn't, or there's no successful insole).
+    makes now, STUDIO_SURFACE), "arch_wall" (made with the arch wall, or before that was recorded), or None (it isn't, or there's no successful insole).
 
     "rolled" says that made again no insole comes from this scan, which holds only while the model and its
     preparation are the ones it was made from: a new model, or a new preparation, may read the ball of the foot
@@ -2354,6 +2365,8 @@ def insole_stale_reason(folder: Path, meta: dict) -> str | None:
             return "outline"
         if ins.get("surface", "scan") != STUDIO_SURFACE:
             return "surface"
+        if _old_arch_wall(ins):
+            return "arch_wall"
     except (ValueError, OSError):  # what it was made from can't be read (or is mid-rebuild): not current
         return "model"
     return None
@@ -2563,6 +2576,9 @@ def make_insole(folder: Path, meta: dict, length_mm: float | None = None, shoe: 
                 max_fill_mm=r["max_fill_mm"], foot_max_fill_mm=r["foot_max_fill_mm"], sole=r["sole"], bed=r["bed_fit"], warnings=r["warnings"],
                 files=sorted(INSOLE_FILES), source=stamp, prep=foot_prep.prep_version(meta.get("scan_kind")), shoe_length_mm=length_mm,
                 surface=r["surface"], build=build, stack=r["stack"],
+                # whether the designed top went on past the outline as the arch wall (insole_stale_reason: the
+                # studio's insoles have none since 23 Dec 2026)
+                arch_wall=r.get("arch_wall") is not None,
                 # which outline was asked for, so the studio shows the same choice after a reload: a saved shoe,
                 # a shoe's-insole scan, or the foot's own (lengthened or not)
                 outline="saved" if saved is not None else "scan" if shoe is not None else r["outline_from"],

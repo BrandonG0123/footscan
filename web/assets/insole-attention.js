@@ -7,6 +7,7 @@ export const STALE_SHORT = {
   model: "the 3D model was replaced or rebuilt", shoe: "the shoe it was cut to was saved again or removed",
   prep: "the way sole scans are prepared has changed", outline: "cut to the foot's own outline, from before the generic outline",
   surface: "made before the smooth designed footbed",
+  arch_wall: "its arch bulges past the outline, from before the plain outline (23 Dec 2026)",
   standing: "a photo reconstruction marked as a sole scan, never checked for a forefoot rolled onto one edge",
 };
 
