@@ -176,13 +176,15 @@ class InsoleParams:
     # (server.STUDIO_SURFACE) and `footscan insole` make "designed"; "scan" here keeps the generator's own tests on it
     surface: str = "scan"
     # "designed" only: along the inner side of the midfoot the top climbs on past the outline's edge, up the inside of
-    # the shoe, following the scanned arch (_arch_wall). The bottom stays the outline: only the wall leans out over it
-    arch_wall: bool = True
-    # how far past the outline's edge the arch wall may reach, seen from above (mm). 8: the owner's 16 Dec 2026 ask
-    # that the insole look like it fits a shoe from the top. Until then 16, a bump on the inner side 16 mm past the
-    # shoe's outline (the arch 21.7 mm off the table on the right sole-up scan
-    # LIDAR_nwb_relaxed_R_20261027-151404-2349, 275 mm, standard, cloud, 16 Dec 2026; 8 mm: 17.3)
-    arch_wall_reach_mm: float = 8.0
+    # the shoe, following the scanned arch (_arch_wall). The bottom stays the outline: only the wall leans out over it.
+    # Off by default since 23 Dec 2026, the owner's choice: seen from the top the insole is to look like the large
+    # brands' insoles, a plain outline with nothing past its edge, though that leaves the arch where the outline's
+    # inner edge cuts the scanned sole (right sole-up scan LIDAR_nwb_relaxed_R_20261027-151404-2349, 275 mm, standard,
+    # cloud, 16 Dec 2026: 11.5 mm off the table; with the wall 21.7, its bump 16 mm past the outline seen from above)
+    arch_wall: bool = False
+    # with arch_wall, how far past the outline's edge the wall may reach, seen from above (mm). 16: as it was from
+    # 4 Dec to 23 Dec 2026 (on that scan: 8 mm gives the arch 17.3 mm off the table)
+    arch_wall_reach_mm: float = 16.0
     # "designed" only: total contact across the whole width of the heel-to-ball, the outer side included (held to the
     # "scan" top there), as the owner's first print followed it; False: the inner side and the middle only
     contact_outer: bool = True

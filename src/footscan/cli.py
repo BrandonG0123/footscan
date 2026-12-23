@@ -306,14 +306,19 @@ def cmd_insole(args) -> int:
         print(f"footscan insole: --firm-infill is 0 (one infill everywhere) or a percentage above the print's own "
               f"{FIRM_ABOVE_PCT}% and at most 100, not {args.firm_infill}", file=sys.stderr)
         return 1
+    if args.arch_wall_reach is not None and not args.arch_wall:
+        print("footscan insole: --arch-wall-reach changes only the arch wall; add --arch-wall", file=sys.stderr)
+        return 1
     if args.arch_wall_reach is not None and not args.arch_wall_reach > 0:
         print(f"footscan insole: --arch-wall-reach is how far the arch wall may reach past the outline (mm, above 0; "
-              f"--no-arch-wall for none), not {args.arch_wall_reach:g}", file=sys.stderr)
+              f"leave out --arch-wall for none), not {args.arch_wall_reach:g}", file=sys.stderr)
         return 1
     if not args.forefoot_sides and args.surface != "designed":
         print(f"footscan insole: --flat-ball changes only the designed top; the {args.surface} top's ball is capped "
               "flat already", file=sys.stderr)
-    params = with_build(replace(params, surface=args.surface, arch_wall=args.arch_wall, contact_outer=args.contact_outer,
+    params = with_build(replace(params, surface=args.surface,
+                                arch_wall=params.arch_wall if args.arch_wall is None else args.arch_wall,
+                                contact_outer=args.contact_outer,
                                 arch_wall_reach_mm=(params.arch_wall_reach_mm if args.arch_wall_reach is None
                                                     else args.arch_wall_reach),
                                 forefoot_sides_mm=params.forefoot_sides_mm if args.forefoot_sides else None,
@@ -711,13 +716,15 @@ def main(argv=None) -> int:
                      help="how the top is shaped: designed (a smooth standard footbed with the arch's height and "
                           "position measured from the scan, the default), scan (follows the scanned sole closely) or "
                           "smoothed (the scan smoothed and carried out to the outline's edge)")
-    ins.add_argument("--no-arch-wall", dest="arch_wall", action="store_false",
-                     help="designed top only: stop the top at the outline's inner edge, without the arch wall that "
-                          "leans out over it up the inside of the shoe, following the scanned arch")
+    ins.add_argument("--arch-wall", dest="arch_wall", action="store_true", default=None,
+                     help="designed top: carry the top on past the outline's inner edge along the midfoot, up the "
+                          "inside of the shoe, following the scanned arch (more of the arch supported, but seen from "
+                          "the top the insole bulges past its outline there; off by default since 23 Dec 2026)")
+    ins.add_argument("--no-arch-wall", dest="arch_wall", action="store_false", default=None,
+                     help="designed top: no arch wall (the default)")
     ins.add_argument("--arch-wall-reach", type=float, default=None, metavar="MM",
-                     help="designed top: how far past the outline's inner edge the arch wall may reach, seen from "
-                          "above (default 8 mm, so the insole keeps a shoe's shape from the top; 16 as before 16 Dec "
-                          "2026 follows more of the scanned arch out)")
+                     help="designed top with --arch-wall: how far past the outline's inner edge the wall may reach, "
+                          "seen from above (default 16 mm)")
     ins.add_argument("--no-outer-contact", dest="contact_outer", action="store_false",
                      help="designed top: leave the outer side of the midfoot low (the inner side and the middle only "
                           "follow the scan), as before 4 Dec 2026")

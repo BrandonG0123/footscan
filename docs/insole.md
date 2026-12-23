@@ -960,7 +960,8 @@ still the outline (the insole still drops into the shoe):
   scan); standing, it spreads onto the floor, and filled it would tip the
   foot outward, a posting a first fit must not have.
 - **The arch wall** (`_arch_wall`, `InsoleParams.arch_wall`,
-  `footscan insole --no-arch-wall` to leave it off): along the inner side of
+  `footscan insole --arch-wall` to add it: off by default since 23 Dec 2026,
+  see *Seen from the top* below): along the inner side of
   the midfoot (growing in from 24% to 32% of the foot's length, full to
   58%, fading out under the start of the ball and gone by 72%, where the
   ball's cap is whole; until 9 Dec 2026 full to 52% and gone by 62%) the
@@ -1184,6 +1185,30 @@ ball* line gives how high the sides stand and where, and the skin check
 first print's height) was tried: sides to 7.5 mm, the edge band 34-38%.
 `footscan insole --flat-ball` makes the flat forefoot.
 
+**Seen from the top: no arch wall by default (23 Dec 2026, Brandon's
+choice).** Brandon, 16 Dec: the insoles "still don't look like they'd fit in
+a shoe", and seen from the top "it should look relatively the same to any
+consumer competitors". From the top the one part that wasn't a shoe's
+insole was the arch wall: on scan `LIDAR_nwb_relaxed_R_20261027-151404-2349`
+(275 mm, standard build, cloud, 16 Dec 2026) a bump on the inner side from
+about 65 to 160 mm from the heel, standing 16 mm past the outline. Without
+it the outline is close to published brand widths (not our runs): ours 96.6
+mm at the ball and 74 at the arch, CURREX AcePro's chart (285.75 mm long)
+98.4 and 73.0, SOLE and Vionic 95 and 98 mm widest at 280 mm; our heel,
+73.5 mm, is about 10 mm wider than CURREX's 63.5, kept because the scanned
+heel is 72 mm wide. The brands' arches stand 23-32 mm off the table inside
+a plain outline because theirs is a fixed shape that pushes up into the
+foot; ours fills in under the scanned sole and never above it, so on this
+scan the arch can only be supported where the outline's inner edge reaches
+it. Capping the wall's reach (`arch_wall_reach_mm`) on that scan: 16 mm
+(the wall's own limit, as before): the arch 21.7 mm off the table; 8 mm:
+17.3; 4 mm: 13.0; no wall: 11.5, about the height of the 2 Dec print he
+called "a flat slab". Brandon chose the plain outline, no wall, knowing
+that. Unlike the 2 Dec print, the top still meets the scanned sole all over
+the outline: `foot_contact`'s zones (docs/review-rejections.md) have 0% of
+the heel, inner and outer midfoot and ball more than 3 mm under it, where
+the 1 Dec set had 47% and 91% of the midfoot's. `footscan insole
+--arch-wall` (with `--arch-wall-reach MM`, default 16) puts the wall back.
 The rest of this section describes the scan top and what all three share
 (caps, outline, heel cup wall, base, edges).
 
