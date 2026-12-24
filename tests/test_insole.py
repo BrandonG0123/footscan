@@ -227,6 +227,47 @@ def test_a_3mf_title_with_quotes_in_it_stays_well_formed(tmp_path):
     assert 'footscan:a"b' in [m.get("name") for m in root.findall("m:metadata", ns)]
 
 
+def test_writing_a_3mf_harms_no_other_file_and_a_failed_write_leaves_the_old_one(tmp_path, monkeypatch):
+    """Its temporary file is a new one of its own: a file or a link at any name it might take stays as it was."""
+    import trimesh
+
+    from footscan import atomic
+
+    box, out, mine = trimesh.creation.box(extents=(100.0, 40.0, 5.0)), tmp_path / "t.3mf", tmp_path / "mine.stl"
+    mine.write_text("another insole", encoding="utf-8")
+    (tmp_path / "t.3mf.part").symlink_to(mine)
+    insole.write_3mf(box, out, title="t", notes="first")
+    first = out.read_bytes()
+    assert {p.name for p in tmp_path.iterdir()} == {"t.3mf", "t.3mf.part", "mine.stl"}   # nothing left behind
+
+    taken = tmp_path / ".t.3mf.00000000.tmp"
+    taken.symlink_to(mine)
+    with monkeypatch.context() as m:
+        m.setattr(atomic, "temporary_name", lambda path: taken)
+        with pytest.raises(FileExistsError):
+            insole.write_3mf(box, out, title="t", notes="second")
+    assert taken.is_symlink() and mine.read_text(encoding="utf-8") == "another insole" and out.read_bytes() == first
+    taken.unlink()
+
+    def full(*a):
+        raise OSError("no room")
+    with monkeypatch.context() as m:
+        m.setattr(insole, "zip_entry", full)
+        with pytest.raises(OSError, match="no room"):
+            insole.write_3mf(box, out, title="t", notes="second")
+    assert out.read_bytes() == first
+    assert {p.name for p in tmp_path.iterdir()} == {"t.3mf", "t.3mf.part", "mine.stl"}
+
+
+def test_a_3mf_with_a_name_nearly_as_long_as_a_name_can_be_is_written(tmp_path):
+    """255 letters is the most: the temporary file's name doesn't grow with the file's own."""
+    import trimesh
+
+    out = tmp_path / ("x" * 245 + ".3mf")
+    insole.write_3mf(trimesh.creation.box(extents=(100.0, 40.0, 5.0)), out, title="t", notes="n")
+    assert insole.read_3mf(out)["single"] and [p.name for p in tmp_path.iterdir()] == [out.name]
+
+
 def test_the_sheets_break_in_matches_safety_md_day_15_sport_row_and_skin_check(right):
     """docs/SAFETY.md requirement 2: walking only for 14 days; from day 15, sport only after clinician sign-off,
     starting short and low-intensity; the skin check names what to look for."""

@@ -1915,13 +1915,21 @@ def write_3mf(mesh, path: Path, title: str, notes: str, bed_mm: float = 256.0, e
         'Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/>'
         "</Relationships>"
     )
+    from . import atomic
+
     path = Path(path)
-    tmp = path.with_suffix(path.suffix + ".part")
-    with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
-        z.writestr(zip_entry("[Content_Types].xml"), content_types)
-        z.writestr(zip_entry("_rels/.rels"), rels)
-        z.writestr(zip_entry("3D/3dmodel.model"), model)
-    tmp.replace(path)
+    # this write's own: two writers never share one. Not made from path's name, which may be as long as a name can be
+    tmp = atomic.temporary_name(path.with_name("3mf"))
+    f = tmp.open("xb")   # only ever a new file: one already there, or a link, is an error and stays as it is
+    try:
+        with f:
+            with zipfile.ZipFile(f, "w", zipfile.ZIP_DEFLATED) as z:
+                z.writestr(zip_entry("[Content_Types].xml"), content_types)
+                z.writestr(zip_entry("_rels/.rels"), rels)
+                z.writestr(zip_entry("3D/3dmodel.model"), model)
+        atomic.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 # Every entry of a zip footscan writes (a 3MF is a zip) carries this date, not the time it was written: zip stamps

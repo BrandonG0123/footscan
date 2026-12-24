@@ -1373,6 +1373,52 @@ Each run clears a trial left from an earlier one under the same name, and
 a trial that can't be cut never stops the insole's own files being
 written. The studio doesn't offer it yet.
 
+## The fit-test sheet
+
+A flat sheet, 1.5 mm thick, in the insole's bottom outline, to print first
+and lay in the empty shoe: it shows the length and width of the insole's
+bottom there before the long TPU print. **It is not a medical device and not an insole:
+a flat test piece, never stood or walked on.**
+
+```bash
+.venv/bin/python -m footscan.fit_test reports/my-insole/right-insole.3mf
+```
+
+It takes the `.3mf` that `footscan insole` wrote, which says itself which
+foot it is for (an `.stl` can't, and is refused), and writes a new file
+beside it, named after the foot, the insole's length and width, and a mark
+made from the outline: `fit-test-right-275.2x96.3mm-98e0ae7c.3mf`. An insole
+made again with another outline gets a sheet with another name, and the
+command lists the other fit-test files in the folder.
+Print it at 100%, take the shoe's own insole out, and lay the sheet flat
+with the side that was on the print bed facing down: turned over, it is the
+other foot's shape.
+
+- **What the shape is.** The part of the insole that lies on the bed, pushed
+  straight up. The heel cup and an arch wall stand above it and aren't shown.
+  So its width is the bottom's: an arch wall makes the insole wider above
+  that. The width in the file's name is the whole insole's.
+  The file holds triangles, not the outline, so the outline is worked out
+  from them. The tests hold it to within 0.5 mm of the outline the insole
+  was made with.
+- **What it checks.** That the file has footscan's own label and the notes of
+  a whole insole, with its foot; that the shape is one closed solid; and that
+  its flat bottom is in one piece, without a hole (tried down to 0.01 mm
+  wide). It doesn't check that nobody changed the file since: one that still
+  passes these is taken as it is.
+- **The hole it can miss.** One within about 2 mm of an arch wall's edge,
+  where the outline is worked out from the wall: it can come out as a dent in
+  the sheet's edge, as deep as the hole reaches in, or not show at all.
+  `footscan insole` makes no holes, so this takes a file changed since.
+- **What it never does.** Replace or delete a file. The same sheet made again
+  is left as it is; if a file of that name holds anything else, the command
+  stops and says so. It also stops, and writes nothing, if the insole's file
+  changes while the sheet is being made.
+- **Not checked.** No sheet has been printed, opened in a slicer or laid in
+  a shoe. The studio doesn't offer it yet.
+
+Checked on SYNTHETIC feet only (`tests/test_fit_test.py`).
+
 ## What's been checked
 
 - Synthetic feet only (`tests/test_insole.py`): on a test foot with a 12 mm
