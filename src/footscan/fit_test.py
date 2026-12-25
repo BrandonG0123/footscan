@@ -23,6 +23,7 @@ Checked on SYNTHETIC feet only (tests/test_fit_test.py); no sheet has been print
 from __future__ import annotations
 
 import hashlib
+import os
 import re
 import sys
 import tempfile
@@ -200,20 +201,18 @@ def make(source: Path):
         data = (Path(folder) / out.name).read_bytes()
     if not (source.is_file() and source.read_bytes() == read):
         raise ValueError(f"{source.name}: it changed while its sheet was being made: run this again")
+    new = True
     try:
-        f = out.open("xb")   # only ever a new file
+        # Written whole in a folder of its own, then given its name, which fails if anything has that name. So whatever
+        # goes wrong, and whatever another program does meanwhile, only what this made itself is ever cleared away.
+        with tempfile.TemporaryDirectory(prefix=".fit-test-", dir=out.parent) as folder:
+            whole = Path(folder) / out.name
+            whole.write_bytes(data)
+            os.link(whole, out)
     except FileExistsError:
         if not (out.is_file() and out.read_bytes() == data):
             raise ValueError(f"{out.name} is there already with something else in it: move it away first") from None
         new = False
-    else:
-        new = True
-        try:
-            with f:
-                f.write(data)
-        except BaseException:
-            out.unlink(missing_ok=True)   # the half file this just made itself
-            raise
     x, y, z = np.ptp(mesh.vertices, axis=0)
     return out, new, f"{tag}flat fit-test sheet for the {foot} insole: {x:.1f} mm long, {y:.1f} mm wide, {z:g} mm thick"
 

@@ -2,6 +2,7 @@
 insole and lay in the empty shoe. SYNTHETIC feet only (tests/synth.py); no number here is from a person or a print."""
 
 import json
+import os
 import re
 import shutil
 import zipfile
@@ -341,28 +342,44 @@ def test_an_insole_replaced_while_its_sheet_is_made_stops_it_and_nothing_new_is_
 
 
 def test_a_sheet_that_cannot_be_written_whole_leaves_no_half_file(folder, capsys, monkeypatch):
-    before, real = _contents(folder), Path.open
+    before, real = _contents(folder), Path.write_bytes
 
-    def no_room(path, mode="r", *a, **k):
-        f = real(path, mode, *a, **k)
-        if mode == "xb" and path.parent == folder:
-            write = f.write
-
-            class Full:
-                def __enter__(self):
-                    return self
-
-                def __exit__(self, *a):
-                    f.close()
-
-                def write(self, data):
-                    write(data[:100])
-                    raise OSError("no room")
-            return Full()
-        return f
-    monkeypatch.setattr(Path, "open", no_room)
+    def no_room(path, data):
+        if path.parent.parent == folder:
+            real(path, data[:100])
+            raise OSError("no room")
+        return real(path, data)
+    monkeypatch.setattr(Path, "write_bytes", no_room)
     assert fit_test.main([str(folder / "right-insole.3mf")]) == 1
     assert capsys.readouterr().err == "fit test: no room\n" and _contents(folder) == before
+
+
+@pytest.mark.parametrize("fails", ["writing", "naming"])
+def test_a_file_another_program_puts_at_the_sheets_name_meanwhile_is_never_touched(folder, capsys, monkeypatch, fails):
+    source = folder / "right-insole.3mf"
+    assert fit_test.main([str(source)]) == 0
+    (sheet,) = _sheets(folder)
+    sheet.unlink()
+    capsys.readouterr()
+    write, link = Path.write_bytes, os.link
+
+    def writing(path, data):
+        write(path, data[:100] if path.parent.parent == folder else data)
+        if path.parent.parent == folder:
+            write(sheet, b"somebody else's")
+            raise OSError("no room")
+
+    def naming(a, b):
+        write(sheet, b"somebody else's")
+        return link(a, b)
+    if fails == "writing":
+        monkeypatch.setattr(Path, "write_bytes", writing)
+    else:
+        monkeypatch.setattr(os, "link", naming)
+    assert fit_test.main([str(source)]) == 1
+    said = "no room" if fails == "writing" else "is there already with something else in it"
+    assert said in capsys.readouterr().err and sheet.read_bytes() == b"somebody else's"
+    assert not list(folder.glob(".fit-test-*"))
 
 
 def test_two_outlines_of_the_same_length_and_width_get_different_names(tmp_path):
