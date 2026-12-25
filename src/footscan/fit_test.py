@@ -22,6 +22,7 @@ Checked on SYNTHETIC feet only (tests/test_fit_test.py); no sheet has been print
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import os
 import re
@@ -168,6 +169,10 @@ def read_insole(path: Path):
     return V, F, said.group(2), bool(said.group(1)), placement
 
 
+# What a drive that has no second names for a file answers (exFAT, FAT32).
+NO_LINKS = {errno.ENOTSUP, errno.EOPNOTSUPP, errno.EPERM, errno.ENOSYS, errno.EINVAL}
+
+
 def make(source: Path):
     """The sheet for the insole in ``source``, written beside it -> (its path, whether it is new, a line about it).
     Everything comes from one reading of ``source``. ValueError or OSError if it can't be made, if ``source`` was
@@ -208,7 +213,13 @@ def make(source: Path):
         with tempfile.TemporaryDirectory(prefix=".fit-test-", dir=out.parent) as folder:
             whole = Path(folder) / out.name
             whole.write_bytes(data)
-            os.link(whole, out)
+            try:
+                os.link(whole, out)
+            except OSError as e:
+                if e.errno not in NO_LINKS:
+                    raise
+                with out.open("xb") as f:   # a USB stick or SD card: only ever a new file, and never cleared away
+                    f.write(data)
     except FileExistsError:
         if not (out.is_file() and out.read_bytes() == data):
             raise ValueError(f"{out.name} is there already with something else in it: move it away first") from None

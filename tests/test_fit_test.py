@@ -1,6 +1,7 @@
 """The fit-test sheet (footscan.fit_test): a flat 1.5 mm sheet in the insole's bottom outline, to print before the
 insole and lay in the empty shoe. SYNTHETIC feet only (tests/synth.py); no number here is from a person or a print."""
 
+import errno
 import json
 import os
 import re
@@ -380,6 +381,24 @@ def test_a_file_another_program_puts_at_the_sheets_name_meanwhile_is_never_touch
     said = "no room" if fails == "writing" else "is there already with something else in it"
     assert said in capsys.readouterr().err and sheet.read_bytes() == b"somebody else's"
     assert not list(folder.glob(".fit-test-*"))
+
+
+def test_on_a_drive_without_hard_links_the_sheet_is_written_and_a_file_that_is_there_is_left_alone(folder, capsys, monkeypatch):
+    def none(a, b):
+        raise OSError(errno.ENOTSUP, "Operation not supported")
+    source = folder / "right-insole.3mf"
+    assert fit_test.main([str(source)]) == 0
+    (sheet,) = _sheets(folder)
+    whole = sheet.read_bytes()
+    sheet.unlink()
+    monkeypatch.setattr(os, "link", none)
+    assert fit_test.main([str(source)]) == 0
+    assert sheet.read_bytes() == whole and "written: " in capsys.readouterr().out
+    assert fit_test.main([str(source)]) == 0
+    assert "there already, the same" in capsys.readouterr().out
+    sheet.write_bytes(b"somebody else's")
+    _refused(source, capsys, f"{sheet.name} is there already with something else in it")
+    assert sheet.read_bytes() == b"somebody else's" and not list(folder.glob(".fit-test-*"))
 
 
 def test_two_outlines_of_the_same_length_and_width_get_different_names(tmp_path):
